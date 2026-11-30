@@ -19,7 +19,8 @@
 
 ## Peer T3s in the Area
 
-Not team members, but the teams whose contracts CF owns or depends on — see [`architecture.md`](tome://architecture.md).
+See [`architecture.md`](architecture.md) for the teams whose contracts CF owns
+or depends on.
 
 | T3                        | What they own                                                          | Our relationship                                                                          |
 | ------------------------- | ---------------------------------------------------------------------- | ----------------------------------------------------------------------------------------- |

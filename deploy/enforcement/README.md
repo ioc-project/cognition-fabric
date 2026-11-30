@@ -66,7 +66,7 @@ image tags default to `latest`.
 | SHADi | `ioc-shadi-verifier` | `ENFORCEMENT_SHADI_TAG` | `ENFORCEMENT_SHADI_IMAGE` |
 
 A full reference takes precedence over `PROXY_REGISTRY` and the component's tag.
-Settings in an existing root `.env` remain explicit overrides.
+Settings in root `.env` override the defaults.
 
 `task deploy:up` refreshes selected images by default. For direct Make, use
 `make -C deploy pull` with the chosen flavor to explicitly refresh its images.
@@ -82,15 +82,15 @@ ENFORCEMENT_WASM_IMAGE=ghcr.io/ioc-project/ioc-wasm@sha256:<recorded-wasm-digest
 ENFORCEMENT_SHADI_IMAGE=ghcr.io/ioc-project/ioc-shadi-verifier@sha256:<recorded-shadi-digest>
 ```
 
-For a deliberate upgrade or rollback, run `task deploy:down`, select the
-compatible images and restore matching private configuration. Then run
+To select different images, run `task deploy:down`, select the images
+and prepare their matching private configuration. Then run
 `task deploy:up` with `DEPLOY_PULL=true` and the chosen `DEPLOY_ENFORCEMENT`
 setting. With direct Make, run `make -C deploy down`, select the compatible
-images and restore matching private configuration, then run `doctor`, `pull`,
+images and prepare their matching private configuration, then run `doctor`, `pull`,
 and `up` with the chosen flavor. Both shutdown paths preserve volumes.
 
 Envoy restarts after installer updates and is recreated after prepared content
-changes; uninterrupted plugin upgrades are not a deployment guarantee.
+changes.
 
 ## Services and settings
 

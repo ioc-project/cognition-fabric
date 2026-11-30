@@ -24,7 +24,7 @@ Permanent application validation/size failures return INVALID_ARGUMENT; the
 journal retries RESOURCE_EXHAUSTED, so its hard transport cap is a separate concern.
 
 **Evidence:** [Behavioral contract](../../api/enforcement/docs/proxy-audit-ingestion.md),
-[issue #41](https://github.com/cisco-eti/ioc-scale-cfn-svc/issues/41), and the approved
+[historical CFN issue #41](https://github.com/cisco-eti/ioc-scale-cfn-svc/issues/41), and the approved
 plan (optional local plan). Proxy client adoption and
 production transport/receipt qualification remain external integration work.
 

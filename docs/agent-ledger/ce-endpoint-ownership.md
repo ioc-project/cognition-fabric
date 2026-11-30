@@ -14,7 +14,7 @@ and health probes completing after ownership changes. Sparse PATCH bodies alone 
 can carry the same endpoint fields as a reconnect. Asynchronous probes can complete after either
 operation, so request intent and probe generation both matter.
 
-**Evidence:** [Issue #44](https://github.com/cisco-eti/ioc-scale-cfn-svc/issues/44),
+**Evidence:** [Historical CFN issue #44](https://github.com/cisco-eti/ioc-scale-cfn-svc/issues/44),
 [CE lifecycle contract](../../api/ce/docs/CE-LIFECYCLE.md#endpoint-ownership), and
 [management registration/monitoring](../../cf-mgmt/src/server/services/cognition_engine.py).
 

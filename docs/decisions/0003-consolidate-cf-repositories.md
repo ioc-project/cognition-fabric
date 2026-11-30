@@ -12,7 +12,7 @@ assets now live in `deploy/`; OXP remains external.
 CFN, Management, UI and CE sources were maintained in separate repositories.
 Changes to shared contracts, service behavior and development tooling required
 coordinated updates. The decision is recorded in
-[issue #86](https://github.com/cisco-eti/ioc-scale-cfn-svc/issues/86).
+[historical CFN issue #86](https://github.com/cisco-eti/ioc-scale-cfn-svc/issues/86).
 
 ## Decision
 

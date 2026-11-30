@@ -80,7 +80,7 @@ wait for explicit definitions; an absent list is not the same as a known empty l
 | `CE_NAME` | `demo-ce` | Registration name |
 | `CE_VERSION` | `1.0.0` | Registration version |
 | `CFN_URL` | `http://ioc-scale-cfn-svc:9002` | Registration API |
-| `OXP_API_URL` | Empty | OXP context and Cognition Store API |
+| `SCOPE_API_URL` | Empty | SCOPE context and Cognition Store API |
 | `GRPC_LISTEN_ADDRESS` | `:18001` | gRPC listener |
 | `HTTP_LISTEN_ADDRESS` | `:18000` | Health, info, Observe events and MAS notification listener |
 | `ADVERTISED_GRPC_ADDRESS` | `demo-ce:18001` | gRPC address reachable from CFN |

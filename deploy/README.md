@@ -120,30 +120,6 @@ Compose. Proxy components also accept full `image@sha256:...` references:
 
 Settings in root `.env` override these defaults.
 
-#### Migrating an existing deployment
-
-The SCOPE integration follows `scope/integrations/cognition-fabric`: only `norm`
-runs as a background worker; enrichment and metrics are served on demand by the
-API. The former `embedding`, `mce`, `grouping`, `analysis`,
-`hierarchical-grouping`, `decision-block` and `stateful-eval` containers and the
-MCE config mount have been removed.
-
-Update root `.env` overrides: replace `OXP_REGISTRY`, `OXP_IMG_TAG`,
-`OXP_API_IMG_TAG`, `OXP_API_IMAGE`, `OXP_POSTGRES_DB`, `OXP_INFRA_PLATFORM`,
-`OXP_INIT_DELAY_SECONDS` and `CLARIS_WORKER_PLATFORM` with the corresponding
-`SCOPE_*` settings (worker platform is `SCOPE_WORKER_PLATFORM`). Use the new
-registry above rather than carrying over the old registry value. Add
-`SCOPE_EVENT_EXPORTER_IMG_TAG` if pinning the exporter release.
-Remove any previous `PROXY_REGISTRY` override or set it to `ghcr.io/ioc-project`.
-
-Before upgrading, stop the old deployment, including any sample MAS, using its
-old Compose file. If it has already been replaced, inspect `docker compose --env-file .env -f
-deploy/docker-compose.yml ps -a --orphans` and remove only the retired containers
-owned by this deployment. Avoid blanket `--remove-orphans` cleanup: local CF and
-enforcement workflows can share this project. The project/network name and legacy
-`oxp_*` volume keys are intentionally unchanged so existing ClickHouse and Neo4j
-data is reused. Do not remove volumes during the upgrade.
-
 The database image source is in this directory. See
 [`docker-db/`](docker-db/) for the Dockerfile and how to publish a new tag.
 
@@ -168,10 +144,6 @@ and `enforcing_endpoint` for gRPC, plus `health_url` and `health_endpoint`
 PATCH after a conflict. The CE sends no heartbeats after registration; CFN
 probes its health endpoint. `/readyz` returns 200 after registration succeeds.
 
-When upgrading through Make, run `make -C deploy pull` before
-`make -C deploy up` so CFN, Management, and Demo CE use current images with
-compatible registration fields.
-
 The config file is [`demo-ce/config/config.json`](demo-ce/config/config.json), a generic
 starter mounted read-only at `/etc/demo-ce/config.json` through `CE_CONFIG_FILE`.
 Before use, replace `replace-with-your-mas-id` with the id of your MAS and the
@@ -185,8 +157,8 @@ Other settings: `CF_DEMO_CE_TAG` (image tag), `DEMO_CE_NAME` (name in CFN),
 `DEMO_CE_LOG_FORMAT` (`console` or `json`), `LOG_LEVEL`, and `NO_COLOR`.
 `CE_CONTEXT_WAIT`, `CE_CONTEXT_ATTEMPTS`, and `CE_CONTEXT_RETRY_WAIT` control
 context retries. Evidence is selected per content rule in the JSON file.
-The CE uses `http://ioc-analytics-api:8000` for runtime context and Cognition Store access.
-Its `OXP_API_URL` environment variable retains the name supported by the CE image.
+The CE uses `SCOPE_API_URL=http://ioc-analytics-api:8000` for runtime context
+and Cognition Store access.
 Pre-call events can also be published to `http://ioc-scale-cf-demo-ce:18000/events`
 from the Compose network (or `http://localhost:18000/events` from the host).
 See the [Demo CE configuration reference](../samples/demo-ce/CONFIGURATION.md)
@@ -260,10 +232,10 @@ developer workflow. For native NOA A2A, follow the
 | `ioc-analytics-api` | 8081 | SCOPE API with Cognition Fabric endpoints enabled and caching disabled |
 | `event-exporter` | 4417 (OTLP gRPC) | Receives runtime-event logs and delivers configured callback notifications |
 
-Unlike SCOPE's standalone integration, this deployment keeps bundled ClickHouse
-and the OTel Collector rather than requiring an external telemetry store.
-The API continues using the bundled `cognition_store` PostgreSQL database.
-No Redis cache or background enrichment containers are needed.
+The deployment includes ClickHouse and the OTel Collector for telemetry storage
+and ingestion. The SCOPE integration runs `norm` as a background worker and serves
+enrichment and metrics on demand through the API. The API uses the bundled
+`cognition_store` PostgreSQL database for findings.
 
 Send all OTLP telemetry (traces, metrics, and logs) to `http://localhost:4318`
 from the host or `http://otel-collector:4318` on the Compose network. The collector
@@ -330,8 +302,10 @@ Copy [the NOA Demo CE policy](../dev/noa-demo-ce.example.json) into `.local/`
 and replace the MAS and MCP server ID placeholders. Include the existing
 policies for any other MASes served by this Demo CE. Set `DEMO_CE_CONFIG_FILE`
 in root `.env` to the policy path relative to `deploy/`, for example
-`../.local/noa-demo-ce.json`. Rerun the deployment startup command to apply
-the policy and wait for the associated CE to show as online in Management.
+`../.local/noa-demo-ce.json`. Run `DEPLOY_CE=demo task deploy:up` or
+`make -C deploy up` to apply a new mount path. If you edit the policy at the
+existing path, stop and start the deployment with the same workflow so the CE
+reloads the file. Wait for the associated CE to show as online in Management.
 
 #### Verify the NOA sample
 

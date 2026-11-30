@@ -59,20 +59,20 @@ func run() error {
 		raw, err := os.ReadFile(env("CE_MAS_FILE", "/var/lib/demo-ce/mas-id"))
 		return strings.TrimSpace(string(raw)), err
 	}
-	// OXP supplies causal span history and the Cognition Store. Without it the CE
+	// SCOPE supplies causal span history and the Cognition Store. Without it the CE
 	// can still judge pre-call inputs, but does not read or write findings.
-	oxpURL := strings.TrimRight(os.Getenv("OXP_API_URL"), "/")
+	scopeURL := strings.TrimRight(os.Getenv("SCOPE_API_URL"), "/")
 	client := &http.Client{Timeout: time.Second}
 	contextCfg, err := loadContextConfig()
 	if err != nil {
 		return err
 	}
 	var store *oxp.Store
-	if oxpURL != "" {
-		store = &oxp.Store{Base: oxpURL, Client: client}
+	if scopeURL != "" {
+		store = &oxp.Store{Base: scopeURL, Client: client}
 	}
 	events := inbox.New(os.Getenv("CE_EVENT_SERVICE"), 4096)
-	server := engine.New(set, engine.Options{MasID: masID, OXPURL: oxpURL, Store: store, Inbox: events, Wait: contextCfg.wait, Attempts: contextCfg.attempts, RetryWait: contextCfg.retryWait, CEType: ceType, CEVersion: ceVersion})
+	server := engine.New(set, engine.Options{MasID: masID, OXPURL: scopeURL, Store: store, Inbox: events, Wait: contextCfg.wait, Attempts: contextCfg.attempts, RetryWait: contextCfg.retryWait, CEType: ceType, CEVersion: ceVersion})
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
@@ -119,7 +119,7 @@ func run() error {
 		lifecycle.Run(ctx, ready.Store)
 	}()
 	identity, content := set.RuleCounts()
-	slog.Info("Demo CE started", "event", "startup", "stage", "CE", "mas_configs", max(len(set.ByMAS), 1), "identity_rules", identity, "content_rules", content, "oxp_enabled", oxpURL != "", "cognition_store_enabled", store != nil, "context_wait", contextCfg.wait, "context_attempts", contextCfg.attempts, "context_retry_wait", contextCfg.retryWait)
+	slog.Info("Demo CE started", "event", "startup", "stage", "CE", "mas_configs", max(len(set.ByMAS), 1), "identity_rules", identity, "content_rules", content, "oxp_enabled", scopeURL != "", "cognition_store_enabled", store != nil, "context_wait", contextCfg.wait, "context_attempts", contextCfg.attempts, "context_retry_wait", contextCfg.retryWait)
 	select {
 	case <-ctx.Done():
 	case err = <-failures:

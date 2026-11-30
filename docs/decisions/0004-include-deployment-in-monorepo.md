@@ -7,7 +7,7 @@
 
 Local CF setup needs the shared Compose stack, enforcement overlays and database
 image source alongside the service source and development tooling. The decision
-is recorded in [issue #75](https://github.com/cisco-eti/cognition-fabric/issues/75).
+is recorded in [issue #75](https://github.com/ioc-project/cognition-fabric/issues/75).
 
 ## Decision
 

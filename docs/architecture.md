@@ -232,8 +232,8 @@ CEs currently use two HTTP API groups served by SCOPE:
 | **Cognition Store API** | Submit findings and retrieve previously stored CE data. | PostgreSQL database `cognition_store` in `ioc-scale-db`. |
 
 In the current [Compose stack](../deploy/docker-compose.yml), the
-`ioc-scale-oxp-api` container, using the `ioc-analytics-api` image, serves both
-API groups. The sample CEs use `GET` and `POST` on
+`ioc-analytics-api` service serves both API groups. Its default image is
+`scope-cognition-fabric-ioc-analytics-api`. The sample CEs use `GET` and `POST` on
 `/api/v1/cognition-store/findings`; see the
 [Demo CE client](../samples/demo-ce/internal/oxp/oxp.go) and
 [Template CE client](../samples/template-ce/src/cognition_store.py).

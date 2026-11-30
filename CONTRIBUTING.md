@@ -24,8 +24,7 @@ When creating a new issue, please be sure to include a **title and clear
 description**, as much relevant information as possible, and, if possible, a
 test case.
 
-**If you discover a security bug, please do not report it through GitHub.
-Instead, please see security procedures in [SECURITY.md](/SECURITY.md).**
+**Report security vulnerabilities privately using the [security policy](SECURITY.md#disclosing-a-security-issue).**
 
 ## Sending Pull Requests
 
@@ -46,9 +45,8 @@ you can do:
 - Help ensure that existing issues follows the recommendations from the
   _[Reporting Issues](#reporting-issues)_ section, providing feedback to the
   issue's author on what might be missing.
-- Review and update the existing content of our
-  [Wiki](https://github.com/ioc-project/cognition-fabric/wiki) with up-to-date
-  instructions and code samples.
+- Review and update the [repository documentation](docs/README.md) with
+  current instructions and code samples.
 - Review existing pull requests, and testing patches against real existing
   applications that use `cognition-fabric`.
 - Write a test, or add a missing test case to an existing test.

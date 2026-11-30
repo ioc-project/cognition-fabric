@@ -1,3 +1,7 @@
+# Copyright 2026 Cisco Systems, Inc. and its affiliates
+#
+# SPDX-License-Identifier: Apache-2.0
+
 services:
   # Demo CE, built from the repository-root context with the local shared API module.
   # Start with: docker compose up --build
@@ -17,7 +21,7 @@ services:
       - ADVERTISED_GRPC_ADDRESS=demo-ce:18001
       - CE_CONFIG_FILE=/etc/demo-ce/config.json
       - CFN_URL=http://host.docker.internal:9002
-      - OXP_API_URL=http://host.docker.internal:8000
+      - SCOPE_API_URL=http://host.docker.internal:8081
       - CE_CONTEXT_WAIT=${CE_CONTEXT_WAIT:-1s}
       - CE_CONTEXT_ATTEMPTS=${CE_CONTEXT_ATTEMPTS:-5}
       - CE_CONTEXT_RETRY_WAIT=${CE_CONTEXT_RETRY_WAIT:-0.2s}

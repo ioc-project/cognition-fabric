@@ -28,7 +28,7 @@ import sys
 name = Path(sys.argv[0]).name
 args = sys.argv[1:]
 keys = (
-    "POSTGRES_DB", "POSTGRES_AUDIT_DB", "COGNITION_ENGINE_HOST",
+    "POSTGRES_DB", "POSTGRES_AUDIT_DB", "COGNITION_ENGINE_HOST", "SCOPE_API_URL",
     "ADVERTISED_GRPC_ADDRESS", "ADVERTISED_HEALTH_URL", "CF_LOCAL_CE_HOST",
     "CF_LOCAL_CE_CONFIG_FILE", "CF_LOCAL_CE_MAS_FILE", "CFN_SVC_TAG",
     "CF_MGMT_SVC_TAG", "CF_UI_TAG", "CF_DEMO_CE_TAG", "CF_TEMPLATE_CE_TAG",
@@ -297,6 +297,7 @@ class LocalLauncherTests(unittest.TestCase):
                 env = self.commands()[-1]["env"]
                 self.assertEqual(env["GRPC_LISTEN_ADDRESS"], host + ":18001")
                 self.assertEqual(env["HTTP_LISTEN_ADDRESS"], host + ":18000")
+                self.assertEqual(env["SCOPE_API_URL"], "http://localhost:8081")
 
     def test_ce_image_advertises_for_active_cfn_and_resolves_policy(self):
         for running, host in [("ioc-scale-db", "127.0.0.1"),
@@ -536,6 +537,19 @@ class LocalLauncherTests(unittest.TestCase):
 
 @unittest.skipUnless(shutil.which("docker"), "Docker Compose CLI is not installed")
 class ImageComposeTests(unittest.TestCase):
+    def test_standalone_demo_uses_scope_host_port(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            env_file = Path(temporary) / ".env"
+            env_file.write_text("")
+            result = subprocess.run(
+                ["docker", "compose", "--env-file", str(env_file),
+                 "-f", str(ROOT_DIR / "samples/docker-compose.yml"), "config", "--format", "json"],
+                capture_output=True, text=True,
+            )
+            self.assertEqual(result.returncode, 0, result.stderr)
+            environment = json.loads(result.stdout)["services"]["demo-ce"]["environment"]
+            self.assertEqual(environment["SCOPE_API_URL"], "http://host.docker.internal:8081")
+
     def test_bundled_deployment_uses_root_env_and_preserves_stack_identity(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary) / "cognition-fabric"
@@ -586,7 +600,7 @@ class ImageComposeTests(unittest.TestCase):
                     self.assertEqual(api["environment"]["SCOPE_API_RELOAD"], "false")
                     self.assertEqual(api["environment"]["SCOPE_ENABLE_COGNITION_FABRIC_ENDPOINTS"], "true")
                     self.assertEqual(api["environment"]["CACHE_ENABLED"], "false")
-                    self.assertEqual(services["ioc-scale-cf-demo-ce"]["environment"]["OXP_API_URL"],
+                    self.assertEqual(services["ioc-scale-cf-demo-ce"]["environment"]["SCOPE_API_URL"],
                                      "http://ioc-analytics-api:8000")
                     retired = {"oxp-api", "embedding", "mce", "grouping", "analysis",
                                "hierarchical-grouping", "decision-block", "stateful-eval"}

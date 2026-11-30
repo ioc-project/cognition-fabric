@@ -8,16 +8,19 @@
 
 ## Context
 
-CE teams prefer a **pull-based** liveness model where CFN checks each CE, rather than each CE running a heartbeat loop (Gap 1 in [D3: Cross-Team Integration Gaps](https://grid.outshift.io/projects/cf/tome/wiki/discussions/d3-cross-team-integration-gaps.md)). The current implementation is push-based.
+In this discussion, CE teams preferred a **pull-based** liveness model where
+CFN checks each CE. The implementation at the time used CE heartbeats. See the
+[current architecture](../architecture.md#health-and-configuration-loops)
+for the health-probe flow.
 
-### Current implementation (push)
+### Implementation at the time (push)
 
 - The CE sends `PUT /api/cognition-engine/{id}/heartbeat` to CFN, which forwards it to the management plane.
 - The management plane updates the CE's `last_seen` and flips `offline` to `online` (`cognition_engine.py`, `heartbeat`).
 - A background monitor (`cognition_engine_monitor.py`) runs every 1s and marks a CE `offline` when `last_seen` is older than `CE_OFFLINE_THRESHOLD_SECONDS` (default 15s). Registration creates the CE as `online` without setting `last_seen`, so a CE that never sends a heartbeat is never marked `offline`.
 - CFN routing only reads the CE `status` field. It selects the first CE that is `enabled` and `status == "online"` (`grpc_enforcement.go`).
 
-## Current thinking
+## Proposal discussed
 
 Replace the heartbeat with management plane probing through CFN - the same liveness mechanism in the opposite direction.
 

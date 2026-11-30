@@ -11,17 +11,17 @@ a fabric to route those signals to Cognition Engines (CEs) that act on them. CF 
 
 CF provides:
 
-- **Two-tier CF API surface** — Enforcing (runtime decisions) and Active (planned MAS engagement). Analytics APIs and the Cognition Store are currently owned by OXP.
+- **Two-tier CF API surface** — Enforcing for runtime decisions and Active for planned MAS engagement.
 - **CE routing** — route enforcement evaluations; CE chaining is planned
-- **OXP integration** — trajectories and cognitive enrichment as first-class fabric signals
+- **SCOPE integration** — CEs read evidence directly from SCOPE and use the Cognition Store for findings.
 
 ## Architecture
 
 ![CF High Level Architecture](../docs/assets/CF_high_level_architecture.png)
 
-This historical concept diagram uses older API labels. CF owns two API tiers:
-Active (planned) and Enforcing. Analytics APIs and the Cognition Store are
-currently owned by OXP; CEs access OXP directly.
+This historical concept diagram uses older API labels. See the
+[current architecture](../docs/architecture.md) for runtime boundaries
+and API ownership.
 
 ## Key contracts
 
@@ -34,17 +34,17 @@ currently owned by OXP; CEs access OXP directly.
 
 | Area | Description |
 |------|-------------|
-| **OXP core integration** | Refactor CF to integrate OXP as a first-class source of cognitive signal |
-| **Two-tier CF API surface** | Enforcing APIs and planned Active APIs. Analytics APIs and Cognition Store are OXP-owned. |
+| **SCOPE integration** | SCOPE provides the Analytics APIs and currently hosts the Cognition Store API. |
+| **Two-tier CF API surface** | Enforcing APIs and planned Active APIs |
 | **CE support** | Routing of Cognition Engines across the fabric; CE chaining is planned |
 | **L9 interaction with MAS** | Active and enforcing modes of L9 interaction |
 
 ## Consumers
 
-- **CASA CE** — publishes/consumes findings via OXP's Cognition Store
-- **Detective Investigations CE** — findings via OXP's Cognition Store; Active APIs and CE chaining planned
+- **CASA CE** — publishes and reads findings through the Cognition Store
+- **Detective Investigations CE** — uses Cognition Store findings, with Active APIs and CE chaining planned
 - **GATS CEs** — Enforcing tier dispositions
-- **Security Detections CE** — queries OXP's Analytics APIs directly
+- **Security Detections CE** — queries SCOPE's Analytics APIs directly
 - **Enforcement Proxy** — executes enforcement in-path via `ioc.cf.enforcement.v1`
 
 ## Documentation
@@ -80,7 +80,7 @@ opaque evidence retain their existing meaning and capture rules. See the
 
 ```bash
 # Clone the repo
-git clone git@github.com:cisco-eti/cognition-fabric.git
+git clone https://github.com/ioc-project/cognition-fabric.git
 cd cognition-fabric/cfn
 
 # Install dependencies

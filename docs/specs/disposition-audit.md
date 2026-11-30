@@ -2,7 +2,7 @@
 
 <!-- kind: source · source of truth: GitHub (this directory) -->
 
-CFN extends the existing audit entity for [issue #34](https://github.com/cisco-eti/ioc-scale-cfn-svc/issues/34).
+CFN extends the existing audit entity for [historical CFN issue #34](https://github.com/cisco-eti/ioc-scale-cfn-svc/issues/34).
 Each handled `GetDisposition` request schedules one audit insert, including errors
 before a CE can be called. The CE RPCs, routing and returned dispositions are unchanged.
 

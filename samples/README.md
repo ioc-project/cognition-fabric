@@ -14,20 +14,24 @@ Run the complete local stack through the root tasks described in
 [dev/README.md](../dev/README.md). Choose one CE at a time and associate the
 registered, enabled, online CE with the test MAS.
 
-From the monorepo root, the standalone sample Compose file remains available:
+From the monorepo root, build the standalone sample with Compose:
 
 ```bash
 docker compose -f samples/docker-compose.yml up --build
 ```
 
 Configure the Demo CE policy with the actual MAS and agent identities first.
-Compose builds from the monorepo root and expects CFN/OXP to be reachable; stop
-an existing CE instance manually before starting another on the same ports.
+Compose builds from the monorepo root and calls CFN and SCOPE through their
+host-published ports. Configure the sample's ports, advertised addresses and
+network connectivity so CFN can reach the CE for evaluation and health probes.
+The root Task workflows configure these connections for the shared local stack.
+Stop an existing CE instance before starting another on the same ports.
 
 Root CI tests every component. The release dispatcher uses independent tags such
 as `samples/demo-ce/v1.0.0` and `samples/template-ce/v1.0.0`; it publishes only the
 selected image with the existing GHCR name. See [release instructions](../docs/releases.md).
-One Pages artifact combines the docs site and Management API viewer.
+The public documentation uses MkDocs. See the
+[documentation build and publication guide](../docs/releases.md#documentation-deployment).
 
 New CE implementations should use the public [CE API guide](../api/README.md),
 keep tests beside their component, and extend the root CI/build checks.

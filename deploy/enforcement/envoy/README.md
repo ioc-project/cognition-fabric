@@ -114,4 +114,4 @@ manufacture activation authority.
 attachment needs a client-certificate-validating listener and matching
 `source_uri_san`, as documented upstream. Host ports are loopback-only `9010`
 (inbound), `9011` (outbound), `9012` (admin). See the shared
-[settings and rollback procedure](../README.md).
+[settings and image selection](../README.md).

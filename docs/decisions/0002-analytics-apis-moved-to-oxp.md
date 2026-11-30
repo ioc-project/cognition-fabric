@@ -24,4 +24,6 @@ CEs that need read-only observability data (traces, trajectories, semantic metri
 * **OXP owns Analytics APIs:** CEs like Security Detections and CASA (in detection mode) consume OXP directly.
 * **CF's charter and roadmap updated** to reflect a two-tier surface.
 * **D2** (Cognition Store & Analytics APIs requirements) remains open — the Analytics API contract is now OXP's to define, but CF and CE teams still need to provide input on what data CEs require.
-* The [Enforcement Flow diagram](tome://architecture/enforcement-flow.md) has been updated to label the OXP participant as "Analytics APIs (OXP-owned)".
+* The enforcement flow diagram at the time labeled the OXP participant as
+  "Analytics APIs (OXP-owned)". See the [current architecture](../architecture.md#scope-analytics-and-cognition-store-apis)
+  for the SCOPE integration.

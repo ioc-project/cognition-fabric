@@ -109,7 +109,7 @@ published window. This indicates incoming audit items without implying trace ope
 The enhancement preserves existing resource and evaluated-event semantics while
 adding previously unaudited request paths. Proxy ingestion remains separate work.
 
-**Evidence:** [Issue #34](https://github.com/cisco-eti/ioc-scale-cfn-svc/issues/34),
+**Evidence:** [Historical CFN issue #34](https://github.com/cisco-eti/ioc-scale-cfn-svc/issues/34),
 approved plan (optional local plan) and
 [audit contract](../specs/disposition-audit.md).
 

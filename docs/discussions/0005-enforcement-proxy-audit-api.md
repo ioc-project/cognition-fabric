@@ -161,5 +161,5 @@ The common outcome is `BLOCK`, while the original `APPLIED_OUTCOME_BLOCKED` rema
 
 ## Related
 
-- [D1 — Enforcement API Contract](https://grid.outshift.io/projects/cf/tome/wiki/discussions/d1-enforcement-api-contract.md)
-- [Issue #41 — Proxy audit ingestion](https://github.com/cisco-eti/ioc-scale-cfn-svc/issues/41)
+- [D1 — Enforcement API Contract](0001-enforcement-api-contract.md)
+- [Historical CFN issue #41 — Proxy audit ingestion](https://github.com/cisco-eti/ioc-scale-cfn-svc/issues/41)

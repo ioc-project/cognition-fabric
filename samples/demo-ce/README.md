@@ -30,33 +30,33 @@ of current generation.
 ## Components and sources
 
 The Demo CE calls **CFN** for registration and is called by CFN for evaluation.
-It calls the **OXP API** for runtime context and Cognition Store findings. The other components
-below provide the onboarding, application traffic, telemetry and enforcement shown in the NOA demo.
+It calls **SCOPE** for runtime context and Cognition Store findings through the
+`SCOPE_API_URL` setting. The other components below provide onboarding,
+application traffic, telemetry, and enforcement for the NOA demo.
 
 | Component | Source | Role in the demo |
 |---|---|---|
 | Demo CE | [samples/demo-ce/](.) | Loads `config.json`, evaluates requests and persists final findings |
 | CFN service and CE contract | [cfn/](../../cfn), [api/ce/](../../api/ce) | Registers CEs and invokes `ioc.ce.v1.CognitionEngine.Evaluate` over gRPC |
-| OXP runtime context API | [ioc-scaling-oxp](https://github.com/cisco-eti/ioc-scaling-oxp), [API source](https://github.com/cisco-eti/ioc-scaling-oxp/tree/main/ioc-analytics-api/api) | Serves realtime events and session spans used to resolve the current input and causal context |
-| Cognition Store API | [cognition_store.py](https://github.com/cisco-eti/ioc-scaling-oxp/blob/main/ioc-analytics-api/api/oxp/api/api_v1/endpoints/cognition_store.py) in the same OXP repository | Reads prior findings and accepts the final ALLOW/DENY finding; it is not a separate CE |
-| Observe SDK | [agntcy/observe](https://github.com/agntcy/observe) | Instruments the MAS and publishes runtime events for OXP and the CE inbox |
+| SCOPE runtime context API | [SCOPE API documentation](https://ioc-project.github.io/scope/platform/api/) | Serves realtime events and session spans used to resolve the current input and causal context |
+| Cognition Store API | [Current Cognition Store integration](../../docs/architecture.md#scope-analytics-and-cognition-store-apis) | Serves prior findings and accepts the final ALLOW/DENY finding |
+| Observe SDK | [agntcy/observe](https://github.com/agntcy/observe) | Instruments the MAS and publishes runtime events for SCOPE and the CE inbox |
 | Enforcement proxy | [Enforcement Proxy](https://github.com/ioc-project/enforcement-proxy) | Envoy integration and mediation of A2A/MCP/LLM calls through CFN |
-| NOA demo orchestration | [ioc-scaling-demos / noa](https://github.com/cisco-eti/ioc-scaling-demos/tree/main/noa) | Runs the demo with Compose and selects the enforcement adapter |
-| NOA application sources | [oxp-sample-apps](https://github.com/cisco-eti/oxp-sample-apps) | Source repository for the NOA trip-planner applications used by the demo |
+| NOA sample runtime | [Bundled NOA A2A trip planner](../noa-trip-planner-a2a/README.md) | Runs the example MAS with its own Envoy Proxy |
 | CF management API | [cf-mgmt/](../../cf-mgmt) | Management API behind manual MAS onboarding and CE association |
 | CFN UI | [cf-ui/](../../cf-ui) | Onboards the MAS and associates its Demo CE |
-| Shared platform deployment | [deploy/](../../deploy/README.md) | Platform Compose configuration and supporting databases, brokers, collectors and OXP workers |
+| Shared platform deployment | [deploy/](../../deploy/README.md) | Platform Compose configuration and supporting databases, brokers, collectors, and SCOPE workers |
 
-Start with the [NOA demo instructions](https://github.com/cisco-eti/ioc-scaling-demos/tree/main/noa)
-for the full stack. This repository's root [docker-compose.yml](../docker-compose.yml) starts only the Demo CE
-and expects CFN and OXP to be reachable through `CFN_URL` and `OXP_API_URL`.
-The supporting infrastructure (PostgreSQL, ClickHouse, Neo4j, Redis, RabbitMQ and the OpenTelemetry Collector)
-is wired in the platform/demo Compose files; the CE accesses it through the CFN and OXP APIs.
+For the full stack, follow the [deployment guide](../../deploy/README.md#mas-sample-app)
+with `DEPLOY_CE=demo task deploy:up` and configure the
+[NOA Demo CE policy](../../deploy/README.md#noa-demo-ce-policy).
+The [sample Compose file](../docker-compose.yml) runs the standalone Demo CE.
+It uses `CFN_URL` and `SCOPE_API_URL` to reach an existing CFN and SCOPE.
 
 ## Demo evaluation flow
 
 Follow one request through this diagram while watching the [demo logs](#demo-logs).
-It shows the Compose setup with `OXP_API_URL` configured. The Demo CE loads its identity
+It shows the Compose setup with `SCOPE_API_URL` configured. The Demo CE loads its identity
 and content rules from `config.json` at startup.
 
 ```mermaid
@@ -173,9 +173,9 @@ one finding with the final outcome and reason. Content and missing-context denia
 without an earlier identity ALLOW finding. Foreign MAS requests never access the Store. Reads and writes
 each have a 1s timeout; Store failures remain fail-closed.
 
-## Pre-call event by id (OXP realtime)
+## Pre-call event by id (SCOPE realtime)
 
-When `OXP_API_URL` is set, the CE reads the pre-call content from the OXP realtime endpoints before looking
+When `SCOPE_API_URL` is set, the CE reads the pre-call content from the SCOPE realtime endpoints before looking
 in the inbox.
 
 **`a2a_message_input` and `mcp_tool_input`**, from the request's `extra`:
@@ -227,7 +227,7 @@ OXP span fallback. A decision from this path adds the check `OXP_REALTIME_EVENT`
 
 The AGNTCY Observe SDK must send normalized runtime events to `POST /events` on the CE HTTP port.
 `CE_EVENT_SERVICE` can restrict the accepted `service_name`. OXP is optional for event-only decisions;
-set `OXP_API_URL` to enable causal history, span-input fallback and the Cognition Store.
+set `SCOPE_API_URL` to enable causal history, span-input fallback and the Cognition Store.
 
 Content regexes inspect **only the current call's input**. Parents and links establish structural context;
 their contents do not become the current call's arguments. Malformed messages, conflicting pre-call inputs,
@@ -270,7 +270,7 @@ shows the migrated seven-rule config without changing its rule patterns.
 | Variable | Default | |
 |---|---|---|
 | `CFN_URL` | `http://ioc-scale-cfn-svc:9002` | CFN base URL (REST, registration) |
-| `OXP_API_URL` | empty | OXP base URL (session spans and Cognition Store); optional for pre-call input decisions |
+| `SCOPE_API_URL` | empty | SCOPE base URL (session spans and Cognition Store); optional for pre-call input decisions |
 | `ADVERTISED_GRPC_ADDRESS` | `demo-ce:18001` | address CFN uses to call this CE |
 | `ADVERTISED_HEALTH_URL` | `http://<host of ADVERTISED_GRPC_ADDRESS>:<port of HTTP_LISTEN_ADDRESS>` | Base URL CFN probes (`health_url` at registration; CFN appends `/healthz`). Set it when CFN reaches the HTTP port under another host or port. Do not include the path |
 | `ADVERTISED_NOTIFICATION_URL` | Same as `ADVERTISED_HEALTH_URL` when that is set, otherwise the derived health base URL | Base URL for `notification_url` at registration (CFN appends `/notification`). Defaults to the health override so CFN can reach both callbacks in the same NAT/port-map setup. Do not include the path |

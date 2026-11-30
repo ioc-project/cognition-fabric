@@ -1,6 +1,6 @@
 # Internet of Cognition (IOC) - Cognition Fabric Node (CFN) Management Backend Service
 
-[![Docker](https://img.shields.io/badge/docker-ghcr.io-blue?logo=docker)](https://github.com/orgs/cisco-eti/packages/container/package/ioc-scale-cf-mgmt-svc)
+[![Docker](https://img.shields.io/badge/docker-ghcr.io-blue?logo=docker)](https://github.com/orgs/ioc-project/packages/container/package/ioc-scale-cf-mgmt-svc)
 
 IoC CFN Management Backend Service - FastAPI backend for workspaces, users, API keys, Cognitive Fabric Nodes, and Multi-Agentic Systems
 
@@ -58,7 +58,7 @@ Infrastructure prepares the local database. The Management task loads root `.env
 applies pending migrations and starts the source server. See the
 [local workflow](../dev/README.md) for prerequisites and service startup order.
 
-**API Documentation:** http://localhost:9000/docs
+[Interactive Management API documentation](http://localhost:9000/api/docs)
 
 After applying migration `0007`, restart the intended CE if multiple enabled registrations share
 an endpoint. See [CFN's CE lifecycle contract](../api/ce/docs/CE-LIFECYCLE.md#endpoint-ownership)
@@ -97,7 +97,7 @@ task docker-build     # Build Docker image
 
 ## API Endpoints
 
-**API Documentation:** http://localhost:9000/docs
+[Interactive Management API documentation](http://localhost:9000/api/docs)
 
 **IAM (Identity and Access Management):**
 

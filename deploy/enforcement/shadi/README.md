@@ -90,4 +90,4 @@ and identity issuance; see the maintained
 [proxy runtime guide](https://github.com/ioc-project/enforcement-proxy/tree/main/deployments/compose/enforcement-proxy-runtime).
 
 The verifier host port is loopback-only `9013` (`SHADI_VERIFIER_PORT`). See shared
-[image selection and rollback](../README.md).
+[image selection](../README.md).

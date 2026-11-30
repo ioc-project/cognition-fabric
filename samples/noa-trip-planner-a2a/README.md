@@ -4,7 +4,7 @@ This sample runs a moderator, three specialist agents, and an MCP tool server.
 The Enforcement Proxy intercepts HTTP A2A, MCP, and model gateway requests,
 asks CFN for decisions, and sends the resulting audit records to CFN.
 
-The application source and dependency lock come from the
+The application source and dependency lock were adapted from the historical
 [NOA Trip Planner A2A sample](https://github.com/cisco-eti/oxp-sample-apps/tree/6b4da24918407baef7b3e585638a6f0131e36fa9/noa-trip-planner-a2a).
 This checkout supplies the container build, CF onboarding declaration, and
 deployment configuration.

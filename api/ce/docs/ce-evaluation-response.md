@@ -1,6 +1,6 @@
 # CE evaluation response
 
-Issue [#55](https://github.com/cisco-eti/ioc-scale-cfn-svc/issues/55).
+Historical CFN [issue #55](https://github.com/cisco-eti/ioc-scale-cfn-svc/issues/55).
 The wire definition is [ce.proto](../proto/ce/v1/ce.proto).
 
 ## Common decision

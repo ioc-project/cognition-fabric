@@ -14,7 +14,8 @@ or observed code, surface the conflict instead of silently following the note.
 
 ## Active guidance
 
-- [Source and Pages checks](source-and-pages-checks.md) — tracked source coverage and Pages path normalization.
+- [Source and Pages checks](source-and-pages-checks.md) — tracked source coverage,
+  Pages path normalization and current/historical repository references.
 - [CI image build boundaries](ci-image-builds.md) — component-specific emulation,
   typed image-job opt-out and manual publishing of images for both architectures.
 

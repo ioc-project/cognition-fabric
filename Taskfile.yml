@@ -104,7 +104,7 @@ tasks:
       - make -C deploy down
 
   infra:up:
-    desc: Start Postgres and OXP infrastructure; start the MAS/proxy after onboarding
+    desc: Start Postgres and SCOPE infrastructure; start the MAS/proxy after onboarding
     silent: true
     cmds:
       - bash dev/cf-local.sh infra-up
@@ -170,7 +170,7 @@ tasks:
       - bash dev/cf-local.sh run-cf-ui-image
 
   run:template-ce:
-    desc: Run the Python template CE from source against local CFN and shared OXP
+    desc: Run the Python template CE from source against local CFN and shared SCOPE
     silent: true
     cmds:
       - bash dev/cf-local.sh run-template-ce
@@ -182,7 +182,7 @@ tasks:
       - bash dev/cf-local.sh run-template-ce-image
 
   run:demo-ce:
-    desc: Run the Go demo CE from source using CE_CONFIG_FILE against local CFN and OXP
+    desc: Run the Go demo CE from source using CE_CONFIG_FILE against local CFN and SCOPE
     silent: true
     cmds:
       - bash dev/cf-local.sh run-demo-ce

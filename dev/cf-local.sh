@@ -483,7 +483,7 @@ case "${1:-}" in
     require_service http://localhost:8081/healthz 'SCOPE API'
     require_tool go
     export CFN_URL=http://localhost:9002
-    export OXP_API_URL=http://localhost:8081
+    export SCOPE_API_URL=http://localhost:8081
     bind_host="${LOCAL_CF_BIND_HOST:-127.0.0.1}"
     export GRPC_LISTEN_ADDRESS="$bind_host:18001"
     export HTTP_LISTEN_ADDRESS="$bind_host:18000"

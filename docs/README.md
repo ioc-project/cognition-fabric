@@ -38,7 +38,7 @@ This set follows the org TOME template list. Each file notes its category:
 
 ## Related sources of truth
 
-- [`../README.md`](../cfn/README.md) — concise project overview and current maturity.
+- [`../README.md`](../README.md) — concise project overview and current maturity.
 
 ## Conventions
 

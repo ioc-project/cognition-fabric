@@ -27,8 +27,7 @@ around an under-specified, fragmented substrate. CF closes that gap.
   in-path enforcement vehicle) and the **OXP** T3 (cognitive observability, integration &
   enrichment). All three are co-dependent nodes of the same fabric.
 
-* **T3:** CF — Darren Lau (Lead), Chidumga Izuzu, Samuel Yang, Shridhar Shah. See
-  [`team-assignments.md`](tome://team-assignments.md).
+* **T3:** Cognition Fabric. See the [current team assignments](team-assignments.md).
 
 * **Window:** **Market Making (9+ months).** CF is foundational fabric infrastructure. Its value
   is unlocked by the governance and scaling CEs built on top of it, not a near-term serving
