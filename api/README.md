@@ -24,7 +24,7 @@ Management endpoints `/api/cognition-fabric-nodes/register`,
 called by CFN and partly cf-ui. They remain in the Management REST specification;
 they are not third-party CE or Proxy contracts.
 CFN `/api/internal/*` endpoints remain documented under [cfn/](../cfn/docs/api/)
-only. The shared audit tables are internal. OXP interfaces are owned by OXP.
+only. The shared audit tables are internal. SCOPE interfaces are owned by SCOPE.
 
 ## Generated bindings and verification
 

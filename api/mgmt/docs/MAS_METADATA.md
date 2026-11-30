@@ -12,7 +12,7 @@ keep new metadata absent. Downgrading this revision removes the new metadata;
 existing legacy columns are preserved. The earlier agent-identity downgrade
 restrictions still apply separately.
 
-Writes never fetch external documents or contact OXP. Inline documents preserve
+Writes never fetch external documents or contact SCOPE. Inline documents preserve
 content/extensions and record a server collection time/content hash. URL and
 Directory references remain unresolved. Caller verification assertions remain
 claims. New lists distinguish omission (retain) from `[]` (clear) and reject null;

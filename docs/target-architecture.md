@@ -117,7 +117,6 @@ implementation it also hosts the Cognition Store API.
 
 ## Related documents
 
-- [Charter](charter.md) — problem statement, scope, goals
 - [Dependencies](dependencies.md) — project-level relationships
 - [Decisions](decisions/README.md) — Architecture Decision Records
 - [Specs](specs/README.md) — detailed specifications

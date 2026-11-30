@@ -157,7 +157,7 @@ Provided and Observed are independent sources. An absent graph differs from an
 explicitly empty graph; disabled/unavailable sources show their own status without
 substituting another graph or blocking other MAS information. Observed remains
 disabled until the optional source integration is connected; this UI makes no
-OXP/CFN requests. In edit mode the graph is replaced by provided-topology JSON
+SCOPE/CFN requests. In edit mode the graph is replaced by provided-topology JSON
 using the existing Save/Cancel flow. Browsing never writes metadata or node
 positions, and background refresh failures retain loaded data and unsaved edits.
 See the [CFN metadata contract](../docs/discussions/0006-mas-onboarding-metadata.md)

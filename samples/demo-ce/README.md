@@ -64,13 +64,13 @@ sequenceDiagram
     autonumber
     participant cfn as CFN
     participant ce as Demo CE
-    participant oxp as OXP Runtime Context
+    participant scope as SCOPE Runtime Context
     participant store as Cognition Store
 
     cfn->>ce: Evaluate request over gRPC
     ce->>ce: Log complete request, validate identifiers, MAS scope and identity route
     alt MAS outside configured scope
-        ce-->>cfn: DENY with MAS_SCOPE, no OXP or Store access
+        ce-->>cfn: DENY with MAS_SCOPE, no SCOPE or Store access
     else MAS in scope
         ce->>store: GET findings scoped to MAS, trace and optional session
         store-->>ce: Prior findings
@@ -78,19 +78,19 @@ sequenceDiagram
         alt Identity ALLOW and content checks apply
             loop Bounded attempts, stop when ready or invalid
                 opt Realtime reference available for this evidence kind
-                    ce->>oxp: GET realtime event or span events
-                    oxp-->>ce: Pre-call event, pending or endpoint failure
+                    ce->>scope: GET realtime event or span events
+                    scope-->>ce: Pre-call event, pending or endpoint failure
                 end
                 opt No usable realtime event
                     ce->>ce: Look for pre-call input in local Observe inbox
                 end
                 opt Known session and causal context lookup applicable
-                    ce->>oxp: GET session spans, follow explicit parent and link references
-                    oxp-->>ce: Current span and causal ancestors, or unavailable context
+                    ce->>scope: GET session spans, follow explicit parent and link references
+                    scope-->>ce: Current span and causal ancestors, or unavailable context
                 end
                 ce->>ce: Validate correlation, select input or await readiness
             end
-            Note over ce,oxp: Sources: OXP realtime, inbox, or eligible session/span fallback
+            Note over ce,scope: Sources: SCOPE realtime, inbox, or eligible session/span fallback
             ce->>ce: Evaluate configured content checks on selected input
             Note over ce: Match gives DENY, no match gives ALLOW, missing or invalid required input gives DENY / MISSING_CONTEXT
         else Identity DENY, no content checks, or agent response
@@ -109,13 +109,13 @@ sequenceDiagram
 2. **Read findings:** show `store.read.complete` and the findings count. The CE checks Store
    availability and response shape; it does not use prior finding contents to decide.
 3. **Resolve the current input:** show `oxp.realtime.*`, `oxp.context.*` and `evidence.selected`.
-   OXP supplies pre-call events and causal context; Observe can also supply pre-call input to the local inbox.
+   SCOPE supplies pre-call events and causal context; Observe can also supply pre-call input to the local inbox.
    Earlier activities are context, not the input being checked. A pending referenced A2A/MCP event
    is awaited rather than replaced by the span's own input. Invalid correlation is denied immediately.
 4. **Explain the decision:** show `content.complete` and the matching rule, or `content.skipped`.
    Optional history can be absent without blocking valid pre-call input. Required input or tool
-   definitions must be available within the retry budget. Span fallback and OXP-sourced tool definitions
-   report `DEGRADED_ATOMIC` because OXP does not confirm their trace identity.
+   definitions must be available within the retry budget. Span fallback and SCOPE-sourced tool definitions
+   report `DEGRADED_ATOMIC` because SCOPE does not confirm their trace identity.
 5. **Persist and return:** show `store.write.complete` before `evaluation.complete`.
    Only the final finding is persisted, including a content or missing-context DENY.
 
@@ -133,14 +133,14 @@ demo-ce/
 ├── internal/engine/          # CognitionEngine: router per MAS, then identity, then content
 │   ├── identity/             # identity layer: route decision and MAS scope
 │   └── evidence/             # Judge: what a content rule is judged against, one package per kind
-│       ├── correlation/      #   pre-call input joined with OXP parent/link context
+│       ├── correlation/      #   pre-call input joined with SCOPE parent/link context
 │       ├── llm/              #   llm_input: model request published before the call
 │       ├── mcp/              #   mcp_tool_input: MCP tools/call arguments published before the call
 │       ├── a2a/              #   a2a_message_input: A2A message text published before the call
 │       └── events/           #   the inbox judge and event parsing shared by llm, mcp and a2a
 ├── internal/inbox/           # Observe event inbox (POST /events), found again by trace and span
 ├── internal/cfn/             # registration and conflict recovery with CFN (REST)
-├── internal/oxp/             # OXP Cognition Store and session spans client
+├── internal/oxp/             # SCOPE Cognition Store and session spans client
 ├── internal/httpjson/        # JSON-over-HTTP exchange shared by the clients
 ├── internal/logging/         # colored console / JSON logs and request correlation
 ├── internal/ids/             # trace/span id validation
@@ -201,15 +201,15 @@ expected type; anything else, or ambiguous children, is `DENY / MISSING_CONTEXT`
 `a2a_message_input` and `mcp_tool_input`, a 404 or a missing child means "not ingested yet": retried within
 `CE_CONTEXT_WAIT` and `CE_CONTEXT_ATTEMPTS`, ending in `RACE`, without borrowing the span's own input. If
 the endpoints fail (network, 5xx, malformed answer), the CE behaves as without them: inbox first, then the
-OXP span fallback. A decision from this path adds the check `OXP_REALTIME_EVENT`.
+SCOPE span fallback. A decision from this path adds the check `OXP_REALTIME_EVENT`.
 
 ## Input and causal context
 
 1. Look for `tool.started` or `llm.started` in the inbox by the request's exact `trace_id` and `span_id`.
    Observe must publish these events **before sending** the intercepted request. The SDK's pre-call
-   recording emits runtime events; it does not make an unfinished span queryable in OXP.
+   recording emits runtime events; it does not make an unfinished span queryable in SCOPE.
 2. Use the event's session to fetch `GET /api/v1/sessions/{session_id}/spans`, following declared
-   `parent_span_id` and span links. The OXP session key follows its materialized column: remove everything
+   `parent_span_id` and span links. The SCOPE session key follows its materialized column: remove everything
    through the first underscore from the native `application_UUID` session ID. Event/session comparisons
    retain the full native ID; a returned `session.id` attribute must match it.
    Earlier siblings, timestamps and destination names are never used
@@ -217,7 +217,7 @@ OXP span fallback. A decision from this path adds the check `OXP_REALTIME_EVENT`
 3. Judge the current input immediately when it is available. Optional history has a 1s timeout, bounded by the shared decision budget and caller deadline;
    its absence is reported by
    `OXP_CAUSAL_CONTEXT` with `passed=false` and does not block a valid pre-call input.
-4. If no pre-call event exists, use the selected OXP session/span's own input when available.
+4. If no pre-call event exists, use the selected SCOPE session/span's own input when available.
    The lookup keeps pagination progress while checking for newly arriving events; a pre-call event
    takes priority. All reads and readiness retries share `CE_CONTEXT_WAIT` and the caller deadline.
    `CE_CONTEXT_ATTEMPTS` caps resolution attempts, including the initial attempt;
@@ -226,7 +226,7 @@ OXP span fallback. A decision from this path adds the check `OXP_REALTIME_EVENT`
    the current pre-call input is already sufficient. Pagination belongs to one lookup attempt.
 
 The AGNTCY Observe SDK must send normalized runtime events to `POST /events` on the CE HTTP port.
-`CE_EVENT_SERVICE` can restrict the accepted `service_name`. OXP is optional for event-only decisions;
+`CE_EVENT_SERVICE` can restrict the accepted `service_name`. SCOPE is optional for event-only decisions;
 set `SCOPE_API_URL` to enable causal history, span-input fallback and the Cognition Store.
 
 Content regexes inspect **only the current call's input**. Parents and links establish structural context;
@@ -236,15 +236,15 @@ input returns `DENY / MISSING_CONTEXT` (`RACE` on readiness timeout, `GAP` on in
 
 For `llm_input`, `roles` selects `system`, `developer`, `user`, `assistant`, `tool`, `tool_call` or
 `tool_definition`. The default is user, assistant, tool and tool_call. GenAI message events do not contain
-separate tool definitions: rules requiring them wait for `gen_ai.tool.definitions` on the selected OXP span.
+separate tool definitions: rules requiring them wait for `gen_ai.tool.definitions` on the selected SCOPE span.
 An explicitly empty definitions list is known; an absent list is missing required evidence. Agent responses
 remain identity-only, and routes without content rules retain their identity decision.
 
-### Binding and OXP readiness limits
+### Binding and SCOPE readiness limits
 
 A pre-call event binds its input by exact trace/span and reports `COMPLETE` for rules whose required
-input is in that event. OXP's current `SpanMetadataItem` exposes `span_id` and `session_id`, but **not its
-own `trace_id`**. Span-only decisions, or decisions requiring definitions borrowed from OXP, therefore
+input is in that event. SCOPE's current `SpanMetadataItem` exposes `span_id` and `session_id`, but **not its
+own `trace_id`**. Span-only decisions, or decisions requiring definitions borrowed from SCOPE, therefore
 report `DEGRADED_ATOMIC`; the CE cannot confirm the submitted trace or link target trace identities from
 that endpoint. `OXP_CAUSAL_CONTEXT` reports this scope even when the structural lookup succeeds.
 
@@ -252,10 +252,10 @@ The client reads at most 5,000 spans, 8 MiB and 128 ancestry levels, with pages 
 or links outside the returned session remain pending. The endpoint provides no snapshot token, so a
 session changing between pages can produce duplicates; duplicates are rejected rather than guessed.
 
-OXP's server-side session cache does not honor the client's `Cache-Control: no-cache`. For readiness
-within the decision hold budget, configure the OXP deployment with `CACHE_ENABLED=false`, or qualify
-its cache TTL and ingest latency against that budget. The CE does not change OXP configuration. These
-paths are covered with HTTP contract tests. Qualify OXP ingestion timing against the hold budget in each deployment.
+SCOPE's server-side session cache does not honor the client's `Cache-Control: no-cache`. For readiness
+within the decision hold budget, configure the SCOPE deployment with `CACHE_ENABLED=false`, or qualify
+its cache TTL and ingest latency against that budget. The CE does not change SCOPE configuration. These
+paths are covered with HTTP contract tests. Qualify SCOPE ingestion timing against the hold budget in each deployment.
 
 ### Config format migration
 
@@ -282,7 +282,7 @@ shows the migrated seven-rule config without changing its rule patterns.
 | `CE_CONTEXT_ATTEMPTS` | `5` | maximum resolution attempts, including the initial attempt |
 | `CE_CONTEXT_RETRY_WAIT` | `0.2s` | interval between failed attempts, bounded by the shared budget and caller deadline |
 
-With fast OXP responses, the defaults allow attempts around 0s, 0.2s, 0.4s, 0.6s and 0.8s.
+With fast SCOPE responses, the defaults allow attempts around 0s, 0.2s, 0.4s, 0.6s and 0.8s.
 Request latency consumes the same 1s budget, so fewer attempts may run. Success stops the
 retry loop; exhaustion returns `DENY / MISSING_CONTEXT`. HTTP requests still have a 1s timeout.
 
@@ -316,8 +316,8 @@ This is the decoded gRPC message, not HTTP headers or raw transport bytes.
 7. `evaluation.complete`: final ALLOW/DENY and context sufficiency, followed by check results.
    `evaluation.failed` reports a gRPC failure instead of a successful decision when Store persistence fails.
 
-Out-of-scope MAS requests skip OXP and Store access. With OXP disabled, `store.skipped` explains
-that findings are neither read nor persisted. Logs do not include OXP response payloads or findings contents;
+Out-of-scope MAS requests skip SCOPE and Store access. With SCOPE disabled, `store.skipped` explains
+that findings are neither read nor persisted. Logs do not include SCOPE response payloads or findings contents;
 the complete incoming CFN request is logged as requested for the demo.
 
 | Variable | Default | Purpose |

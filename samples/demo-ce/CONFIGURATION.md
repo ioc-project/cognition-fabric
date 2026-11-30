@@ -105,5 +105,5 @@ permit attempts around 0, 0.2, 0.4, 0.6 and 0.8 seconds. Actual I/O consumes the
 New inbox evidence can interrupt a retry wait. Optional history is not retried when current input
 is already sufficient. Cognition Store reads and writes each have a one-second timeout.
 
-The OXP session API may serve cached snapshots. Qualify its cache and ingest timing against the CE
-hold budget in the deployment; this service does not configure OXP caching.
+The SCOPE session API may serve cached snapshots. Qualify its cache and ingest timing against the CE
+hold budget in the deployment; this service does not configure SCOPE caching.

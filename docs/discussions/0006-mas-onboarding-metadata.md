@@ -2,7 +2,7 @@
 
 **Status:** Agent identity migration and JSON onboarding are implemented. Stage 3
 adds persisted metadata and CE retrieval. Graph visualization is stage 4; optional
-OXP observed topology is stage 5 and remains disabled.
+SCOPE observed topology is stage 5 and remains disabled.
 
 This document records the issue #43 contract implemented by Management, CFN and
 the Web UI. The implementation plan (optional local plan)
@@ -14,7 +14,7 @@ An operator or provider onboards a MAS through the Management API or Web UI.
 Onboarding stores a declaration; it does not deploy or reconfigure the MAS.
 The MAS runs independently of CF and does not call the onboarding API itself.
 
-- CF-assigned MAS `id` remains canonical. OXP `application_id`, when used later,
+- CF-assigned MAS `id` remains canonical. SCOPE `application_id`, when used later,
   corresponds to that ID. Optional `tag` is nonunique metadata, never an upsert key.
 - Client/runtime `agent_id` is unique within one MAS. Immutable `cf_agent_id` is
   CF's storage UUID. Existing runtime IDs and CE binary contracts are unchanged.
@@ -97,7 +97,7 @@ entries retain their separate stored collection times.
 
 **There is no remote retrieval:** writes, reads and background tasks do not fetch
 Agent Cards, OASF records, Directory records or documentation URLs. No resolver,
-scheduler or OXP request is introduced in stage 3.
+scheduler or SCOPE request is introduced in stage 3.
 
 ## Tool snapshots and bindings
 
@@ -179,7 +179,7 @@ Reads expose independent availability:
 Absent provided data has status `absent`; a declared empty graph is available.
 Observed conversion, optional environment enablement, cache/error handling and
 unresolved observed IDs belong to stage 5. It must not overwrite provided data.
-The current OXP topology response has no source timestamp; its eventual observed
+The current SCOPE topology response has no source timestamp; its eventual observed
 `updated_at` stays absent rather than using fetch time.
 
 ## Atomic changes and freshness

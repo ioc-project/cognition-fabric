@@ -51,7 +51,6 @@ and API ownership.
 
 | Document | Description |
 |----------|-------------|
-| [`docs/charter.md`](../docs/charter.md) | Project charter — problem, scope, goals |
 | [`docs/architecture.md`](../docs/architecture.md) | Architecture of record |
 | [`docs/dependencies.md`](../docs/dependencies.md) | Project dependencies and relationships |
 | [`docs/glossary.md`](../docs/glossary.md) | Term definitions |
@@ -227,12 +226,6 @@ Use the pinned protoc executable on PATH (or an absolute executable path in
 - Run `make fmt` before committing to fix formatting
 - Run `make lint` to check for issues
 - CI will fail if code is not properly formatted
-
-## Team
-
-**T3:** CF — Darren Lau (Lead), Chidumga Izuzu, Samuel Yang, Shridhar Shah
-
-See [`docs/team-assignments.md`](../docs/team-assignments.md) for full roster.
 
 ## License
 

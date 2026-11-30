@@ -17,20 +17,27 @@ The central orchestration plane for Cognition Fabric. CFN is a microservice that
 
 The management plane and node runtime that connect Multi-Agent Systems to Cognition
 Engines for governance and enforcement. Shared findings and Analytics APIs are
-provided directly by OXP.
+provided directly by SCOPE.
 
 ## CF API Tiers
 
 CF owns two API tiers: **Enforcing** for runtime enforcement decisions and **Active**
-for planned direct MAS engagement. Analytics APIs are owned and served by OXP and
-are outside the CF API surface. CEs query OXP directly for observability data and
+for planned direct MAS engagement. Analytics APIs are owned and served by SCOPE and
+are outside the CF API surface. CEs query SCOPE directly for observability data and
 Cognition Store findings.
 
 ## Cognition Store
 
-The shared findings store currently owned by OXP. CEs publish their results and
-consume other CEs' findings through OXP interfaces. CF does not own or proxy this
-store. Notification requirements are subject to the OXP/CE contract.
+The shared findings store and its API are currently hosted by SCOPE. CEs publish
+their results and consume other CEs' findings through this API directly. Cognition
+Store may move under CF in a later release; future ownership and timing remain
+open. Notification requirements are subject to the SCOPE/CE contract.
+
+## SCOPE
+
+System for Cognitive Observability, Provenance and Explainability — processes MAS
+telemetry and serves Analytics APIs. In the current implementation, it also hosts
+Cognition Store and its API.
 
 ## MAS
 

@@ -35,7 +35,7 @@ flowchart LR
 
   L9["L9 T3<br/>message semantics"]:::peer
   EP["Enforcement Proxy T3<br/>in-path enforcement"]:::peer
-  OXP["OXP T3<br/>cognitive observability"]:::peer
+  SCOPE["SCOPE T3<br/>cognitive observability"]:::peer
   LAB["MAS-Lab / Mycelium<br/>validation envs"]:::peer
 
   CASA["CASA CE"]:::consumer
@@ -47,23 +47,25 @@ flowchart LR
   BHAG["BHAG: Internet of Cognition"]
 
   L9 -->|depends on: L9 message schema| CF
-  OXP -->|depends on: trace & trajectory ingestion| CF
+  SCOPE -->|depends on: trace & trajectory ingestion| CF
   CF -->|depends on: Enforcement contract ioc.cf.enforcement.v1| EP
   CF -->|depends on: Tracing contract ioc.cf.tracing.v1| EP
   LAB -->|relates to: validation target| CF
 
-  OXP -->|depends on: Cognition Store| CASA
-  OXP -->|depends on: Cognition Store| DET
+  SCOPE -->|depends on: Cognition Store| CASA
+  SCOPE -->|depends on: Cognition Store| DET
   CF -->|blocks: Enforcing API| GATS
-  OXP -->|depends on: Analytics APIs| SEC
+  SCOPE -->|depends on: Analytics APIs| SEC
 
   CF -->|part of| AREA
   AREA -->|part of| BHAG
 ```
 
-Read the arrows as *"the tail is needed by / affects the head."* The Cognition Store
-and Analytics APIs are currently owned by OXP. CEs depend directly on OXP for
-findings and observability data; CF owns the Enforcing API contract.
+Read the arrows as *"the tail is needed by / affects the head."* SCOPE owns and
+serves Analytics APIs. In the current implementation, it also hosts Cognition Store
+and its API. CEs depend directly on SCOPE for findings and observability data;
+CF owns the Enforcing API contract. Cognition Store may move under CF in a later
+release; its future ownership and timing remain open.
 
 **The Enforcement Proxy is our primary enforcement counterparty.** CF specifies the Enforcement
 contract (`ioc.cf.enforcement.v1`) and Tracing contract (`ioc.cf.tracing.v1`); the Enforcement Proxy
@@ -74,21 +76,21 @@ executes enforcement in-path.
 | # | Relation | Owner (their side) | Owner (ours) | Target date | Progress |
 |---|---|---|---|---|---|
 | P1 | **CF `depends on` L9** for message and interaction semantics | L9 main protocol & CEs T3 | TBD | Ongoing | **At risk** — L9 schema still evolving; CF mediates without owning it |
-| P2 | **CF `depends on` OXP** for **trajectories and cognitive enrichment** — OXP is the primary source of traces and reconstructed trajectories | OXP T3 | TBD | TBD | **Not started** — integration design not yet captured |
+| P2 | **CF `depends on` SCOPE** for **trajectories and cognitive enrichment** — SCOPE is the primary source of traces and reconstructed trajectories | SCOPE T3 | TBD | TBD | **Not started** — integration design not yet captured |
 | P3 | **Enforcement Proxy `depends on` CF** for the **Enforcement contract** `ioc.cf.enforcement.v1` — CF specifies, Proxy executes | Enforcement Proxy T3 | TBD | TBD | **Not started** — contract specification in progress |
 | P4 | **Enforcement Proxy `depends on` CF** for the **Tracing contract** `ioc.cf.tracing.v1` | Enforcement Proxy T3 | TBD | TBD | **Not started** — contract not yet written |
-| P5 | **CASA `depends on` OXP** — needs the OXP-owned Cognition Store to publish and consume findings | CASA CE T3 | TBD | TBD | **Not started** |
-| P6 | **Detective Investigations `depends on` OXP** — needs the Cognition Store for findings; CF CE chaining is planned separately | Detective Active Investigations CE T3 | TBD | TBD | **Not started** |
+| P5 | **CASA `depends on` SCOPE** — needs the Cognition Store, currently hosted by SCOPE, to publish and consume findings | CASA CE T3 | TBD | TBD | **Not started** |
+| P6 | **Detective Investigations `depends on` SCOPE** — needs the Cognition Store for findings; CF CE chaining is planned separately | Detective Active Investigations CE T3 | TBD | TBD | **Not started** |
 | P7 | **GATS CEs `blocks on` CF** — needs the Enforcing API to issue dispositions | GATS CEs T3 | TBD | TBD | **Not started** |
-| P8 | **Security Detections `depends on` OXP** — consumes OXP's Analytics APIs directly; not gated on CF | Security Detections CE T3 | TBD | — | **Not started** |
+| P8 | **Security Detections `depends on` SCOPE** — consumes SCOPE's Analytics APIs directly; not gated on CF | Security Detections CE T3 | TBD | — | **Not started** |
 | P9 | **CF `relates to` MAS-Lab and Mycelium** as validation environments | MAS-Lab T3 / Mycelium T3 | TBD | — | **Open** — target environment undecided |
-| P10 | **CF `part of` Cognition Fabric for Scaling**, which is `part of` the IoC BHAG | Area Context Leads | Darren Lau | — | **Done** — positioning settled in charter |
+| P10 | **CF `part of` Cognition Fabric for Scaling**, which is `part of` the IoC BHAG | Area Context Leads | Darren Lau | — | **Done** — project positioning settled |
 
 ## Upstream dependencies
 
 | Service | Purpose | Contract |
 |---------|---------|----------|
-| `OXP` | Traces, trajectories, cognitive enrichment and Cognition Store findings | OXP Analytics and Cognition Store interfaces |
+| `SCOPE` | Traces, trajectories, cognitive enrichment and Cognition Store findings | SCOPE Analytics and Cognition Store interfaces |
 | `L9` | Message and interaction semantics | L9 protocol |
 
 ## Downstream dependencies
@@ -97,7 +99,7 @@ executes enforcement in-path.
 |----------|---------|----------|
 | `Enforcement Proxy` | In-path enforcement execution | `ioc.cf.enforcement.v1`, `ioc.cf.tracing.v1` |
 | Multi-Agent Systems (MAS) | Consumers of CF runtime decisions | Enforcing gRPC; Active APIs planned |
-| CASA CE | Enforcement evaluation; publish/consume findings through OXP | CE gRPC; OXP Cognition Store interfaces |
-| Detective Investigations CE | Findings access; planned Active APIs and CE chaining | OXP Cognition Store interfaces; planned CF APIs |
+| CASA CE | Enforcement evaluation; publish/consume findings through SCOPE | CE gRPC; SCOPE Cognition Store interfaces |
+| Detective Investigations CE | Findings access; planned Active APIs and CE chaining | SCOPE Cognition Store interfaces; planned CF APIs |
 | GATS CEs | Enforcing tier dispositions | Enforcing API |
-| Security Detections CE | Direct OXP Analytics queries | OXP Analytics APIs |
+| Security Detections CE | Direct SCOPE Analytics queries | SCOPE Analytics APIs |

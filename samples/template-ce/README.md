@@ -10,7 +10,7 @@ Template CE by default.
 Template CE provides authorization decisions (ALLOW / DENY / MODIFY) for in-scope MAS actions. It integrates with:
 
 - **CFN** - Receives `Evaluate` requests via gRPC
-- **Cognition Store (OXP)** - Reads prior findings, stores current finding
+- **Cognition Store (SCOPE)** - Reads prior findings, stores current finding
 
 This branch supports a forced verdict through `TEMPLATE_CE_DECISION=allow`
 (default) or `TEMPLATE_CE_DECISION=deny`. A forced denial carries a simulated
@@ -136,7 +136,7 @@ schemas, raw document snapshots and provenance are excluded from this summary.
 ```
 ┌───────────────┐   Evaluate    ┌─────────────┐   read/write    ┌─────────────────┐
 │      CFN      │─────────────▶│ Template CE │◀───────────────▶│  Cognition      │
-│               │◀────────────│    gRPC     │                 │  Store (OXP)    │
+│               │◀────────────│    gRPC     │                 │  Store (SCOPE)  │
 └───────────────┘   decision   └─────────────┘                 └─────────────────┘
 ```
 

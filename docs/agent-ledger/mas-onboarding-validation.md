@@ -83,7 +83,7 @@ The fifth MAS tab reads its graph from the existing workspace-scoped Management
 MAS response. Keep Provided and Observed independent: render only the selected
 available graph and its matching collapsible JSON, and show an unavailable
 source's own status without fallback. An absent graph differs from an available
-graph with empty nodes/edges. Stage 4 adds no OXP/CFN request; observed data comes
+graph with empty nodes/edges. Stage 4 adds no SCOPE/CFN request; observed data comes
 only from fixtures until the optional adapter/read boundary is implemented.
 
 Use the same source header for available, empty and unavailable graphs. Reserve

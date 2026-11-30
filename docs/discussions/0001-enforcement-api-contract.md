@@ -49,7 +49,7 @@ grpcurl -plaintext -emit-defaults -d '{
 
 CFN populates only these identifiers, the resolved `workspace_id` and `extra` in
 the CE `EvaluateRequest`. Evidence lookup and policy evaluation belong to the CE;
-CFN does not assemble OXP context or call an Active API fallback.
+CFN does not assemble SCOPE context or call an Active API fallback.
 
 ### Response (`GetDispositionResponse`)
 
