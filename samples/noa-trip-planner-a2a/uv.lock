@@ -1547,7 +1547,7 @@ wheels = [
 
 [[package]]
 name = "ioa-observe-sdk"
-version = "1.1.1"
+version = "1.1.2"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "colorama" },
@@ -1592,9 +1592,9 @@ dependencies = [
     { name = "pytest-vcr" },
     { name = "requests" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/a1/0e/52bea7990616c3b0d8403c75336c63acbc03ba2e4485ee4e853ead768b85/ioa_observe_sdk-1.1.1.tar.gz", hash = "sha256:183901c5fdbf81a85049db7eab06c323589f5fb89062bb9d633ee4a58cc00f10", size = 162085, upload-time = "2026-10-27T15:28:39.221Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/76/56/64ab1bb76ba7b6fe7a1eb4654903b5105ac549e70e0b3490f824ac415596/ioa_observe_sdk-1.1.2.tar.gz", hash = "sha256:60c85f43b0a438927163b1420d0a6c46b1ec250e77af8c61209f05e37ca3feaa", size = 169544, upload-time = "2026-11-03T08:34:41.136Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/fc/f2/0a12001d6e6ce60c81106bd1ac7328c1c2d5733853e311457372b9107c00/ioa_observe_sdk-1.1.1-py3-none-any.whl", hash = "sha256:9d74bc9eb24552bad7a7346fc3c06ea8fea36f747fa69ce4f1adb4037cbf47a0", size = 134451, upload-time = "2026-10-27T15:28:37.696Z" },
+    { url = "https://files.pythonhosted.org/packages/c9/2e/0ba11e9ced78768841ca091dd9a62bd2a116a164aa1e632f92bf1fadd734/ioa_observe_sdk-1.1.2-py3-none-any.whl", hash = "sha256:cecb76462e6ee155df6cb969a4f3ee86dd8c52d3b013dc6aefb001a18c381970", size = 139484, upload-time = "2026-11-03T08:34:39.975Z" },
 ]
 
 [[package]]
