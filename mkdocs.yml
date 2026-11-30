@@ -7,7 +7,6 @@ site_description: Governance and enforcement for multi-agent systems.
 site_url: https://ioc-project.github.io/cognition-fabric/
 repo_url: https://github.com/ioc-project/cognition-fabric
 repo_name: ioc-project/cognition-fabric
-edit_uri: edit/main/docs/site/
 
 docs_dir: docs/site
 site_dir: .local/pages
@@ -18,6 +17,12 @@ watch:
 
 theme:
   name: material
+  # Overrides partials/{header,nav,source}.html
+  custom_dir: overrides
+  language: en
+  # Outshift's wordmark, the same file the IoC documentation site uses.
+  logo: assets/outshift-logo.svg
+  # One palette, deliberately: assets/extra.css is written for a dark ground.
   palette:
     scheme: slate
     primary: black
@@ -35,19 +40,52 @@ theme:
     - navigation.footer
     - toc.follow
     - content.code.copy
-    - content.action.edit
     - search.suggest
     - search.highlight
 
 markdown_extensions:
+  - abbr
+  - admonition
+  - attr_list
+  - def_list
+  - footnotes
+  - md_in_html
   - tables
   - toc:
       permalink: true
-  - pymdownx.highlight
+  - pymdownx.details
+  - pymdownx.emoji:
+      emoji_index: !!python/name:material.extensions.emoji.twemoji
+      emoji_generator: !!python/name:material.extensions.emoji.to_svg
+  - pymdownx.highlight:
+      anchor_linenums: true
+  - pymdownx.inlinehilite
   - pymdownx.superfences
+  - pymdownx.tabbed:
+      alternate_style: true
 
 plugins:
   - search
+
+extra:
+  ioc_home_url: https://ioc-project.github.io/
+  repo_license: Apache-2.0
+  analytics:
+    provider: google
+    property: G-SRSXDZ0G92
+  consent:
+    title: Cookie consent
+    description: >-
+      We use cookies to recognize your repeated visits and preferences, as well
+      as to measure the effectiveness of our documentation and whether users
+      find what they're searching for. With your consent, you're helping us to
+      make our documentation better.
+    actions:
+      - accept
+      - reject
+
+extra_css:
+  - assets/extra.css
 
 validation:
   nav:

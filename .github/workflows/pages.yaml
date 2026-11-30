@@ -12,6 +12,7 @@ on:
       - 'docs/site/**'
       - 'docs/requirements.txt'
       - 'docs/pages.py'
+      - 'overrides/**'
       - 'docs/assets/cf-architecture-context.svg'
       - '.github/workflows/pages.yaml'
   workflow_dispatch:
