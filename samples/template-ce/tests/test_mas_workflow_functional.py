@@ -1,3 +1,7 @@
+# Copyright 2026 Cisco Systems, Inc. and its affiliates
+#
+# SPDX-License-Identifier: Apache-2.0
+
 """Functional workflow: real Template CE listeners + registration + MAS sync against a mock CFN."""
 from __future__ import annotations
 

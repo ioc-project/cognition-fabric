@@ -1,3 +1,7 @@
+# Copyright 2026 Cisco Systems, Inc. and its affiliates
+#
+# SPDX-License-Identifier: Apache-2.0
+
 """Initial MAS discovery, GET-by-id retries, and notification apply."""
 import asyncio
 import logging

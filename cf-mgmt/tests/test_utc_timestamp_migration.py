@@ -1,4 +1,5 @@
 # Copyright 2026 Cisco Systems, Inc. and its affiliates
+#
 # SPDX-License-Identifier: Apache-2.0
 
 """Real PostgreSQL coverage of the bounded 19-column timestamp cutover."""
