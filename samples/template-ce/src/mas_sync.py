@@ -1,3 +1,7 @@
+# Copyright 2026 Cisco Systems, Inc. and its affiliates
+#
+# SPDX-License-Identifier: Apache-2.0
+
 """Pull associated MAS after register and keep local state from notifications.
 
 Discovery: GET /api/cognition-engine/{ceId}/multi-agentic-systems until 200.
