@@ -42,22 +42,13 @@ OpenSSL is also needed for the optional development certificate generator.
    `/metrics` confirms listener access, not activated enforcement. A valid client
    certificate is mandatory. `down` preserves application/database volumes.
 
-### Direct Make alternative
+### Advanced script use
 
-Prepare the [Demo CE policy](../../README.md#demo-ce) and follow the
-[direct Make environment setup](../../README.md#direct-make-alternative).
-Run `make -C deploy down` first if switching from the Envoy flavor.
-
-```bash
-make -C deploy doctor enforcement=shadi
-make -C deploy pull enforcement=shadi
-make -C deploy up enforcement=shadi
-make -C deploy status
-make -C deploy logs service=ioc-scale-enforcement-proxy-shadi-verifier
-```
-
-After startup, use the same private listener check from step 4 and stop the stack
-with `make -C deploy down`.
+For a custom environment file or direct Go Demo CE startup, follow the
+[direct script setup](../../README.md#direct-script-for-advanced-configuration).
+Set `STACK_ENFORCEMENT=shadi` for each configuration/startup action.
+Stop the existing flavor before switching. Use the same settings with the
+script's `down` action to stop it; volumes are preserved.
 
 ## Configuration contract
 

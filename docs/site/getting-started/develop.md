@@ -5,7 +5,7 @@ runs their backing infrastructure, including PostgreSQL and SCOPE.
 
 ## Prepare the checkout
 
-Install Docker with Compose 2.24.4+, Go Task, Make, Go 1.25.9+, Python 3.11+,
+Install Docker with Compose 2.24.4+, Go Task, Go 1.25.9+, Python 3.11+,
 Poetry, uv, Node.js 20 (at least 20.9), and npm. Follow the repository's
 [fresh checkout setup](https://github.com/ioc-project/cognition-fabric/blob/main/dev/README.md#fresh-checkout)
 to install the pinned dependencies and select your Docker platforms.

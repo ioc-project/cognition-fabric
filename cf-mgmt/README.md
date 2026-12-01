@@ -6,14 +6,14 @@ IoC CFN Management Backend Service - FastAPI backend for workspaces, users, API 
 
 ## Prerequisites
 
-- Python 3.10+
-- Poetry: `curl -sSL https://install.python-poetry.org | python3 -`
-- Task:
-  - **macOS**: `brew install go-task`
-  - **Linux**: `apt install task`, `dnf install go-task`, or `snap install task --classic`
-  - **Cross-platform**: `npm install -g @go-task/cli`
-  - **Go users**: `go install github.com/go-task/task/v3/cmd/task@latest`
-  - **Manual install**: `sh -c "$(curl --location https://taskfile.dev/install.sh)" -- -d -b ~/.local/bin`
+- Python 3.11+ for the shared development workflow
+- [Poetry 2.x](https://python-poetry.org/docs/#installation) (CI uses 2.2.1)
+- [Task v3](https://taskfile.dev/docs/installation)
+- Docker with Compose 2.24.4+ for the local PostgreSQL and SCOPE infrastructure
+
+Use the [shared prerequisite guide](../dev/README.md#layout-and-prerequisites)
+for host-tool setup. `poetry install` installs Management's runtime and
+development tools, including Alembic, pytest, Black and Flake8.
 
 ### Environment Configuration
 
@@ -32,10 +32,9 @@ Management's database connection from the shared PostgreSQL settings.
 
 ### Dependencies for the Relational DB
 
-For details please refer to the [README](src/server/database/relational_db/README.md)
-
-- [PostgreSQL 17 Alpine](https://hub.docker.com/_/postgres)
-- [Atlas](https://atlasgo.io/guides/orms/sqlalchemy/getting-started)
+`task infra:up` provides PostgreSQL in Docker. `task run:cfn-mgmt` applies
+Alembic migrations using the installed Poetry environment. See the
+[database setup](src/server/database/relational_db/README.md).
 
 ## Quick Start
 

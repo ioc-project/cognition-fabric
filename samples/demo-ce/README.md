@@ -326,7 +326,8 @@ the complete incoming CFN request is logged as requested for the demo.
 | `LOG_LEVEL` | `info` | `debug`, `info`, `warn` or `error` |
 | `NO_COLOR` | empty | Any non-empty value disables console colors |
 
-To inspect the complete CFN request as formatted JSON:
+To inspect the complete CFN request as formatted JSON, install
+[jq](https://jqlang.org/download/) for this optional log filter:
 
 ```bash
 LOG_FORMAT=json docker compose up -d --force-recreate demo-ce
@@ -334,6 +335,10 @@ docker compose logs -f --no-log-prefix demo-ce | jq 'select(.event == "evaluatio
 ```
 
 ## Build and test
+
+Install Go 1.25.9+ and Docker for the commands below. On Linux, the race test
+also needs a C compiler and CGO enabled. See the
+[shared prerequisites](../../dev/README.md#layout-and-prerequisites).
 
 The CE imports the local API module through the root Go workspace and a local
 `replace` directive in [go.mod](go.mod). No private-module credential is needed.

@@ -4,7 +4,7 @@
 # SPDX-License-Identifier: Apache-2.0
 
 # Boot, inspect and stop the whole CF + SCOPE + enforcement proxy stack.
-# Driven by the Makefile; run `make help` for the user-facing interface.
+# Run `task --list` for the standard interface; --help describes direct use.
 set -euo pipefail
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -17,11 +17,16 @@ project="${COMPOSE_PROJECT_NAME:-ioc-scale-cf-deployment}"
 
 usage() {
   cat <<'USAGE'
-Usage: make up|down|status|logs|config|pull|doctor [enforcement=envoy|shadi] [service=<name>]
-       make help
+Usage: bash deploy/scripts/run-stack.sh up|down|status|logs|config|pull|doctor
+       bash deploy/scripts/run-stack.sh --help
+
+Run direct commands from the repository root; use task deploy:* for root .env.
 
 Environment:
-  STACK_ENV             environment file (default: .env)
+  STACK_ENV             environment file (default: root .env)
+  STACK_CE              demo (default), template or none
+  STACK_ENFORCEMENT     empty (default), envoy or shadi
+  STACK_SERVICE         optional service for logs
   STACK_WAIT_TIMEOUT    seconds `up` waits for services to settle (default 180)
   COMPOSE_PROJECT_NAME  Compose project name (default: ioc-scale-cf-deployment)
 
@@ -30,7 +35,7 @@ Environment:
 `down` stops and removes containers and the network, and preserves volumes.
 `doctor` checks Docker, the environment file and the rendered Compose config.
 Demo CE needs a config file (demo-ce/config/config.json, or DEMO_CE_CONFIG_FILE).
-enforcement=envoy|shadi adds one optional enforcement flavor from enforcement/;
+STACK_ENFORCEMENT=envoy|shadi adds one optional enforcement flavor from enforcement/;
 it needs that flavor's config files (see enforcement/README.md). Only one flavor
 at a time: `up` refuses while the other is present, so run `down` first. down,
 status and logs always cover both.
@@ -144,14 +149,14 @@ flavor_services() {
 }
 
 # Only one flavor may exist at a time. Containers of the other one count even when
-# stopped (the installers exit 0 and stay), so switching needs `make down` first.
+# stopped (the installers exit 0 and stay), so switching needs `task deploy:down` first.
 refuse_other_flavor() {
   [[ -n "${enforcement}" ]] || return 0
   local other existing
   case "${enforcement}" in envoy) other=shadi ;; shadi) other=envoy ;; esac
   existing="$("${compose_all[@]}" ps --all --services 2>/dev/null | sort)"
   if [[ -n "$(comm -12 <(printf '%s\n' "${existing}") <(flavor_services "${other}") )" ]]; then
-    die "enforcement flavor '${other}' is present; run 'make down' before starting '${enforcement}' (one flavor at a time)"
+    die "enforcement flavor '${other}' is present; run 'task deploy:down' before starting '${enforcement}' (one flavor at a time)"
   fi
 }
 
@@ -187,10 +192,10 @@ check_project_ownership() {
     [[ "${action}" == up ]] || continue
     case "${service}" in
       "${demo_service}")
-        [[ "${ce:-demo}" == demo ]] || die "Demo CE is present. Run 'make -C deploy down' or 'task deploy:down' before changing the deployment CE."
+        [[ "${ce:-demo}" == demo ]] || die "Demo CE is present. Run 'task deploy:down' before changing the deployment CE."
         ;;
       "${template_service}")
-        [[ "${ce:-demo}" == template ]] || die "Template CE is present. Run 'make -C deploy down' or 'task deploy:down' before changing the deployment CE."
+        [[ "${ce:-demo}" == template ]] || die "Template CE is present. Run 'task deploy:down' before changing the deployment CE."
         ;;
     esac
   done <<< "${containers}"
@@ -228,7 +233,7 @@ for name in sys.argv[1:]:
     if (( SECONDS >= deadline )); then
       echo "not ready after ${timeout}s:" >&2
       echo "${pending}" | sed 's/^/  /' >&2
-      echo "inspect with: make logs service=<name>" >&2
+      echo "inspect with: task deploy:logs SERVICE=<name>" >&2
       return 1
     fi
     sleep 3
@@ -241,6 +246,7 @@ case "${action}" in
     check_project_ownership
     refuse_other_flavor
     preflight
+    "${compose[@]}" config --format json | python3 "${root}/scripts/check-ports.py" "${project}"
     up_services=()
     while IFS= read -r service; do up_services+=("${service}"); done < <(selected_services)
     "${compose[@]}" up -d "${up_services[@]}"

@@ -258,16 +258,15 @@ connection.close()
 run_cf_tests() {
   require_cf_checkouts
   require_tool go
-  require_tool make
   require_tool uv
   require_tool npm
   require_tool task
   prepare_management_test_db
 
   printf 'CF tests: shared API and compatibility contracts\n'
-  (cd "$api_dir" && make test)
+  task --dir "$root_dir" api:test
   printf 'CF tests: CFN service\n'
-  (cd "$cfn_dir" && make test)
+  task --dir "$root_dir" cfn:test
   printf 'CF tests: management service (dedicated ioc_test database)\n'
   (cd "$mgmt_dir" && poetry run pytest tests/)
   printf 'CF tests: UI\n'
@@ -287,7 +286,6 @@ run_cf_checks() {
   require_local_env
   require_docker_compose
   require_tool task
-  require_tool make
   require_tool npm
   [[ -x "$ui_dir/node_modules/.bin/tsc" ]] || fail "UI dependencies are missing. Run 'npm ci' in cf-ui."
 
@@ -296,11 +294,11 @@ run_cf_checks() {
   compose config --quiet
   image_compose config --quiet
   printf 'CF checks: shared API formatting, vet, generated bindings and OpenAPI validation\n'
-  (cd "$api_dir" && make lint proto-check openapi-check)
+  task --dir "$root_dir" api:lint api:proto:check api:openapi:check
   printf 'CF checks: management formatting, lint and OpenAPI drift\n'
   (cd "$mgmt_dir" && task lint-check check-openapi-spec)
   printf 'CF checks: CFN formatting, vet and internal API docs\n'
-  (cd "$cfn_dir" && make lint docs-check)
+  task --dir "$root_dir" cfn:lint cfn:docs:check
   printf 'CF checks: UI lint, Prettier, types and API drift\n'
   (cd "$ui_dir" && npm run lint:check && ./node_modules/.bin/tsc --noEmit && npm run check:api)
   printf 'CF checks: Go demo CE formatting and vet\n'

@@ -5,7 +5,7 @@
 # SHADi enforcement flavor: the Go sender-authorization API (verifier). Trusted
 # SHADi hosts reach it over mTLS and talk to each other directly over SLIM; deploy
 # those separately. Overlay for the main stack; run from the repo root:
-#   make -C deploy up enforcement=shadi
+#   DEPLOY_ENFORCEMENT=shadi task deploy:up
 # or: docker compose --env-file .env -f deploy/docker-compose.yml -f deploy/enforcement/shadi/compose.yaml up -d
 # Needs enforcement/shadi/config/ with config.json, ca.crt, server.crt, server.key
 # (see enforcement/shadi/README.md).

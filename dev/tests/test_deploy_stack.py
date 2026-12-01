@@ -117,7 +117,14 @@ with open(os.environ["MOCK_LOG"], "a") as f:
 if args == ["info"]:
     sys.exit(0)
 if args[0] == "ps":
-    print(os.environ.get("PROJECT_SERVICES", ""))
+    if os.environ.get("MOCK_PS_FAILURE"):
+        sys.exit(1)
+    print(os.environ.get("PROJECT_CONTAINER_IDS" if "{{.ID}}" in args else "PROJECT_SERVICES", ""))
+    sys.exit(0)
+if args[0] == "inspect":
+    if os.environ.get("MOCK_INSPECT_FAILURE"):
+        sys.exit(1)
+    print(os.environ.get("MOCK_INSPECTION", "[]"))
     sys.exit(0)
 if os.environ.get("CHECK_CE_ISOLATION") and ("pull" in args or "up" in args):
     assert os.environ.get("COMPOSE_PROFILES") == ""
@@ -130,7 +137,22 @@ if "ps" in args:
     elif "--format" in args:
         command = [os.environ["REAL_DOCKER"], *args[:args.index("ps")], "config", "--services"]
         names = subprocess.check_output(command, text=True).splitlines()
-        print(json.dumps([{"Service": n, "State": "running", "Health": "healthy"} for n in names]))
+        print(json.dumps([{"Service": n, "State": "running", "Health": "unhealthy" if os.environ.get("MOCK_UNHEALTHY") else "healthy"} for n in names]))
+"""
+
+
+PROBE_STUB = r"""# Copyright 2026 Cisco Systems, Inc. and its affiliates
+#
+# SPDX-License-Identifier: Apache-2.0
+import json, os
+class PortCheckError(RuntimeError):
+    pass
+
+def require_bindings_free(bindings):
+    with open(os.environ["MOCK_PROBES"], "a") as output:
+        output.write(json.dumps(bindings) + "\n")
+    if any(str(port) == os.environ.get("MOCK_BUSY_PORT") for host, port in bindings):
+        raise PortCheckError("Port is in use")
 """
 
 
@@ -143,9 +165,9 @@ class DeploymentTests(unittest.TestCase):
         self.deploy = self.root / "deploy"
         files = (
             "docker-compose.yml",
-            "Makefile",
             "scripts/run-stack.sh",
             "scripts/prepare-envoy.py",
+            "scripts/check-ports.py",
             "demo-ce/config/config.json",
             "ce/compose.yaml",
             "enforcement/envoy/compose.yaml",
@@ -160,12 +182,18 @@ class DeploymentTests(unittest.TestCase):
             destination.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(ROOT / "deploy" / name, destination)
         shutil.copyfile(ROOT / ".env.example", self.root / ".env")
+        shutil.copyfile(ROOT / "Taskfile.yml", self.root / "Taskfile.yml")
+        probe = self.root / "dev/tools/check_ports.py"
+        probe.parent.mkdir(parents=True)
+        probe.write_text(PROBE_STUB)
+
         self.env = {
             key: os.environ[key]
             for key in ("PATH", "HOME", "DOCKER_CONFIG")
             if key in os.environ
         }
-        self.env.update(REAL_DOCKER=DOCKER, MOCK_LOG=str(self.root / "calls.jsonl"))
+        self.env.update(REAL_DOCKER=DOCKER, MOCK_LOG=str(self.root / "calls.jsonl"),
+                        MOCK_PROBES=str(self.root / "probes.jsonl"))
         self.bin = self.root / "bin"
         self.bin.mkdir()
         fake = self.bin / "docker"
@@ -179,12 +207,17 @@ class DeploymentTests(unittest.TestCase):
         with (self.root / ".env").open("a") as f:
             f.write("\n" + text + "\n")
 
-    def run_make(self, action, flavor=None, extra=None):
-        command = ["make", "-C", str(self.deploy), action]
-        if flavor:
-            command += ["enforcement=" + flavor]
+    def run_script(self, action, flavor=None, extra=None):
         return subprocess.run(
-            command, env=self.env | (extra or {}), text=True, capture_output=True
+            ["bash", "deploy/scripts/run-stack.sh", action], cwd=self.root,
+            env=self.env | {"STACK_ENFORCEMENT": flavor or ""} | (extra or {}),
+            text=True, capture_output=True,
+        )
+
+    def run_task(self, action, extra=None, *variables):
+        return subprocess.run(
+            ["task", "--dir", str(self.root), "deploy:" + action, *variables],
+            env=self.env | (extra or {}), text=True, capture_output=True,
         )
 
     def config(self, flavors=(), extra=None):
@@ -314,7 +347,7 @@ class DeploymentTests(unittest.TestCase):
             'ENVOY_BOOTSTRAP_TEMPLATE="./private inputs/template.yaml"\n'
             'ENVOY_ACTIVATION_DIR="./private inputs/control"'
         )
-        result = self.run_make("doctor", "envoy")
+        result = self.run_script("doctor", "envoy")
         self.assertEqual(result.returncode, 0, result.stderr)
         output = self.root / ".local/deploy-envoy/generated/envoy.yaml"
         self.assertIn(
@@ -323,7 +356,7 @@ class DeploymentTests(unittest.TestCase):
         self.assertIn("private template", output.read_text())
         shell_spec = self.envoy_spec("shell spec.yaml")
         shell_spec.write_text(shell_spec.read_text() + "\n# shell override\n")
-        result = self.run_make("up", "envoy", extra={"SIDECAR_SPEC": str(shell_spec)})
+        result = self.run_script("up", "envoy", extra={"SIDECAR_SPEC": str(shell_spec)})
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn(
             hashlib.sha256(shell_spec.read_bytes()).hexdigest(), output.read_text()
@@ -333,7 +366,7 @@ class DeploymentTests(unittest.TestCase):
         self.assertFalse(any("run" in call for call in self.calls()))
 
     def test_startup_failure_does_not_start_containers(self):
-        result = self.run_make("up", "envoy")
+        result = self.run_script("up", "envoy")
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("Envoy preparation", result.stderr)
         self.assertFalse(any("up" in call for call in self.calls()))
@@ -343,7 +376,7 @@ class DeploymentTests(unittest.TestCase):
         self.shadi_config("private shadi")
         self.append_env('SHADI_VERIFIER_CONFIG_DIR="./private shadi"')
         for flavor in (None, "shadi"):
-            result = self.run_make("doctor", flavor)
+            result = self.run_script("doctor", flavor)
             self.assertEqual(result.returncode, 0, result.stderr)
         self.assertFalse((self.root / ".local/deploy-envoy").exists())
         config = self.deploy / "private shadi/config.json"
@@ -353,14 +386,14 @@ class DeploymentTests(unittest.TestCase):
         self.assertTrue(data["activation"]["path"].startswith("/"))
         del data["activation"]
         config.write_text(json.dumps(data))
-        result = self.run_make("up", "shadi")
+        result = self.run_script("up", "shadi")
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("activation reference", result.stderr)
         self.assertFalse(any("up" in call for call in self.calls()))
 
     def test_inspection_pull_and_teardown_work_without_private_inputs(self):
         for action in ("config", "pull", "status", "logs", "down"):
-            result = self.run_make(action, "envoy")
+            result = self.run_script(action, "envoy")
             self.assertEqual(result.returncode, 0, result.stderr)
         calls = self.calls()
         for action in ("status", "logs", "down"):
@@ -374,10 +407,97 @@ class DeploymentTests(unittest.TestCase):
 
     def test_refuses_other_flavor_before_starting(self):
         self.envoy_spec()
-        result = self.run_make("up", "envoy", extra={"OTHER_FLAVOR_SERVICE": SHADI})
+        result = self.run_script("up", "envoy", extra={"OTHER_FLAVOR_SERVICE": SHADI})
         self.assertNotEqual(result.returncode, 0)
-        self.assertIn("run 'make down'", result.stderr)
+        self.assertIn("run 'task deploy:down'", result.stderr)
         self.assertFalse(any("up" in call for call in self.calls()))
+
+    def probes(self):
+        path = Path(self.env["MOCK_PROBES"])
+        return [json.loads(line) for line in path.read_text().splitlines()] if path.exists() else []
+
+    def test_selected_cf_bindings_are_probed_and_busy_source_prevents_up(self):
+        for selection, ports in (("template", {9000,9001,9002,9003,50051,8080,8082}),
+                                 ("demo", {9000,9001,9002,9003,18000,18001}),
+                                 ("none", {9000,9001,9002,9003}),
+                                 (None, {9000,9001,9002,9003,18000,18001})):
+            with self.subTest(selection=selection):
+                extra = {"STACK_CE":selection} if selection else {}
+                result = self.run_script("up", extra=extra)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual({p for host,p in self.probes()[-1]}, ports)
+                for port in ports:
+                    Path(self.env["MOCK_LOG"]).unlink(missing_ok=True)
+                    result = self.run_script("up", extra=extra | {"MOCK_BUSY_PORT":str(port)})
+                    self.assertNotEqual(result.returncode, 0)
+                    self.assertIn("port check failed", result.stderr)
+                    self.assertFalse(any("up" in c or "down" in c or "rm" in c for c in self.calls()))
+
+    def test_public_actions_delegate_directly_and_clear_ambient_selectors(self):
+        ambient = {"STACK_CE":"invalid", "STACK_ENFORCEMENT":"invalid", "STACK_SERVICE":"wrong"}
+        for action in ("up","pull","doctor","config","down","status","logs"):
+            with self.subTest(action=action):
+                result = self.run_task(action, ambient | {"DEPLOY_PULL":"false"})
+                self.assertEqual(result.returncode, 0, result.stderr)
+        result = self.run_task("logs", ambient, "SERVICE=ioc-analytics-api")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.calls()[-1][-1], "ioc-analytics-api")
+        # The value must be data even when it contains shell metacharacters.
+        result = self.run_task("logs", {}, "SERVICE=$(touch injected)")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.calls()[-1][-1], "$(touch injected)")
+        self.assertFalse((self.deploy / "injected").exists())
+
+    def test_redeployment_exempts_only_its_actual_live_binding(self):
+        container = {
+            "State":{"Running":True},
+            "Config":{"Labels":{"com.docker.compose.project":"ioc-scale-cf-deployment",
+                                "com.docker.compose.service":"ioc-scale-cfn-svc"}},
+            "NetworkSettings":{"Ports":{"9002/tcp":[{"HostIp":"0.0.0.0", "HostPort":"9002"}]}},
+        }
+        extra = {"STACK_CE":"none", "PROJECT_CONTAINER_IDS":"abc", "MOCK_BUSY_PORT":"9002",
+                 "MOCK_INSPECTION":json.dumps([container])}
+        result = self.run_script("up", extra=extra)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertNotIn(9002, {port for host,port in self.probes()[-1]})
+        self.assertIn(9003, {port for host,port in self.probes()[-1]})
+        container["NetworkSettings"]["Ports"]["9002/tcp"][0]["HostPort"]="19002"
+        Path(self.env["MOCK_LOG"]).unlink()
+        result = self.run_script("up", extra=extra | {"MOCK_INSPECTION":json.dumps([container])})
+        self.assertNotEqual(result.returncode, 0)
+        self.assertFalse(any("up" in c for c in self.calls()))
+
+    def test_custom_environment_is_direct_script_only(self):
+        alternate = self.root / "alternate env"
+        alternate.write_text((self.root / ".env").read_text() + "\nCFN_SVC_TAG=alternate\n")
+        self.append_env("CFN_SVC_TAG=root-dotenv")
+        result = self.run_task("config", {"STACK_ENV":str(alternate)})
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("For custom STACK_ENV", result.stderr)
+        self.assertFalse(Path(self.env["MOCK_LOG"]).exists())
+        result = self.run_task("config", {}, "STACK_ENV=" + str(alternate))
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("For custom STACK_ENV", result.stderr)
+        self.assertFalse(Path(self.env["MOCK_LOG"]).exists())
+        result = self.run_script("config", extra={"STACK_ENV":str(alternate)})
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("ioc-scale-cfn-svc:alternate", result.stdout)
+        self.assertNotIn("ioc-scale-cfn-svc:root-dotenv", result.stdout)
+        result = self.run_script("--help")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("bash deploy/scripts/run-stack.sh", result.stdout)
+
+    def test_inspection_failures_prevent_startup_and_readiness_failure_propagates(self):
+        for settings in ({"MOCK_PS_FAILURE":"1"}, {"PROJECT_CONTAINER_IDS":"abc", "MOCK_INSPECT_FAILURE":"1"},
+                         {"PROJECT_CONTAINER_IDS":"abc", "MOCK_INSPECTION":"[]"}):
+            with self.subTest(settings=settings):
+                Path(self.env["MOCK_LOG"]).unlink(missing_ok=True)
+                result = self.run_script("up", extra=settings)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertFalse(any("up" in c for c in self.calls()))
+        result = self.run_script("up", extra={"MOCK_UNHEALTHY":"1", "STACK_WAIT_TIMEOUT":"1"})
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("not ready", result.stderr)
 
     def test_ce_selection_limits_pull_and_startup_to_the_selected_services(self):
         demo = "ioc-scale-cf-demo-ce"
@@ -396,7 +516,7 @@ class DeploymentTests(unittest.TestCase):
                     }
                     Path(self.env["MOCK_LOG"]).unlink(missing_ok=True)
                     for action in ("pull", "up"):
-                        result = self.run_make(action, flavor, extra)
+                        result = self.run_script(action, flavor, extra)
                         self.assertEqual(result.returncode, 0, result.stderr)
                     calls = self.calls()
                     up = next(args for args in calls if "up" in args)
@@ -436,10 +556,10 @@ class DeploymentTests(unittest.TestCase):
     def test_demo_policy_is_required_only_when_demo_is_selected(self):
         (self.deploy / "demo-ce/config/config.json").unlink()
         for selection in ("template", "none"):
-            result = self.run_make("up", extra={"STACK_CE": selection})
+            result = self.run_script("up", extra={"STACK_CE": selection})
             self.assertEqual(result.returncode, 0, result.stderr)
         for extra in ({}, {"STACK_CE": "demo"}):
-            result = self.run_make("up", extra=extra)
+            result = self.run_script("up", extra=extra)
             self.assertNotEqual(result.returncode, 0)
             self.assertIn("demo-ce/config/config.json", result.stderr)
 
@@ -450,7 +570,7 @@ class DeploymentTests(unittest.TestCase):
         cases = (
             ("none", f"{demo}||created", "'task deploy:down'"),
             ("demo", f"{template}||restarting", "'task deploy:down'"),
-            (None, f"{template}||running", "'make -C deploy down'"),
+            (None, f"{template}||running", "'task deploy:down'"),
             ("template", f"{demo}|true|running", "local CF workflow"),
             ("none", "ioc-scale-cfn-svc|true|exited", "docker rm ioc-scale-cfn-svc"),
             ("template", f"{local_template}|true|running", "uses the Template CE ports"),
@@ -460,15 +580,15 @@ class DeploymentTests(unittest.TestCase):
                 extra = {"PROJECT_SERVICES": service}
                 if selection is not None:
                     extra["STACK_CE"] = selection
-                result = self.run_make("up", extra=extra)
+                result = self.run_script("up", extra=extra)
                 self.assertNotEqual(result.returncode, 0)
                 self.assertIn(diagnostic, result.stderr)
-        result = self.run_make("down", extra={"PROJECT_SERVICES": f"{demo}|true|exited"})
+        result = self.run_script("down", extra={"PROJECT_SERVICES": f"{demo}|true|exited"})
         self.assertNotEqual(result.returncode, 0)
         self.assertIn(f"docker rm {demo}", result.stderr)
         self.assertNotIn("task infra:down", result.stderr)
         self.assertFalse(any("up" in args or "down" in args for args in self.calls()))
-        result = self.run_make("down", extra={
+        result = self.run_script("down", extra={
             "STACK_CE": "none", "PROJECT_SERVICES": f"{template}||running",
         })
         self.assertEqual(result.returncode, 0, result.stderr)
@@ -477,7 +597,7 @@ class DeploymentTests(unittest.TestCase):
         self.assertIn("deploy-template-ce", self.calls()[-1])
         for state in ("exited", "created"):
             with self.subTest(local_template_state=state):
-                result = self.run_make("up", extra={
+                result = self.run_script("up", extra={
                     "STACK_CE": "template",
                     "PROJECT_SERVICES": f"{demo}|true|exited\n{local_template}|true|{state}",
                 })
