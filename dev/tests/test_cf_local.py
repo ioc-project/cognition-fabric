@@ -19,7 +19,10 @@ import unittest
 
 RUNNER = Path(__file__).resolve().parents[1] / "cf-local.sh"
 ROOT_DIR = RUNNER.parent.parent
-FAKE_TOOL = r'''
+FAKE_TOOL = r'''# Copyright 2026 Cisco Systems, Inc. and its affiliates
+#
+# SPDX-License-Identifier: Apache-2.0
+
 import json
 import os
 from pathlib import Path
@@ -59,8 +62,13 @@ elif name == "python3" and args and args[0].endswith("check_ports.py"):
     if os.environ.get("MOCK_BUSY_PORT") in args[1:]:
         print("Local CF: Port is in use", file=sys.stderr)
         sys.exit(1)
-elif name == "poetry" and args[-1].endswith("check_mgmt_migrations.py"):
-    sys.exit(int(os.environ.get("MOCK_MIGRATION_EXIT", "0")))
+elif name == "uv":
+    if os.environ.get("UV_ENV_FILE") and "--no-env-file" not in args:
+        sys.exit(23)  # A missing inherited env file must not affect protected Management commands.
+    if os.environ.get("MOCK_UV_EXIT"):
+        sys.exit(int(os.environ["MOCK_UV_EXIT"]))
+    if args and args[-1].endswith("check_mgmt_migrations.py"):
+        sys.exit(int(os.environ.get("MOCK_MIGRATION_EXIT", "0")))
 elif name == "go" and args[0] == "build":
     target = Path(args[args.index("-o") + 1])
     target.write_text(Path(__file__).read_text())
@@ -109,7 +117,7 @@ class LocalLauncherTests(unittest.TestCase):
         tool = binaries / "fake-tool"
         tool.write_text(f"#!{sys.executable}\n" + FAKE_TOOL)
         tool.chmod(0o755)
-        for name in ("docker", "curl", "python3", "go", "uv", "poetry", "make", "npm", "task"):
+        for name in ("docker", "curl", "python3", "go", "uv", "make", "npm", "task"):
             (binaries / name).symlink_to(tool)
         typescript = self.cfn / "cf-ui/node_modules/.bin/tsc"
         typescript.parent.mkdir(parents=True)
@@ -118,7 +126,7 @@ class LocalLauncherTests(unittest.TestCase):
         self.env = dict(os.environ)
         # Do not inherit developer configuration into the fixtures.
         for key in list(self.env):
-            if key.startswith(("CF_", "CFN_", "CE_", "DEPLOY_", "NOA_", "MOCK_", "LOCAL_CF_")):
+            if key.startswith(("CF_", "CFN_", "CE_", "DEPLOY_", "NOA_", "MOCK_", "LOCAL_CF_", "UV_")):
                 del self.env[key]
         self.env.update(
             PATH=f"{binaries}:{os.environ['PATH']}",
@@ -274,6 +282,31 @@ class LocalLauncherTests(unittest.TestCase):
         result = self.run_task("run-cfn-mgmt", LOCAL_CF_MGMT_DB="cfn_mgmt_image")
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(self.commands()[-1]["env"]["POSTGRES_DB"], "cfn_mgmt_image")
+
+    def test_management_stops_before_migrations_when_locked_environment_fails(self):
+        result = self.run_task("run-cfn-mgmt", MOCK_UV_EXIT="19")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("locked environment is unavailable", result.stderr)
+        commands = self.commands()
+        self.assertFalse(any(
+            "alembic" in command["args"] or "uvicorn" in command["args"]
+            for command in commands
+        ))
+
+    def test_management_ignores_callers_uv_env_file(self):
+        result = self.run_task("run-cfn-mgmt", UV_ENV_FILE=str(self.cfn / "missing.env"))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("uvicorn", self.commands()[-1]["args"])
+
+    def test_check_reports_missing_uv_before_running_component_checks(self):
+        binaries = self.log.parent / "bin"
+        (binaries / "uv").unlink()
+        for name in ("bash", "dirname"):
+            (binaries / name).symlink_to(shutil.which(name))
+        result = self.run_task("check", PATH=str(binaries))
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("Missing uv. Install it", result.stderr)
+        self.assertEqual(self.commands(), [])
 
     def test_infra_forwards_database_selection_as_environment_not_sql(self):
         result = self.run_task("infra-up", LOCAL_CF_MGMT_DB="cfn_mgmt_image")
@@ -445,7 +478,7 @@ class LocalLauncherTests(unittest.TestCase):
                 self.assertEqual(result.returncode, 0, result.stderr)
                 commands = self.commands()
                 expected = {
-                    ("make", "api"), ("make", "cfn"), ("poetry", "cf-mgmt"),
+                    ("make", "api"), ("make", "cfn"), ("uv", "cf-mgmt"),
                     ("npm", "cf-ui"), ("go", "samples/demo-ce"),
                     ("uv", "samples/template-ce"), ("uv", "samples/noa-trip-planner-a2a"),
                     ("task", "."),
@@ -453,7 +486,10 @@ class LocalLauncherTests(unittest.TestCase):
                 covered = {(x["tool"], str(Path(x["cwd"]).relative_to(self.cfn)))
                            for x in commands if Path(x["cwd"]).is_relative_to(self.cfn)}
                 self.assertTrue(expected <= covered, expected - covered)
-                management = [x for x in commands if x["tool"] == "poetry" and "pytest" in x["args"]]
+                management = [
+                    x for x in commands
+                    if x["tool"] == "uv" and x["cwd"] == str(self.cfn / "cf-mgmt") and "pytest" in x["args"]
+                ]
                 self.assertEqual(management[0]["env"]["POSTGRES_DB"], "ioc_test")
                 self.assertFalse(any("up" in x["args"] for x in commands))
                 if action == "check":

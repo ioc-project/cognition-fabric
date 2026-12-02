@@ -69,10 +69,11 @@ opaque evidence retain their existing meaning and capture rules. See the
 
 ### Prerequisites
 
-- Go 1.25+
+- Go 1.25.9+
 - Docker (for building images and local integration tests)
 - [Task](https://taskfile.dev/) (for local integration tests)
-- [swag](https://github.com/swaggo/swag) (for API docs generation)
+- [uv](https://docs.astral.sh/uv/getting-started/installation/) (tested with 0.13.7; selects/provisions Python 3.11.x for `make docs-check`)
+- [swag v1.16.6](https://github.com/swaggo/swag) (for API docs generation)
 - [protoc 35.1](https://github.com/protocolbuffers/protobuf/releases/tag/v35.1) (for regenerating gRPC code)
 
 ### Setup
@@ -86,7 +87,8 @@ cd cognition-fabric/cfn
 go mod download
 
 # Install swag for API docs
-go install github.com/swaggo/swag/cmd/swag@latest
+go install github.com/swaggo/swag/cmd/swag@v1.16.6
+export PATH="$(go env GOPATH)/bin:$PATH"
 ```
 
 ### Make Commands

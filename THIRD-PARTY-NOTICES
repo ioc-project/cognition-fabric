@@ -2295,7 +2295,7 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 
 ---
 
-For a complete list of dependencies and their licenses, please refer to the pyproject.toml file and run `poetry show` in the project directory.
+For Management's dependency declarations and resolved versions, refer to cf-mgmt/pyproject.toml and run `uv tree --locked --project cf-mgmt` from the repository root.
 
 
 ==============================================================================

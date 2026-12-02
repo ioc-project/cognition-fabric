@@ -6,18 +6,22 @@ IoC CFN Management Backend Service - FastAPI backend for workspaces, users, API 
 
 ## Prerequisites
 
-- Python 3.10+
-- Poetry: `curl -sSL https://install.python-poetry.org | python3 -`
-- Task:
+- [uv](https://docs.astral.sh/uv/getting-started/installation/), tested with **0.13.7**.
+  On macOS/Linux: `curl -LsSf https://astral.sh/uv/0.13.7/install.sh | sh`.
+  Follow the installer's PATH instructions, then check `uv --version`.
+- Python 3.11 or newer (below Python 4); uv provisions the default **3.11.x**
+  interpreter using this component's `.python-version`. System Python is independent.
+- Docker for the standalone PostgreSQL setup below.
+- Task for the shared stack and component task commands:
   - **macOS**: `brew install go-task`
   - **Linux**: `apt install task`, `dnf install go-task`, or `snap install task --classic`
   - **Cross-platform**: `npm install -g @go-task/cli`
   - **Go users**: `go install github.com/go-task/task/v3/cmd/task@latest`
   - **Manual install**: `sh -c "$(curl --location https://taskfile.dev/install.sh)" -- -d -b ~/.local/bin`
 
-### Environment Configuration
+### Shared-stack environment configuration
 
-Use the repository root's [`.env.example`](../.env.example), which groups shared
+For the shared stack, use the repository root's [`.env.example`](../.env.example), which groups shared
 and component settings in commented sections. Follow the
 [local workflow](../dev/README.md#configuration) to configure the stack.
 
@@ -35,9 +39,90 @@ Management's database connection from the shared PostgreSQL settings.
 For details please refer to the [README](src/server/database/relational_db/README.md)
 
 - [PostgreSQL 17 Alpine](https://hub.docker.com/_/postgres)
-- [Atlas](https://atlasgo.io/guides/orms/sqlalchemy/getting-started)
+- Alembic, installed with the locked Python dependencies.
 
 ## Quick Start
+
+### Standalone Management with public PostgreSQL
+
+This path needs uv and Docker, without SCOPE images or private gateway settings.
+Start the setup from the repository root; the first command enters `cf-mgmt/`.
+Do not create `cf-mgmt/.env`:
+the application historically loads it with override enabled. The commands disable
+dotenv loading and clear Alembic's higher-priority database URL override.
+
+```bash
+cd cf-mgmt
+test ! -e .env || { echo 'Remove or rename .env in cf-mgmt before continuing.' >&2; false; }
+```
+
+If the check fails, rename the component `.env` file and rerun the check before
+continuing. From the same terminal:
+
+```bash
+uv sync --locked
+
+export POSTGRES_HOST=127.0.0.1
+export POSTGRES_PORT=55433
+export POSTGRES_USER=cf_mgmt_dev
+export POSTGRES_PASSWORD=cf_mgmt_dev
+export POSTGRES_DB=cfn_mgmt_dev
+export CF_MGMT_DB_CONTAINER="cf-mgmt-dev-$(date +%s)"
+
+docker run -d --name "$CF_MGMT_DB_CONTAINER" \
+  -p "127.0.0.1:$POSTGRES_PORT:5432" \
+  -e POSTGRES_USER -e POSTGRES_PASSWORD -e POSTGRES_DB postgres:17-alpine
+for attempt in $(seq 1 30); do
+  if docker exec "$CF_MGMT_DB_CONTAINER" pg_isready -U "$POSTGRES_USER" -d "$POSTGRES_DB"; then
+    break
+  fi
+  sleep 1
+done
+docker exec "$CF_MGMT_DB_CONTAINER" pg_isready -U "$POSTGRES_USER" -d "$POSTGRES_DB"
+
+PYTHON_DOTENV_DISABLED=1 ALEMBIC_DB_URL= uv run --locked alembic upgrade head
+PYTHON_DOTENV_DISABLED=1 ALEMBIC_DB_URL= uv run --locked alembic current
+PYTHON_DOTENV_DISABLED=1 ALEMBIC_DB_URL= uv run --locked uvicorn server.main:app \
+  --app-dir src --host 127.0.0.1 --port 9000
+```
+
+Proceed only when the readiness check succeeds. The database credentials above
+are for this disposable loopback-only development instance. Choose another free
+`POSTGRES_PORT` before starting it if `55433` is already occupied.
+If port `9000` is occupied, choose another uvicorn `--port` and use that port
+in the health and API-documentation URLs below.
+
+In another terminal, `curl --fail http://127.0.0.1:9000/health` should return
+`{"status":"healthy"}`. Interactive API documentation is at
+`http://127.0.0.1:9000/api/docs`. Stop the server with Ctrl+C, then run tests from
+the original terminal, keeping its connection variables:
+
+```bash
+docker exec "$CF_MGMT_DB_CONTAINER" pg_isready -U "$POSTGRES_USER" -d "$POSTGRES_DB"
+PYTHON_DOTENV_DISABLED=1 ALEMBIC_DB_URL= uv run --locked python - <<'PY'
+import os
+import psycopg2
+
+connection = psycopg2.connect(
+    dbname="postgres", host=os.environ["POSTGRES_HOST"],
+    port=int(os.environ["POSTGRES_PORT"]), user=os.environ["POSTGRES_USER"],
+    password=os.environ["POSTGRES_PASSWORD"], connect_timeout=5,
+)
+connection.close()
+PY
+POSTGRES_DB=ioc_test PYTHON_DOTENV_DISABLED=1 ALEMBIC_DB_URL= uv run --locked pytest tests/ -v
+uv run --locked python scripts/generate_openapi_spec.py --check
+```
+
+The fixture creates and recreates tables in a separate **`ioc_test`** database.
+Use only the dedicated PostgreSQL instance above for this command. It must not
+target a database containing development or production data.
+
+When finished, remove only the container created by this setup and its volumes:
+
+```bash
+docker rm -fv "$CF_MGMT_DB_CONTAINER"
+```
 
 ### Full Stack Deployment
 
@@ -49,7 +134,7 @@ From the repository root, install Management's dependencies and start it through
 the local tasks:
 
 ```bash
-(cd cf-mgmt && poetry install)
+(cd cf-mgmt && uv sync --locked)
 task infra:up
 task run:cfn-mgmt
 ```
@@ -94,6 +179,18 @@ Run formatting and image-build commands from `cf-mgmt/`:
 task lint             # Fix linting issues
 task docker-build     # Build Docker image
 ```
+
+### Dependency maintenance
+
+Normal setup uses `uv sync --locked` and commands use `uv run --locked` so a
+metadata/lock mismatch fails instead of silently resolving new versions.
+`task lock-check` checks consistency. To intentionally change dependencies,
+edit `pyproject.toml`, run `uv lock` (or `uv lock --upgrade-package <name>` for a
+selected upgrade), review `uv.lock`, then run `uv sync --locked` and the checks
+above. Keep registry sources on public PyPI (`https://pypi.org/simple`).
+
+uv manages Python environments, dependencies and package builds. The `uv_build`
+backend packages both `server` and `app_logging` from `src/`.
 
 ## API Endpoints
 

@@ -49,7 +49,7 @@ proto-check:
 	$(MAKE) -C ../api proto-check
 
 docs-check:
-	SWAG="$(SWAG)" python3 scripts/check_docs.py
+	SWAG="$(SWAG)" uv run --no-project --python 3.11 python scripts/check_docs.py
 
 .PHONY: clean
 clean:

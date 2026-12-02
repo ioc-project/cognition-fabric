@@ -1,55 +1,34 @@
-### Relational DB
+# Management relational database
 
-PostgreSQL 17 Alpine is used as the Relational DB for this service.
-https://hub.docker.com/_/postgres
+Management uses PostgreSQL 17 and Alembic. Start with the
+[public standalone setup](../../../../README.md#standalone-management-with-public-postgresql)
+for the tested uv installation, public PostgreSQL container, explicit connection
+variables, readiness check, source startup, isolated `ioc_test` database and cleanup.
+The [shared local workflow](../../../../../dev/README.md) also supports the full stack.
 
-#### Database Setup
-```
-docker compose -f docker/db.yaml up -d
-```
-Optionally - Set the below env variables in the `.env` file at the repo root (If using non-default values).
-```
-'POSTGRES_DB', 'cfn_mgmt'
-'POSTGRES_USER', 'postgresUser'
-'POSTGRES_PASSWORD', 'postgresPW'
-'POSTGRES_HOST', 'localhost'
-'POSTGRES_PORT', '5432'
-```
-- Use the correct env variables in the docker compose file.
+Run commands below from `cf-mgmt/` after that setup, with no component `.env`:
 
-#### Schema Migration
-
-Database migration is performed using Atlas.
-https://atlasgo.io/guides/orms/sqlalchemy/getting-started
-
-To perform migration related tasks, run the following commands from the project root:
-
-1. To apply an existing atlas migration
-Migrations as indicated by the existing migration scripts will be applied to the database.
-```
-task db-migrate-apply
-```
-
-2. To generate a new atlas migration
-If any new schema changes are added in relational_db/models, the below command will transform the models to .sql migration files in the migration folder.
-```
-task db-migrate-new -- "descriptive_msg_for_the_migration"
-```
-
-3. To get the migration status
-```
-task db-migrate-status
-```
-
-#### Data Population
-1. Populate the software table entries via script using environment variables:
 ```bash
-# Install postgresql client tools
-brew install postgresql
-
-# Using environment variables (recommended)
-poetry run psql "postgresql://${POSTGRES_USER:-postgresUser}:${POSTGRES_PASSWORD:-postgresPW}@${POSTGRES_HOST:-localhost}:${POSTGRES_PORT:-5432}/${POSTGRES_DB:-cfn_mgmt}" -f scripts/populate_software.sql
-
-# Or with explicit values
-poetry run psql postgresql://postgresUser:postgresPW@localhost:5432/cfn_mgmt -f scripts/populate_software.sql
+PYTHON_DOTENV_DISABLED=1 ALEMBIC_DB_URL= uv run --locked alembic upgrade head
+PYTHON_DOTENV_DISABLED=1 ALEMBIC_DB_URL= uv run --locked alembic current
+PYTHON_DOTENV_DISABLED=1 ALEMBIC_DB_URL= uv run --locked alembic history --verbose
 ```
+
+To author a migration after changing the SQLAlchemy models:
+
+```bash
+PYTHON_DOTENV_DISABLED=1 ALEMBIC_DB_URL= uv run --locked alembic revision --autogenerate -m "describe the change"
+```
+
+Review generated migrations before applying them. See the
+[migration guide](../../../../docs/DATABASE_MIGRATIONS.md) for the workflow and existing cutovers.
+
+Optional development seed data can be loaded with the PostgreSQL client tools:
+
+```bash
+PGPASSWORD="$POSTGRES_PASSWORD" psql --host="$POSTGRES_HOST" --port="$POSTGRES_PORT" \
+  --username="$POSTGRES_USER" --dbname="$POSTGRES_DB" \
+  --file=src/server/database/relational_db/scripts/populate_software.sql
+```
+
+The Management image runs Alembic and this seed step through its entrypoint.
