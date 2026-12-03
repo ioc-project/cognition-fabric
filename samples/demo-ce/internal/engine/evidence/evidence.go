@@ -51,7 +51,7 @@ const RoleToolInput = "tool_input"
 
 // Judges reports whether the rule looks at texts of this role.
 func (r Rule) Judges(role string) bool {
-	if k := r.EvidenceKind(); k == config.EvidenceMCPToolInput || k == config.EvidenceA2AMessageInput {
+	if k := r.EvidenceKind(); k == config.EvidenceMCPToolInput || k == config.EvidenceA2AMessageInput || k == config.EvidenceA2AResponseOutput {
 		return role == RoleToolInput
 	}
 	roles := r.Roles

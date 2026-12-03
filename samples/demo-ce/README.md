@@ -348,3 +348,46 @@ docker build -f samples/demo-ce/Dockerfile -t demo-ce:dev .
 The root `task test` and `task check` aggregates also cover this CE. Use the
 [local stack guide](../../dev/README.md) for source/image runs and the
 [release guide](../../docs/releases.md) for folder-prefixed component tags.
+
+## SDK output for held A2A responses
+
+`a2a_response_output` is a response-only content evidence selector. The proxy submits
+`extra["ioc.enforcement.phase"] = "a2a_response"` with `ioc.item.kind=l9_message`,
+reversed canonical source/destination IDs and the original SDK request trace/span,
+`ioc.observe.session_id`, `ioc.observe.event_id` and `ioc.observe.message_id`.
+The existing CFN forwards those references; no CFN/API or SDK change is required.
+
+The CE reads the exact `a2a.message.sent`, matching server `a2a.message.received`,
+one direct `on_message_send` handler and one direct agent span, then that agent's
+`topology.node.completed`. SCOPE exposes SDK `agent.output` as `data.output`. The
+reader checks trace/session/span/message references, parent relationships, agent
+name and uniqueness. It does not wait for the caller span to end, choose the latest
+event, borrow another call's output or use the request input as a response fallback.
+
+Example content rule (alongside a scoped identity ALLOW rule):
+
+```json
+{
+  "id": "NO_RESPONSE_SECRET",
+  "reason": "The specialist must not return secret material.",
+  "sources": ["specialist-id"],
+  "destinations": ["moderator-id"],
+  "evidence": "a2a_response_output",
+  "pattern": "RESPONSE_ONLY_SECRET"
+}
+```
+
+Input and output rules may cover the same destination; the explicit phase selects
+the appropriate evidence. A response with no output rule fails closed. Missing
+context is retried within `CE_CONTEXT_WAIT` and the caller deadline; contradictory
+or ambiguous references are denied immediately. Response polling uses the time
+budget, not `CE_CONTEXT_ATTEMPTS`. NOA Compose was validated with CE wait 12s, CF RPC
+15s and Envoy hold 20s, including eight concurrent calls, content BLOCK and timeout.
+
+The reader removes only the SDK's single JSON string wrapper. Literal text such as
+`null` and intentional quote characters are preserved for content-rule matching.
+
+Deploy this reader and the compatible proxy together: older CE versions may ignore
+the phase and evaluate request input instead. The current reader covers non-streaming
+text output with one direct server agent execution. It does not inspect other HTTP
+fields or authenticate telemetry publishers. No proxy-generated content event is needed.
