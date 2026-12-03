@@ -32,7 +32,7 @@ import path.
 The [component release workflow](../.github/workflows/release.yaml) runs for
 component-prefixed tags. It validates the prefix and semantic version against
 the component metadata, runs all [CI test suites](../.github/workflows/ci.yaml)
-with the five-image validation matrix disabled, and builds and publishes only the
+with the image validation matrix disabled, and builds and publishes only the
 selected component's image to GHCR. For example, `cfn/v1.0.0`
 publishes image tag `v1.0.0`; the folder prefix belongs only to the Git tag.
 The API is released by its Go module tag and has no container image.
@@ -44,16 +44,18 @@ that version. Local CFN and Demo CE builds use relative API replacements.
 The release workflow uses `GITHUB_TOKEN` to publish images. The target GHCR
 package must allow the repository's Actions access. UI image builds use the
 repository variable `CFN_UI_API_BASE_URL`, defaulting to `http://localhost:9000`.
-Main-branch CI publishes its configured image aliases separately from component
-tags. Both workflows target these packages under `ghcr.io/ioc-project`:
+Main-push and manual CI publish the images below. The component release
+workflow publishes version tags only for images marked as having a component
+release.
 
-| Component | Image |
-| --- | --- |
-| CFN | `ghcr.io/ioc-project/ioc-scale-cfn-svc` |
-| Management | `ghcr.io/ioc-project/ioc-scale-cf-mgmt-svc` |
-| UI | `ghcr.io/ioc-project/ioc-scale-cf-ui` |
-| Go Demo CE | `ghcr.io/ioc-project/ioc-scale-cf-demo-ce/demo-ce` |
-| Python Template CE | `ghcr.io/ioc-project/ioc-scale-cf-demo-ce/template-ce` |
+| Component | Image | Component release |
+| --- | --- | --- |
+| CFN | `ghcr.io/ioc-project/ioc-scale-cfn-svc` | Yes |
+| Management | `ghcr.io/ioc-project/ioc-scale-cf-mgmt-svc` | Yes |
+| UI | `ghcr.io/ioc-project/ioc-scale-cf-ui` | Yes |
+| Go Demo CE | `ghcr.io/ioc-project/ioc-scale-cf-demo-ce/demo-ce` | Yes |
+| Python Template CE | `ghcr.io/ioc-project/ioc-scale-cf-demo-ce/template-ce` | Yes |
+| NOA Trip Planner A2A | `ghcr.io/ioc-project/noa-trip-planner-a2a` | No |
 
 A successful push to `main` publishes `latest` and a dated commit tag for each
 image, plus `main` for Management and UI. Component releases publish only the
@@ -74,7 +76,7 @@ gh workflow run ci.yaml --repo ioc-project/cognition-fabric \
   --ref your-branch
 ```
 
-This runs all test suites, then builds and publishes all five images for
+This runs all test suites, then builds and publishes all six images for
 `linux/amd64` and `linux/arm64` using the selected commit's `ci-<sha>` tag.
 Manual runs use that tag even when selecting `main`; only main-push runs update
 `latest`, dated commit tags and the Management/UI `main` aliases.

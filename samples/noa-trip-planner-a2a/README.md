@@ -29,3 +29,13 @@ curl --fail http://127.0.0.1:8125/ask \
 
 Use `task noa:status` and `task proxy:logs` to inspect the runtime.
 Run `task test:noa` from the monorepo root to run the application tests.
+
+## Published image
+
+The [CI image matrix](../../.github/workflows/ci.yaml)
+publishes `ghcr.io/ioc-project/noa-trip-planner-a2a` for `linux/amd64` and
+`linux/arm64` after all CI checks pass, including the NOA tests and image smoke
+check. Pushes to `main` publish `latest` and `YYYY-MM-DD-<short-commit>` tags.
+Manual CI runs publish only `ci-<short-commit>`; pull requests build an AMD64
+image without publishing. NOA has no component release. Publishing uses
+`GITHUB_TOKEN` and does not require Vault secrets.

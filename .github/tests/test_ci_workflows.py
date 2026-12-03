@@ -145,7 +145,7 @@ class ImagePublishingTests(unittest.TestCase):
         image = "ghcr.io/ioc-project/test-image"
         sha = "0123456789abcdef0123456789abcdef01234567"
         for event, ref, _ in self.cases:
-            for component in ("cfn", "cf-mgmt", "cf-ui", "demo-ce", "template-ce"):
+            for component in ("cfn", "cf-mgmt", "cf-ui", "demo-ce", "template-ce", "noa"):
                 with self.subTest(event=event, ref=ref, component=component), tempfile.TemporaryDirectory() as temporary:
                     output = Path(temporary) / "output"
                     env = dict(os.environ, GITHUB_EVENT_NAME=event, GITHUB_REF=ref,
