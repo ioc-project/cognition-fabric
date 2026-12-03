@@ -31,9 +31,12 @@ initializes the local databases and registers the CF services.
 | `dev/` | Launcher, Compose overrides, helper tools and regression tests |
 | `deploy/` | Shared Compose stack, enforcement overlays and database image source |
 
-Install Docker with Compose v2.24.4+, Task, Go 1.25.9+, Python 3.11+, Poetry, uv,
+Install Docker with Compose v2.24.4+, Task, Go 1.25.9+, uv (tested with 0.13.7),
 Node.js 20 (at least 20.9) and npm. The Go modules use the shared API module
 within this repository through `go.work` and relative module replacements.
+The shared launcher's dependency-free port checks also need `python3` on PATH;
+it can be the system Python. Management and CFN documentation use uv's Python 3.11
+selection rather than that interpreter.
 Pulling private published container images requires GHCR access, including SCOPE or
 Proxy images. Authenticate Docker before starting them when required. The NOA
 proxy launcher also downloads reviewed upstream runtime files into ignored local
@@ -42,10 +45,27 @@ cache. If that source repository requires authentication, install GitHub CLI
 Native NOA tasks use uv to select an installed Python 3.11+ for the upstream
 launcher. They do not download Python; macOS's system Python 3.9 is insufficient.
 
+Install uv from its [public installation guide](https://docs.astral.sh/uv/getting-started/installation/).
+For the tested version on macOS/Linux:
+
+```bash
+curl -LsSf https://astral.sh/uv/0.13.7/install.sh | sh
+```
+
+Follow the installer's PATH instructions and check `uv --version`. Management's
+component-local `.python-version` and CFN's documentation helper select Python
+3.11.x through uv; uv provisions it without changing system Python. Management
+supports Python 3.11+ (below 4); the default does not pin a patch release. Samples
+keep their existing Python settings.
+
+For Management alone using public PostgreSQL, follow the
+[standalone setup](../cf-mgmt/README.md#standalone-management-with-public-postgresql).
+It does not require SCOPE images, a root `.env`, or gateway credentials.
+
 Prepare dependencies once, with compatible Python/Node versions selected:
 
 ```bash
-(cd cf-mgmt && poetry install)
+(cd cf-mgmt && uv sync --locked)
 go -C api mod download
 go -C cfn mod download
 go -C samples/demo-ce mod download

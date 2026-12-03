@@ -5,6 +5,8 @@
 # Build stage
 FROM python:3.11-slim AS builder
 
+COPY --from=ghcr.io/astral-sh/uv:0.13.7 /uv /usr/local/bin/uv
+
 # Install build dependencies
 RUN apt-get update && apt-get install -y --no-install-recommends \
     build-essential \
@@ -17,12 +19,10 @@ RUN useradd -u 1001 app && mkdir /home/app
 WORKDIR /home/app
 
 # Copy dependency files
-COPY cf-mgmt/pyproject.toml cf-mgmt/poetry.lock ./
+COPY cf-mgmt/pyproject.toml cf-mgmt/uv.lock cf-mgmt/.python-version ./
 
-# Install poetry and dependencies
-RUN pip3 install --no-cache-dir poetry \
-    && poetry config virtualenvs.create false \
-    && poetry install --only=main --no-root --compile
+# Install locked runtime dependencies; source is copied into the runtime stage.
+RUN uv sync --locked --no-dev --no-install-project --no-python-downloads --compile-bytecode
 
 # Runtime stage
 FROM python:3.11-slim AS runtime
@@ -44,9 +44,8 @@ RUN useradd -u 1001 app \
 
 WORKDIR /home/app
 
-# Copy Python packages from builder stage
-COPY --from=builder /usr/local/lib/python3.11/site-packages /usr/local/lib/python3.11/site-packages
-COPY --from=builder /usr/local/bin /usr/local/bin
+# Keep the venv at the same path so its interpreter and entry points stay valid.
+COPY --from=builder /home/app/.venv /home/app/.venv
 
 # Copy application source, scripts, and Alembic migrations
 COPY --chown=app:app cf-mgmt/src/ ./src/
@@ -64,6 +63,7 @@ USER app
 
 # Set environment variables
 ENV PYTHONPATH="/home/app/src"
+ENV PATH="/home/app/.venv/bin:$PATH"
 
 # Use entrypoint script to run initializations if required, then start server
 ENTRYPOINT ["/home/app/docker-entrypoint.sh"]

@@ -262,13 +262,13 @@ authz_service.require_permission(
 
 ```bash
 # All RBAC tests
-poetry run pytest tests/test_authz_rbac.py -v
+uv run --locked pytest tests/test_authz_rbac.py -v
 
 # CFN tests with RBAC enabled
-poetry run pytest tests/test_cognitive_fabric_node.py -v
+uv run --locked pytest tests/test_cognitive_fabric_node.py -v
 
 # All tests
-poetry run pytest tests/ -v
+uv run --locked pytest tests/ -v
 ```
 
 ### Test Results

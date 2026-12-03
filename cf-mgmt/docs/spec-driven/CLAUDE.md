@@ -10,7 +10,7 @@ infrastructure and service startup. Use the root `.env.example` and `.env`.
 Run these from the repository root after completing the local prerequisites:
 
 ```bash
-(cd cf-mgmt && poetry install)
+(cd cf-mgmt && uv sync --locked)
 task run:cfn-mgmt
 task test
 ```

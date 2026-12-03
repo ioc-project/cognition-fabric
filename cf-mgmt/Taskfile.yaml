@@ -22,32 +22,26 @@ vars:
 
 tasks:
   deps:
-    desc: Install all dependencies (Python)
+    desc: Install locked Python dependencies
     cmds:
-      - task: install-update-poetry
-      - task: poetry-check
+      - uv sync --locked
     silent: false
 
-  install-update-poetry:
-    desc: Install and update Python dependencies using Poetry
+  lock-check:
+    desc: Check dependency metadata against uv.lock without updating it
     cmds:
-      - poetry update
-
-  poetry-check:
-    desc: Validate poetry configuration
-    cmds:
-      - poetry check
+      - uv lock --check
 
   generate-openapi-spec:
     desc: Generate the canonical api/mgmt/openapi/openapi.json schema
     cmds:
-      - poetry run python {{.TASKFILE_DIR}}/scripts/generate_openapi_spec.py
+      - uv run --locked python {{.TASKFILE_DIR}}/scripts/generate_openapi_spec.py
     dir: "{{.SRC_DIR}}"
 
   check-openapi-spec:
     desc: Check the canonical Management schema without rewriting files
     cmds:
-      - poetry run python {{.TASKFILE_DIR}}/scripts/generate_openapi_spec.py --check
+      - uv run --locked python {{.TASKFILE_DIR}}/scripts/generate_openapi_spec.py --check
     dir: "{{.TASKFILE_DIR}}"
 
   dev:
@@ -56,7 +50,7 @@ tasks:
       - task: deps
       - task: db-migrate-apply
       - task: generate-openapi-spec
-      - poetry run uvicorn server.main:app --host 0.0.0.0 --port 9000 --reload
+      - uv run --locked uvicorn server.main:app --host 0.0.0.0 --port 9000 --reload
     dir: "{{.SRC_DIR}}"
 
   run:
@@ -65,18 +59,18 @@ tasks:
       - task: deps
       - task: db-migrate-apply
       - task: generate-openapi-spec
-      - poetry run python -m server.main
+      - uv run --locked python -m server.main
     dir: "{{.SRC_DIR}}"
 
   test:
     desc: Run all tests with pytest
     cmds:
-      - poetry run pytest tests/ -v
+      - uv run --locked pytest tests/ -v
 
   test-coverage:
     desc: Run tests with coverage report
     cmds:
-      - poetry run pytest tests/ --cov=server --cov-report=term-missing
+      - uv run --locked pytest tests/ --cov=server --cov-report=term-missing
 
   lint-check:
     desc: Run linting checks
@@ -106,34 +100,34 @@ tasks:
     env:
       PYTHONPATH: "{{.SRC_DIR}}"
     cmds:
-      - poetry run alembic upgrade head
+      - uv run --locked alembic upgrade head
 
   db-migrate-status:
     desc: Show current migration revision and history
     env:
       PYTHONPATH: "{{.SRC_DIR}}"
     cmds:
-      - poetry run alembic current
-      - poetry run alembic history --verbose
+      - uv run --locked alembic current
+      - uv run --locked alembic history --verbose
 
   db-migrate-revision:
     desc: Generate a new Alembic migration (autogenerate from models)
     env:
       PYTHONPATH: "{{.SRC_DIR}}"
     cmds:
-      - poetry run alembic revision --autogenerate -m "{{.CLI_ARGS}}"
+      - uv run --locked alembic revision --autogenerate -m "{{.CLI_ARGS}}"
 
   db-migrate-downgrade:
     desc: Downgrade database by one revision
     env:
       PYTHONPATH: "{{.SRC_DIR}}"
     cmds:
-      - poetry run alembic downgrade -1
+      - uv run --locked alembic downgrade -1
 
   db-seed:
     desc: Seed the database with initial data
     cmds:
-      - poetry run psql
+      - psql
         postgresql://$POSTGRES_USER:$POSTGRES_PASSWORD@localhost:$POSTGRES_PORT/cfn_mgmt
         -f scripts/populate_software.sql
     dir: "{{.SRC_DIR}}/server/database/relational_db"
