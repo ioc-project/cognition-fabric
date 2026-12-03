@@ -95,7 +95,7 @@ func (s *contentEngine) Evaluate(ctx context.Context, r *cev1.EvaluateRequest) (
 		}
 	}
 	if out.Outcome == cev1.Decision_DECISION_ALLOW {
-		rules := s.rulesFor(r.SourceAgentId, r.DestinationAgentId)
+		rules := s.rulesFor(r.SourceAgentId, r.GetDestinationId())
 		logging.FromContext(ctx).InfoContext(ctx, "Content checks selected from demo config", "event", "content.start", "stage", "CONTENT", "rule_count", len(rules))
 		if len(rules) > 0 && r.ActionClass != cev1.ActionClass_ACTION_CLASS_AGENT_RESPONSE {
 			out = s.judges[rules[0].EvidenceKind()].Evaluate(ctx, r, out, rules, started)

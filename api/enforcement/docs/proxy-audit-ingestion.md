@@ -186,3 +186,20 @@ not exercise browser layout or substitute for actual Proxy-client qualification.
 A synthetic record marked `extra.mock="true"` can verify CF ingestion, persistence,
 idempotent replay and CFN/Management readback. Report that evidence as mock: it does
 not establish real Proxy delivery or actual forwarding.
+
+## Protocol and destination metadata
+
+`GetDispositionPayload.protocol` (field 6) is UNSPECIFIED (0), LLM (1), A2A (2)
+or MCP (3). CFN forwards known values to the CE and records `llm`/`a2a`/`mcp` in
+its disposition audit; omitted, zero and unknown values are unspecified and omit
+the audit classification. Proxy `AuditRecord.protocol` remains a producer-defined
+string, including historical values such as `http`; CFN does not rewrite it.
+
+Optional `destination_id` is field 7 on GetDispositionPayload and field 29 on
+AuditRecord. Deprecated `destination_agent_id` keeps its existing field numbers.
+CFN accepts either nonempty name, accepts equal aliases and rejects conflicting
+nonempty aliases. GetDisposition requires a destination; audit variants retain
+their existing missing-identity exceptions. IDs are opaque and are not converted.
+CFN forwards both destination names to CEs; new-only callers need an updated CFN.
+Audit ingestion stores the producer's fields unchanged, and the UI displays
+`destination_id` with `destination_agent_id` fallback for older records.

@@ -36,14 +36,14 @@ func (s *Engine) Evaluate(ctx context.Context, r *cev1.EvaluateRequest) (*cev1.E
 // Decide also returns whether the request belongs to this MAS. Store access must
 // use that resolved scope, without rereading a potentially changing MAS file.
 func (s *Engine) Decide(ctx context.Context, r *cev1.EvaluateRequest) (*cev1.EvaluateResponse, bool, error) {
-	if r == nil || !ids.Valid(r.TraceId, 32) || !ids.Valid(r.SpanId, 16) || r.MasId == "" || r.SourceAgentId == "" || r.DestinationAgentId == "" {
+	if r == nil || !ids.Valid(r.TraceId, 32) || !ids.Valid(r.SpanId, 16) || r.MasId == "" || r.SourceAgentId == "" || r.GetDestinationId() == "" {
 		return nil, false, status.Error(codes.InvalidArgument, "valid trace/span pair and MAS/source/destination identities required")
 	}
 	mas, err := s.MasID()
 	if err != nil || mas == "" {
 		return nil, false, status.Error(codes.Unavailable, "configured MAS identity unavailable")
 	}
-	selected := s.Config.Decide(r.SourceAgentId, r.DestinationAgentId)
+	selected := s.Config.Decide(r.SourceAgentId, r.GetDestinationId())
 	if r.MasId != mas {
 		selected = config.Rule{ID: "MAS_SCOPE", Effect: "DENY", Reason: "MAS is outside this CE's configured scope"}
 	}

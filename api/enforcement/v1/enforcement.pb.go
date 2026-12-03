@@ -26,6 +26,59 @@ const (
 	_ = protoimpl.EnforceVersion(protoimpl.MaxVersion - 20)
 )
 
+// InteractionProtocol classifies the interaction independently of its destination ID.
+type InteractionProtocol int32
+
+const (
+	InteractionProtocol_INTERACTION_PROTOCOL_UNSPECIFIED InteractionProtocol = 0
+	InteractionProtocol_INTERACTION_PROTOCOL_LLM         InteractionProtocol = 1
+	InteractionProtocol_INTERACTION_PROTOCOL_A2A         InteractionProtocol = 2
+	InteractionProtocol_INTERACTION_PROTOCOL_MCP         InteractionProtocol = 3
+)
+
+// Enum value maps for InteractionProtocol.
+var (
+	InteractionProtocol_name = map[int32]string{
+		0: "INTERACTION_PROTOCOL_UNSPECIFIED",
+		1: "INTERACTION_PROTOCOL_LLM",
+		2: "INTERACTION_PROTOCOL_A2A",
+		3: "INTERACTION_PROTOCOL_MCP",
+	}
+	InteractionProtocol_value = map[string]int32{
+		"INTERACTION_PROTOCOL_UNSPECIFIED": 0,
+		"INTERACTION_PROTOCOL_LLM":         1,
+		"INTERACTION_PROTOCOL_A2A":         2,
+		"INTERACTION_PROTOCOL_MCP":         3,
+	}
+)
+
+func (x InteractionProtocol) Enum() *InteractionProtocol {
+	p := new(InteractionProtocol)
+	*p = x
+	return p
+}
+
+func (x InteractionProtocol) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (InteractionProtocol) Descriptor() protoreflect.EnumDescriptor {
+	return file_enforcement_proto_enforcement_v1_enforcement_proto_enumTypes[0].Descriptor()
+}
+
+func (InteractionProtocol) Type() protoreflect.EnumType {
+	return &file_enforcement_proto_enforcement_v1_enforcement_proto_enumTypes[0]
+}
+
+func (x InteractionProtocol) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use InteractionProtocol.Descriptor instead.
+func (InteractionProtocol) EnumDescriptor() ([]byte, []int) {
+	return file_enforcement_proto_enforcement_v1_enforcement_proto_rawDescGZIP(), []int{0}
+}
+
 type DispositionAction int32
 
 const (
@@ -65,11 +118,11 @@ func (x DispositionAction) String() string {
 }
 
 func (DispositionAction) Descriptor() protoreflect.EnumDescriptor {
-	return file_enforcement_proto_enforcement_v1_enforcement_proto_enumTypes[0].Descriptor()
+	return file_enforcement_proto_enforcement_v1_enforcement_proto_enumTypes[1].Descriptor()
 }
 
 func (DispositionAction) Type() protoreflect.EnumType {
-	return &file_enforcement_proto_enforcement_v1_enforcement_proto_enumTypes[0]
+	return &file_enforcement_proto_enforcement_v1_enforcement_proto_enumTypes[1]
 }
 
 func (x DispositionAction) Number() protoreflect.EnumNumber {
@@ -78,7 +131,7 @@ func (x DispositionAction) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use DispositionAction.Descriptor instead.
 func (DispositionAction) EnumDescriptor() ([]byte, []int) {
-	return file_enforcement_proto_enforcement_v1_enforcement_proto_rawDescGZIP(), []int{0}
+	return file_enforcement_proto_enforcement_v1_enforcement_proto_rawDescGZIP(), []int{1}
 }
 
 type AppliedOutcome int32
@@ -120,11 +173,11 @@ func (x AppliedOutcome) String() string {
 }
 
 func (AppliedOutcome) Descriptor() protoreflect.EnumDescriptor {
-	return file_enforcement_proto_enforcement_v1_enforcement_proto_enumTypes[1].Descriptor()
+	return file_enforcement_proto_enforcement_v1_enforcement_proto_enumTypes[2].Descriptor()
 }
 
 func (AppliedOutcome) Type() protoreflect.EnumType {
-	return &file_enforcement_proto_enforcement_v1_enforcement_proto_enumTypes[1]
+	return &file_enforcement_proto_enforcement_v1_enforcement_proto_enumTypes[2]
 }
 
 func (x AppliedOutcome) Number() protoreflect.EnumNumber {
@@ -133,7 +186,7 @@ func (x AppliedOutcome) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use AppliedOutcome.Descriptor instead.
 func (AppliedOutcome) EnumDescriptor() ([]byte, []int) {
-	return file_enforcement_proto_enforcement_v1_enforcement_proto_rawDescGZIP(), []int{1}
+	return file_enforcement_proto_enforcement_v1_enforcement_proto_rawDescGZIP(), []int{2}
 }
 
 type UpstreamInvocationState int32
@@ -172,11 +225,11 @@ func (x UpstreamInvocationState) String() string {
 }
 
 func (UpstreamInvocationState) Descriptor() protoreflect.EnumDescriptor {
-	return file_enforcement_proto_enforcement_v1_enforcement_proto_enumTypes[2].Descriptor()
+	return file_enforcement_proto_enforcement_v1_enforcement_proto_enumTypes[3].Descriptor()
 }
 
 func (UpstreamInvocationState) Type() protoreflect.EnumType {
-	return &file_enforcement_proto_enforcement_v1_enforcement_proto_enumTypes[2]
+	return &file_enforcement_proto_enforcement_v1_enforcement_proto_enumTypes[3]
 }
 
 func (x UpstreamInvocationState) Number() protoreflect.EnumNumber {
@@ -185,7 +238,7 @@ func (x UpstreamInvocationState) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use UpstreamInvocationState.Descriptor instead.
 func (UpstreamInvocationState) EnumDescriptor() ([]byte, []int) {
-	return file_enforcement_proto_enforcement_v1_enforcement_proto_rawDescGZIP(), []int{2}
+	return file_enforcement_proto_enforcement_v1_enforcement_proto_rawDescGZIP(), []int{3}
 }
 
 // Action represents the enforcement disposition.
@@ -230,11 +283,11 @@ func (x GetDispositionResponse_Action) String() string {
 }
 
 func (GetDispositionResponse_Action) Descriptor() protoreflect.EnumDescriptor {
-	return file_enforcement_proto_enforcement_v1_enforcement_proto_enumTypes[3].Descriptor()
+	return file_enforcement_proto_enforcement_v1_enforcement_proto_enumTypes[4].Descriptor()
 }
 
 func (GetDispositionResponse_Action) Type() protoreflect.EnumType {
-	return &file_enforcement_proto_enforcement_v1_enforcement_proto_enumTypes[3]
+	return &file_enforcement_proto_enforcement_v1_enforcement_proto_enumTypes[4]
 }
 
 func (x GetDispositionResponse_Action) Number() protoreflect.EnumNumber {
@@ -310,12 +363,20 @@ type GetDispositionPayload struct {
 	MasId string `protobuf:"bytes,1,opt,name=mas_id,json=masId,proto3" json:"mas_id,omitempty"`
 	// Source agent identifier
 	SourceAgentId string `protobuf:"bytes,2,opt,name=source_agent_id,json=sourceAgentId,proto3" json:"source_agent_id,omitempty"`
-	// Destination agent identifier
+	// Deprecated alias of destination_id. Retained for older callers and receivers.
+	//
+	// Deprecated: Marked as deprecated in enforcement/proto/enforcement/v1/enforcement.proto.
 	DestinationAgentId string `protobuf:"bytes,3,opt,name=destination_agent_id,json=destinationAgentId,proto3" json:"destination_agent_id,omitempty"`
 	// Trace ID for span coordination (UUID or string)
 	TraceId string `protobuf:"bytes,4,opt,name=trace_id,json=traceId,proto3" json:"trace_id,omitempty"`
 	// Span ID for identifying the specific operation within the trace
-	SpanId        string `protobuf:"bytes,5,opt,name=span_id,json=spanId,proto3" json:"span_id,omitempty"`
+	SpanId string `protobuf:"bytes,5,opt,name=span_id,json=spanId,proto3" json:"span_id,omitempty"`
+	// Optional interaction classification. Omission/zero preserves legacy behavior.
+	// CFN treats unknown values as unspecified; it never infers a protocol from an ID.
+	Protocol InteractionProtocol `protobuf:"varint,6,opt,name=protocol,proto3,enum=ioc.cf.enforcement.v1.InteractionProtocol" json:"protocol,omitempty"`
+	// Agent, model endpoint or MCP server identity. Falls back to the legacy alias.
+	// Nonempty aliases must agree; at least one destination is required.
+	DestinationId *string `protobuf:"bytes,7,opt,name=destination_id,json=destinationId,proto3,oneof" json:"destination_id,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -364,6 +425,7 @@ func (x *GetDispositionPayload) GetSourceAgentId() string {
 	return ""
 }
 
+// Deprecated: Marked as deprecated in enforcement/proto/enforcement/v1/enforcement.proto.
 func (x *GetDispositionPayload) GetDestinationAgentId() string {
 	if x != nil {
 		return x.DestinationAgentId
@@ -381,6 +443,20 @@ func (x *GetDispositionPayload) GetTraceId() string {
 func (x *GetDispositionPayload) GetSpanId() string {
 	if x != nil {
 		return x.SpanId
+	}
+	return ""
+}
+
+func (x *GetDispositionPayload) GetProtocol() InteractionProtocol {
+	if x != nil {
+		return x.Protocol
+	}
+	return InteractionProtocol_INTERACTION_PROTOCOL_UNSPECIFIED
+}
+
+func (x *GetDispositionPayload) GetDestinationId() string {
+	if x != nil && x.DestinationId != nil {
+		return *x.DestinationId
 	}
 	return ""
 }
@@ -990,14 +1066,17 @@ func (x *MiddlewareResponseObservation) GetResponseForm() *CapturedForm {
 
 // AuditRecord is the canonical proxy-local evidence record for one mediated item.
 type AuditRecord struct {
-	state               protoimpl.MessageState  `protogen:"open.v1"`
-	AuditRecordId       string                  `protobuf:"bytes,1,opt,name=audit_record_id,json=auditRecordId,proto3" json:"audit_record_id,omitempty"`
-	RecordedAt          *timestamppb.Timestamp  `protobuf:"bytes,2,opt,name=recorded_at,json=recordedAt,proto3" json:"recorded_at,omitempty"`
-	TraceId             string                  `protobuf:"bytes,3,opt,name=trace_id,json=traceId,proto3" json:"trace_id,omitempty"`
-	MediationItemId     string                  `protobuf:"bytes,4,opt,name=mediation_item_id,json=mediationItemId,proto3" json:"mediation_item_id,omitempty"`
-	EpisodeUrn          string                  `protobuf:"bytes,5,opt,name=episode_urn,json=episodeUrn,proto3" json:"episode_urn,omitempty"`
-	MasId               string                  `protobuf:"bytes,6,opt,name=mas_id,json=masId,proto3" json:"mas_id,omitempty"`
-	SourceAgentId       string                  `protobuf:"bytes,7,opt,name=source_agent_id,json=sourceAgentId,proto3" json:"source_agent_id,omitempty"`
+	state           protoimpl.MessageState `protogen:"open.v1"`
+	AuditRecordId   string                 `protobuf:"bytes,1,opt,name=audit_record_id,json=auditRecordId,proto3" json:"audit_record_id,omitempty"`
+	RecordedAt      *timestamppb.Timestamp `protobuf:"bytes,2,opt,name=recorded_at,json=recordedAt,proto3" json:"recorded_at,omitempty"`
+	TraceId         string                 `protobuf:"bytes,3,opt,name=trace_id,json=traceId,proto3" json:"trace_id,omitempty"`
+	MediationItemId string                 `protobuf:"bytes,4,opt,name=mediation_item_id,json=mediationItemId,proto3" json:"mediation_item_id,omitempty"`
+	EpisodeUrn      string                 `protobuf:"bytes,5,opt,name=episode_urn,json=episodeUrn,proto3" json:"episode_urn,omitempty"`
+	MasId           string                 `protobuf:"bytes,6,opt,name=mas_id,json=masId,proto3" json:"mas_id,omitempty"`
+	SourceAgentId   string                 `protobuf:"bytes,7,opt,name=source_agent_id,json=sourceAgentId,proto3" json:"source_agent_id,omitempty"`
+	// Deprecated alias of destination_id; existing producers remain supported.
+	//
+	// Deprecated: Marked as deprecated in enforcement/proto/enforcement/v1/enforcement.proto.
 	DestinationAgentId  string                  `protobuf:"bytes,8,opt,name=destination_agent_id,json=destinationAgentId,proto3" json:"destination_agent_id,omitempty"`
 	Protocol            string                  `protobuf:"bytes,9,opt,name=protocol,proto3" json:"protocol,omitempty"`
 	Route               string                  `protobuf:"bytes,10,opt,name=route,proto3" json:"route,omitempty"`
@@ -1031,8 +1110,11 @@ type AuditRecord struct {
 	Observation isAuditRecord_Observation `protobuf_oneof:"observation"`
 	// Publication evidence is proxy-local, never CF enforcement metadata.
 	BoundaryEvidence map[string]string `protobuf:"bytes,26,rep,name=boundary_evidence,json=boundaryEvidence,proto3" json:"boundary_evidence,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
-	unknownFields    protoimpl.UnknownFields
-	sizeCache        protoimpl.SizeCache
+	// Generic destination identity. Variant-specific missing-identity exceptions
+	// still apply. Presence preserves unchanged legacy serialization and retries.
+	DestinationId *string `protobuf:"bytes,29,opt,name=destination_id,json=destinationId,proto3,oneof" json:"destination_id,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *AuditRecord) Reset() {
@@ -1114,6 +1196,7 @@ func (x *AuditRecord) GetSourceAgentId() string {
 	return ""
 }
 
+// Deprecated: Marked as deprecated in enforcement/proto/enforcement/v1/enforcement.proto.
 func (x *AuditRecord) GetDestinationAgentId() string {
 	if x != nil {
 		return x.DestinationAgentId
@@ -1276,6 +1359,13 @@ func (x *AuditRecord) GetBoundaryEvidence() map[string]string {
 	return nil
 }
 
+func (x *AuditRecord) GetDestinationId() string {
+	if x != nil && x.DestinationId != nil {
+		return *x.DestinationId
+	}
+	return ""
+}
+
 type isAuditRecord_Observation interface {
 	isAuditRecord_Observation()
 }
@@ -1405,13 +1495,16 @@ const file_enforcement_proto_enforcement_v1_enforcement_proto_rawDesc = "" +
 	"\n" +
 	"ExtraEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
-	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\xbc\x01\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\xc7\x02\n" +
 	"\x15GetDispositionPayload\x12\x15\n" +
 	"\x06mas_id\x18\x01 \x01(\tR\x05masId\x12&\n" +
-	"\x0fsource_agent_id\x18\x02 \x01(\tR\rsourceAgentId\x120\n" +
-	"\x14destination_agent_id\x18\x03 \x01(\tR\x12destinationAgentId\x12\x19\n" +
+	"\x0fsource_agent_id\x18\x02 \x01(\tR\rsourceAgentId\x124\n" +
+	"\x14destination_agent_id\x18\x03 \x01(\tB\x02\x18\x01R\x12destinationAgentId\x12\x19\n" +
 	"\btrace_id\x18\x04 \x01(\tR\atraceId\x12\x17\n" +
-	"\aspan_id\x18\x05 \x01(\tR\x06spanId\"\xea\x01\n" +
+	"\aspan_id\x18\x05 \x01(\tR\x06spanId\x12F\n" +
+	"\bprotocol\x18\x06 \x01(\x0e2*.ioc.cf.enforcement.v1.InteractionProtocolR\bprotocol\x12*\n" +
+	"\x0edestination_id\x18\a \x01(\tH\x00R\rdestinationId\x88\x01\x01B\x11\n" +
+	"\x0f_destination_id\"\xea\x01\n" +
 	"\x16GetDispositionResponse\x12L\n" +
 	"\x06action\x18\x01 \x01(\x0e24.ioc.cf.enforcement.v1.GetDispositionResponse.ActionR\x06action\x12\x16\n" +
 	"\x06modify\x18\x02 \x01(\bR\x06modify\"j\n" +
@@ -1482,7 +1575,7 @@ const file_enforcement_proto_enforcement_v1_enforcement_proto_rawDesc = "" +
 	"\x0fstream_complete\x18\t \x01(\bR\x0estreamComplete\x12M\n" +
 	"\rresponse_form\x18\n" +
 	" \x01(\v2#.ioc.cf.enforcement.v1.CapturedFormH\x00R\fresponseForm\x88\x01\x01B\x10\n" +
-	"\x0e_response_form\"\xd0\x0e\n" +
+	"\x0e_response_form\"\x93\x0f\n" +
 	"\vAuditRecord\x12&\n" +
 	"\x0faudit_record_id\x18\x01 \x01(\tR\rauditRecordId\x12;\n" +
 	"\vrecorded_at\x18\x02 \x01(\v2\x1a.google.protobuf.TimestampR\n" +
@@ -1492,8 +1585,8 @@ const file_enforcement_proto_enforcement_v1_enforcement_proto_rawDesc = "" +
 	"\vepisode_urn\x18\x05 \x01(\tR\n" +
 	"episodeUrn\x12\x15\n" +
 	"\x06mas_id\x18\x06 \x01(\tR\x05masId\x12&\n" +
-	"\x0fsource_agent_id\x18\a \x01(\tR\rsourceAgentId\x120\n" +
-	"\x14destination_agent_id\x18\b \x01(\tR\x12destinationAgentId\x12\x1a\n" +
+	"\x0fsource_agent_id\x18\a \x01(\tR\rsourceAgentId\x124\n" +
+	"\x14destination_agent_id\x18\b \x01(\tB\x02\x18\x01R\x12destinationAgentId\x12\x1a\n" +
 	"\bprotocol\x18\t \x01(\tR\bprotocol\x12\x14\n" +
 	"\x05route\x18\n" +
 	" \x01(\tR\x05route\x12\x1b\n" +
@@ -1514,7 +1607,8 @@ const file_enforcement_proto_enforcement_v1_enforcement_proto_rawDesc = "" +
 	"\x14response_observation\x18\x19 \x01(\v2*.ioc.cf.enforcement.v1.ResponseObservationH\x00R\x13responseObservation\x12k\n" +
 	"\x18middleware_authorization\x18\x1b \x01(\v2..ioc.cf.enforcement.v1.MiddlewareAuthorizationH\x00R\x17middlewareAuthorization\x12~\n" +
 	"\x1fmiddleware_response_observation\x18\x1c \x01(\v24.ioc.cf.enforcement.v1.MiddlewareResponseObservationH\x00R\x1dmiddlewareResponseObservation\x12e\n" +
-	"\x11boundary_evidence\x18\x1a \x03(\v28.ioc.cf.enforcement.v1.AuditRecord.BoundaryEvidenceEntryR\x10boundaryEvidence\x1a8\n" +
+	"\x11boundary_evidence\x18\x1a \x03(\v28.ioc.cf.enforcement.v1.AuditRecord.BoundaryEvidenceEntryR\x10boundaryEvidence\x12*\n" +
+	"\x0edestination_id\x18\x1d \x01(\tH\x02R\rdestinationId\x88\x01\x01\x1a8\n" +
 	"\n" +
 	"ExtraEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
@@ -1523,11 +1617,17 @@ const file_enforcement_proto_enforcement_v1_enforcement_proto_rawDesc = "" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
 	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01B\r\n" +
 	"\vobservationB\x10\n" +
-	"\x0e_modified_form\"V\n" +
+	"\x0e_modified_formB\x11\n" +
+	"\x0f_destination_id\"V\n" +
 	"\x18AppendAuditRecordRequest\x12:\n" +
 	"\x06record\x18\x01 \x01(\v2\".ioc.cf.enforcement.v1.AuditRecordR\x06record\"C\n" +
 	"\x19AppendAuditRecordResponse\x12&\n" +
-	"\x0faudit_record_id\x18\x01 \x01(\tR\rauditRecordId*\xb1\x01\n" +
+	"\x0faudit_record_id\x18\x01 \x01(\tR\rauditRecordId*\x95\x01\n" +
+	"\x13InteractionProtocol\x12$\n" +
+	" INTERACTION_PROTOCOL_UNSPECIFIED\x10\x00\x12\x1c\n" +
+	"\x18INTERACTION_PROTOCOL_LLM\x10\x01\x12\x1c\n" +
+	"\x18INTERACTION_PROTOCOL_A2A\x10\x02\x12\x1c\n" +
+	"\x18INTERACTION_PROTOCOL_MCP\x10\x03*\xb1\x01\n" +
 	"\x11DispositionAction\x12\"\n" +
 	"\x1eDISPOSITION_ACTION_UNSPECIFIED\x10\x00\x12\x1c\n" +
 	"\x18DISPOSITION_ACTION_ALLOW\x10\x01\x12\x1c\n" +
@@ -1561,66 +1661,68 @@ func file_enforcement_proto_enforcement_v1_enforcement_proto_rawDescGZIP() []byt
 	return file_enforcement_proto_enforcement_v1_enforcement_proto_rawDescData
 }
 
-var file_enforcement_proto_enforcement_v1_enforcement_proto_enumTypes = make([]protoimpl.EnumInfo, 4)
+var file_enforcement_proto_enforcement_v1_enforcement_proto_enumTypes = make([]protoimpl.EnumInfo, 5)
 var file_enforcement_proto_enforcement_v1_enforcement_proto_msgTypes = make([]protoimpl.MessageInfo, 15)
 var file_enforcement_proto_enforcement_v1_enforcement_proto_goTypes = []any{
-	(DispositionAction)(0),                // 0: ioc.cf.enforcement.v1.DispositionAction
-	(AppliedOutcome)(0),                   // 1: ioc.cf.enforcement.v1.AppliedOutcome
-	(UpstreamInvocationState)(0),          // 2: ioc.cf.enforcement.v1.UpstreamInvocationState
-	(GetDispositionResponse_Action)(0),    // 3: ioc.cf.enforcement.v1.GetDispositionResponse.Action
-	(*GetDispositionRequest)(nil),         // 4: ioc.cf.enforcement.v1.GetDispositionRequest
-	(*GetDispositionPayload)(nil),         // 5: ioc.cf.enforcement.v1.GetDispositionPayload
-	(*GetDispositionResponse)(nil),        // 6: ioc.cf.enforcement.v1.GetDispositionResponse
-	(*CapturedForm)(nil),                  // 7: ioc.cf.enforcement.v1.CapturedForm
-	(*AuthorizationContext)(nil),          // 8: ioc.cf.enforcement.v1.AuthorizationContext
-	(*ResponseObservation)(nil),           // 9: ioc.cf.enforcement.v1.ResponseObservation
-	(*MiddlewareContext)(nil),             // 10: ioc.cf.enforcement.v1.MiddlewareContext
-	(*MiddlewareAuthorization)(nil),       // 11: ioc.cf.enforcement.v1.MiddlewareAuthorization
-	(*MiddlewareResponseObservation)(nil), // 12: ioc.cf.enforcement.v1.MiddlewareResponseObservation
-	(*AuditRecord)(nil),                   // 13: ioc.cf.enforcement.v1.AuditRecord
-	(*AppendAuditRecordRequest)(nil),      // 14: ioc.cf.enforcement.v1.AppendAuditRecordRequest
-	(*AppendAuditRecordResponse)(nil),     // 15: ioc.cf.enforcement.v1.AppendAuditRecordResponse
-	nil,                                   // 16: ioc.cf.enforcement.v1.GetDispositionRequest.ExtraEntry
-	nil,                                   // 17: ioc.cf.enforcement.v1.AuditRecord.ExtraEntry
-	nil,                                   // 18: ioc.cf.enforcement.v1.AuditRecord.BoundaryEvidenceEntry
-	(*timestamppb.Timestamp)(nil),         // 19: google.protobuf.Timestamp
+	(InteractionProtocol)(0),              // 0: ioc.cf.enforcement.v1.InteractionProtocol
+	(DispositionAction)(0),                // 1: ioc.cf.enforcement.v1.DispositionAction
+	(AppliedOutcome)(0),                   // 2: ioc.cf.enforcement.v1.AppliedOutcome
+	(UpstreamInvocationState)(0),          // 3: ioc.cf.enforcement.v1.UpstreamInvocationState
+	(GetDispositionResponse_Action)(0),    // 4: ioc.cf.enforcement.v1.GetDispositionResponse.Action
+	(*GetDispositionRequest)(nil),         // 5: ioc.cf.enforcement.v1.GetDispositionRequest
+	(*GetDispositionPayload)(nil),         // 6: ioc.cf.enforcement.v1.GetDispositionPayload
+	(*GetDispositionResponse)(nil),        // 7: ioc.cf.enforcement.v1.GetDispositionResponse
+	(*CapturedForm)(nil),                  // 8: ioc.cf.enforcement.v1.CapturedForm
+	(*AuthorizationContext)(nil),          // 9: ioc.cf.enforcement.v1.AuthorizationContext
+	(*ResponseObservation)(nil),           // 10: ioc.cf.enforcement.v1.ResponseObservation
+	(*MiddlewareContext)(nil),             // 11: ioc.cf.enforcement.v1.MiddlewareContext
+	(*MiddlewareAuthorization)(nil),       // 12: ioc.cf.enforcement.v1.MiddlewareAuthorization
+	(*MiddlewareResponseObservation)(nil), // 13: ioc.cf.enforcement.v1.MiddlewareResponseObservation
+	(*AuditRecord)(nil),                   // 14: ioc.cf.enforcement.v1.AuditRecord
+	(*AppendAuditRecordRequest)(nil),      // 15: ioc.cf.enforcement.v1.AppendAuditRecordRequest
+	(*AppendAuditRecordResponse)(nil),     // 16: ioc.cf.enforcement.v1.AppendAuditRecordResponse
+	nil,                                   // 17: ioc.cf.enforcement.v1.GetDispositionRequest.ExtraEntry
+	nil,                                   // 18: ioc.cf.enforcement.v1.AuditRecord.ExtraEntry
+	nil,                                   // 19: ioc.cf.enforcement.v1.AuditRecord.BoundaryEvidenceEntry
+	(*timestamppb.Timestamp)(nil),         // 20: google.protobuf.Timestamp
 }
 var file_enforcement_proto_enforcement_v1_enforcement_proto_depIdxs = []int32{
-	16, // 0: ioc.cf.enforcement.v1.GetDispositionRequest.extra:type_name -> ioc.cf.enforcement.v1.GetDispositionRequest.ExtraEntry
-	5,  // 1: ioc.cf.enforcement.v1.GetDispositionRequest.payload:type_name -> ioc.cf.enforcement.v1.GetDispositionPayload
-	3,  // 2: ioc.cf.enforcement.v1.GetDispositionResponse.action:type_name -> ioc.cf.enforcement.v1.GetDispositionResponse.Action
-	8,  // 3: ioc.cf.enforcement.v1.ResponseObservation.authorization:type_name -> ioc.cf.enforcement.v1.AuthorizationContext
-	19, // 4: ioc.cf.enforcement.v1.ResponseObservation.started_at:type_name -> google.protobuf.Timestamp
-	19, // 5: ioc.cf.enforcement.v1.ResponseObservation.completed_at:type_name -> google.protobuf.Timestamp
-	7,  // 6: ioc.cf.enforcement.v1.ResponseObservation.response_form:type_name -> ioc.cf.enforcement.v1.CapturedForm
-	10, // 7: ioc.cf.enforcement.v1.MiddlewareAuthorization.context:type_name -> ioc.cf.enforcement.v1.MiddlewareContext
-	10, // 8: ioc.cf.enforcement.v1.MiddlewareResponseObservation.context:type_name -> ioc.cf.enforcement.v1.MiddlewareContext
-	19, // 9: ioc.cf.enforcement.v1.MiddlewareResponseObservation.started_at:type_name -> google.protobuf.Timestamp
-	19, // 10: ioc.cf.enforcement.v1.MiddlewareResponseObservation.completed_at:type_name -> google.protobuf.Timestamp
-	7,  // 11: ioc.cf.enforcement.v1.MiddlewareResponseObservation.response_form:type_name -> ioc.cf.enforcement.v1.CapturedForm
-	19, // 12: ioc.cf.enforcement.v1.AuditRecord.recorded_at:type_name -> google.protobuf.Timestamp
-	7,  // 13: ioc.cf.enforcement.v1.AuditRecord.submitted_form:type_name -> ioc.cf.enforcement.v1.CapturedForm
-	0,  // 14: ioc.cf.enforcement.v1.AuditRecord.returned_disposition:type_name -> ioc.cf.enforcement.v1.DispositionAction
-	1,  // 15: ioc.cf.enforcement.v1.AuditRecord.applied_outcome:type_name -> ioc.cf.enforcement.v1.AppliedOutcome
-	2,  // 16: ioc.cf.enforcement.v1.AuditRecord.upstream_invocation:type_name -> ioc.cf.enforcement.v1.UpstreamInvocationState
-	7,  // 17: ioc.cf.enforcement.v1.AuditRecord.modified_form:type_name -> ioc.cf.enforcement.v1.CapturedForm
-	7,  // 18: ioc.cf.enforcement.v1.AuditRecord.injected_forms:type_name -> ioc.cf.enforcement.v1.CapturedForm
-	17, // 19: ioc.cf.enforcement.v1.AuditRecord.extra:type_name -> ioc.cf.enforcement.v1.AuditRecord.ExtraEntry
-	8,  // 20: ioc.cf.enforcement.v1.AuditRecord.authorization:type_name -> ioc.cf.enforcement.v1.AuthorizationContext
-	9,  // 21: ioc.cf.enforcement.v1.AuditRecord.response_observation:type_name -> ioc.cf.enforcement.v1.ResponseObservation
-	11, // 22: ioc.cf.enforcement.v1.AuditRecord.middleware_authorization:type_name -> ioc.cf.enforcement.v1.MiddlewareAuthorization
-	12, // 23: ioc.cf.enforcement.v1.AuditRecord.middleware_response_observation:type_name -> ioc.cf.enforcement.v1.MiddlewareResponseObservation
-	18, // 24: ioc.cf.enforcement.v1.AuditRecord.boundary_evidence:type_name -> ioc.cf.enforcement.v1.AuditRecord.BoundaryEvidenceEntry
-	13, // 25: ioc.cf.enforcement.v1.AppendAuditRecordRequest.record:type_name -> ioc.cf.enforcement.v1.AuditRecord
-	4,  // 26: ioc.cf.enforcement.v1.Enforcement.GetDisposition:input_type -> ioc.cf.enforcement.v1.GetDispositionRequest
-	14, // 27: ioc.cf.enforcement.v1.Enforcement.AppendAuditRecord:input_type -> ioc.cf.enforcement.v1.AppendAuditRecordRequest
-	6,  // 28: ioc.cf.enforcement.v1.Enforcement.GetDisposition:output_type -> ioc.cf.enforcement.v1.GetDispositionResponse
-	15, // 29: ioc.cf.enforcement.v1.Enforcement.AppendAuditRecord:output_type -> ioc.cf.enforcement.v1.AppendAuditRecordResponse
-	28, // [28:30] is the sub-list for method output_type
-	26, // [26:28] is the sub-list for method input_type
-	26, // [26:26] is the sub-list for extension type_name
-	26, // [26:26] is the sub-list for extension extendee
-	0,  // [0:26] is the sub-list for field type_name
+	17, // 0: ioc.cf.enforcement.v1.GetDispositionRequest.extra:type_name -> ioc.cf.enforcement.v1.GetDispositionRequest.ExtraEntry
+	6,  // 1: ioc.cf.enforcement.v1.GetDispositionRequest.payload:type_name -> ioc.cf.enforcement.v1.GetDispositionPayload
+	0,  // 2: ioc.cf.enforcement.v1.GetDispositionPayload.protocol:type_name -> ioc.cf.enforcement.v1.InteractionProtocol
+	4,  // 3: ioc.cf.enforcement.v1.GetDispositionResponse.action:type_name -> ioc.cf.enforcement.v1.GetDispositionResponse.Action
+	9,  // 4: ioc.cf.enforcement.v1.ResponseObservation.authorization:type_name -> ioc.cf.enforcement.v1.AuthorizationContext
+	20, // 5: ioc.cf.enforcement.v1.ResponseObservation.started_at:type_name -> google.protobuf.Timestamp
+	20, // 6: ioc.cf.enforcement.v1.ResponseObservation.completed_at:type_name -> google.protobuf.Timestamp
+	8,  // 7: ioc.cf.enforcement.v1.ResponseObservation.response_form:type_name -> ioc.cf.enforcement.v1.CapturedForm
+	11, // 8: ioc.cf.enforcement.v1.MiddlewareAuthorization.context:type_name -> ioc.cf.enforcement.v1.MiddlewareContext
+	11, // 9: ioc.cf.enforcement.v1.MiddlewareResponseObservation.context:type_name -> ioc.cf.enforcement.v1.MiddlewareContext
+	20, // 10: ioc.cf.enforcement.v1.MiddlewareResponseObservation.started_at:type_name -> google.protobuf.Timestamp
+	20, // 11: ioc.cf.enforcement.v1.MiddlewareResponseObservation.completed_at:type_name -> google.protobuf.Timestamp
+	8,  // 12: ioc.cf.enforcement.v1.MiddlewareResponseObservation.response_form:type_name -> ioc.cf.enforcement.v1.CapturedForm
+	20, // 13: ioc.cf.enforcement.v1.AuditRecord.recorded_at:type_name -> google.protobuf.Timestamp
+	8,  // 14: ioc.cf.enforcement.v1.AuditRecord.submitted_form:type_name -> ioc.cf.enforcement.v1.CapturedForm
+	1,  // 15: ioc.cf.enforcement.v1.AuditRecord.returned_disposition:type_name -> ioc.cf.enforcement.v1.DispositionAction
+	2,  // 16: ioc.cf.enforcement.v1.AuditRecord.applied_outcome:type_name -> ioc.cf.enforcement.v1.AppliedOutcome
+	3,  // 17: ioc.cf.enforcement.v1.AuditRecord.upstream_invocation:type_name -> ioc.cf.enforcement.v1.UpstreamInvocationState
+	8,  // 18: ioc.cf.enforcement.v1.AuditRecord.modified_form:type_name -> ioc.cf.enforcement.v1.CapturedForm
+	8,  // 19: ioc.cf.enforcement.v1.AuditRecord.injected_forms:type_name -> ioc.cf.enforcement.v1.CapturedForm
+	18, // 20: ioc.cf.enforcement.v1.AuditRecord.extra:type_name -> ioc.cf.enforcement.v1.AuditRecord.ExtraEntry
+	9,  // 21: ioc.cf.enforcement.v1.AuditRecord.authorization:type_name -> ioc.cf.enforcement.v1.AuthorizationContext
+	10, // 22: ioc.cf.enforcement.v1.AuditRecord.response_observation:type_name -> ioc.cf.enforcement.v1.ResponseObservation
+	12, // 23: ioc.cf.enforcement.v1.AuditRecord.middleware_authorization:type_name -> ioc.cf.enforcement.v1.MiddlewareAuthorization
+	13, // 24: ioc.cf.enforcement.v1.AuditRecord.middleware_response_observation:type_name -> ioc.cf.enforcement.v1.MiddlewareResponseObservation
+	19, // 25: ioc.cf.enforcement.v1.AuditRecord.boundary_evidence:type_name -> ioc.cf.enforcement.v1.AuditRecord.BoundaryEvidenceEntry
+	14, // 26: ioc.cf.enforcement.v1.AppendAuditRecordRequest.record:type_name -> ioc.cf.enforcement.v1.AuditRecord
+	5,  // 27: ioc.cf.enforcement.v1.Enforcement.GetDisposition:input_type -> ioc.cf.enforcement.v1.GetDispositionRequest
+	15, // 28: ioc.cf.enforcement.v1.Enforcement.AppendAuditRecord:input_type -> ioc.cf.enforcement.v1.AppendAuditRecordRequest
+	7,  // 29: ioc.cf.enforcement.v1.Enforcement.GetDisposition:output_type -> ioc.cf.enforcement.v1.GetDispositionResponse
+	16, // 30: ioc.cf.enforcement.v1.Enforcement.AppendAuditRecord:output_type -> ioc.cf.enforcement.v1.AppendAuditRecordResponse
+	29, // [29:31] is the sub-list for method output_type
+	27, // [27:29] is the sub-list for method input_type
+	27, // [27:27] is the sub-list for extension type_name
+	27, // [27:27] is the sub-list for extension extendee
+	0,  // [0:27] is the sub-list for field type_name
 }
 
 func init() { file_enforcement_proto_enforcement_v1_enforcement_proto_init() }
@@ -1628,6 +1730,7 @@ func file_enforcement_proto_enforcement_v1_enforcement_proto_init() {
 	if File_enforcement_proto_enforcement_v1_enforcement_proto != nil {
 		return
 	}
+	file_enforcement_proto_enforcement_v1_enforcement_proto_msgTypes[1].OneofWrappers = []any{}
 	file_enforcement_proto_enforcement_v1_enforcement_proto_msgTypes[5].OneofWrappers = []any{}
 	file_enforcement_proto_enforcement_v1_enforcement_proto_msgTypes[8].OneofWrappers = []any{}
 	file_enforcement_proto_enforcement_v1_enforcement_proto_msgTypes[9].OneofWrappers = []any{
@@ -1641,7 +1744,7 @@ func file_enforcement_proto_enforcement_v1_enforcement_proto_init() {
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_enforcement_proto_enforcement_v1_enforcement_proto_rawDesc), len(file_enforcement_proto_enforcement_v1_enforcement_proto_rawDesc)),
-			NumEnums:      4,
+			NumEnums:      5,
 			NumMessages:   15,
 			NumExtensions: 0,
 			NumServices:   1,

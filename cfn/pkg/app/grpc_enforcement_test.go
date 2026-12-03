@@ -301,8 +301,8 @@ func TestGetDisposition_MissingDestinationAgentID(t *testing.T) {
 		t.Errorf("expected code %v, got %v", codes.InvalidArgument, st.Code())
 	}
 
-	if st.Message() != "destination_agent_id is required" {
-		t.Errorf("expected message 'destination_agent_id is required', got '%s'", st.Message())
+	if st.Message() != "destination_id or destination_agent_id is required" {
+		t.Errorf("expected message 'destination_id or destination_agent_id is required', got '%s'", st.Message())
 	}
 }
 

@@ -45,7 +45,7 @@ def make_request(**kwargs) -> ce_pb2.EvaluateRequest:
     defaults = {
         "mas_id": str(uuid4()),
         "source_agent_id": "agent-1",
-        "destination_agent_id": "agent-2",
+        "destination_id": "agent-2",
         "trace_id": f"trace-{uuid4().hex[:8]}",
         "action_class": ce_pb2.ACTION_CLASS_A2A_DELEGATION,
         "direction": ce_pb2.DIRECTION_REQUEST,

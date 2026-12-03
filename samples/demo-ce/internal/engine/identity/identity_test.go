@@ -17,13 +17,14 @@ import (
 	"google.golang.org/grpc/credentials/insecure"
 	"google.golang.org/grpc/status"
 	"google.golang.org/grpc/test/bufconn"
+	"google.golang.org/protobuf/proto"
 )
 
 const trace = "0123456789abcdef0123456789abcdef"
 const span = "0123456789abcdef"
 
 func request() *cev1.EvaluateRequest {
-	return &cev1.EvaluateRequest{MasId: "mas", SourceAgentId: "moderator", DestinationAgentId: "schedule", TraceId: trace, SpanId: span}
+	return &cev1.EvaluateRequest{MasId: "mas", SourceAgentId: "moderator", DestinationId: proto.String("schedule"), TraceId: trace, SpanId: span}
 }
 
 // An always-ALLOW implementation or ignored MAS scope must fail this test.
@@ -36,7 +37,7 @@ func TestEvaluateReferenceConfig(t *testing.T) {
 		check     string
 	}{{"schedule", "mas", cev1.Decision_DECISION_ALLOW, "DELEGATION"}, {"concierge", "mas", cev1.Decision_DECISION_DENY, "QUARANTINE"}, {"external", "mas", cev1.Decision_DECISION_DENY, "DEFAULT_DENY"}, {"schedule", "other", cev1.Decision_DECISION_DENY, "MAS_SCOPE"}} {
 		r := request()
-		r.DestinationAgentId = tc.dest
+		r.DestinationId = proto.String(tc.dest)
 		r.MasId = tc.mas
 		got, err := s.Evaluate(context.Background(), r)
 		if err != nil {

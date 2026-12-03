@@ -1,14 +1,13 @@
 # CE evaluation response
 
-Historical CFN [issue #55](https://github.com/cisco-eti/ioc-scale-cfn-svc/issues/55).
 The wire definition is [ce.proto](../proto/ce/v1/ce.proto).
 
 ## Common decision
 
 `ioc.ce.v1.CognitionEngine/Evaluate` returns `outcome` (ALLOW, DENY or MODIFY)
 and the existing free-text `reason`. Existing `modified_action`, `timestamp` and
-`trace_id` fields retain their meanings. Requests, routing and RPC error handling
-are unchanged. CFN maps ALLOW to ALLOW, DENY to BLOCK, and MODIFY to MODIFY with
+`trace_id` fields retain their meanings. This response extension leaves routing
+and RPC error handling unchanged. CFN maps ALLOW to ALLOW, DENY to BLOCK, and MODIFY to MODIFY with
 the existing modify flag; unspecified and unknown outcomes retain their handling.
 
 `details`, field 10, is an optional `google.protobuf.Struct`: an object whose
@@ -111,3 +110,16 @@ and descriptors. The [legacy CE server tests](../../../cfn/pkg/app/grpc_legacy_t
 exercise CFN against unchanged wire responses, and the
 [PostgreSQL audit tests](../../../cfn/pkg/audit/disposition_db_test.go) cover JSONB
 storage and historical records.
+
+## Request metadata
+
+CFN forwards optional `protocol` (field 19): UNSPECIFIED (0), LLM (1), A2A (2)
+or MCP (3). Omitted and unknown values become UNSPECIFIED; no protocol is inferred
+from identifiers or `action_class`. Sample policies do not use this metadata.
+Optional `destination_id` (20) identifies an agent, model endpoint or MCP server.
+CFN resolves it against deprecated `destination_agent_id` (3), requires a nonempty
+destination and rejects conflicting nonempty aliases with INVALID_ARGUMENT.
+CFN sends both names with the same value so existing CE binaries still work.
+The current Demo and Template CEs read only `destination_id`; use them with the
+current CFN. Cognition Store findings retain their API key `destination_agent_id`,
+filled from the request's `destination_id`.

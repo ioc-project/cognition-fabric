@@ -58,7 +58,8 @@ uv run pytest -v
 Authorization decision for an in-scope MAS action.
 
 **Request:** `EvaluateRequest`
-- `mas_id`, `source_agent_id`, `destination_agent_id`, `trace_id`, `span_id`
+- `mas_id`, `source_agent_id`, `destination_id`, `trace_id`, `span_id`
+- `protocol` - optional UNSPECIFIED, LLM, A2A or MCP metadata; configured decisions remain unchanged.
 - `action_class` - MCP_TOOL_CALL, A2A_DELEGATION, AGENT_RESPONSE
 - `direction` - REQUEST, RESPONSE
 

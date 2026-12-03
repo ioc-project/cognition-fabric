@@ -74,7 +74,7 @@ func (s *Store) Write(ctx context.Context, r *cev1.EvaluateRequest, out *cev1.Ev
 	if out.Outcome == cev1.Decision_DECISION_DENY {
 		outcome = "DENY"
 	}
-	body := map[string]any{"finding_id": hex.EncodeToString(id[:]), "mas_id": r.MasId, "trace_id": r.TraceId, "session_id": r.SessionId, "outcome": outcome, "reason": ruleID + ": " + out.Reason, "source_agent_id": r.SourceAgentId, "destination_agent_id": r.DestinationAgentId, "action_class": r.ActionClass.String(), "direction": r.Direction.String(), "timestamp": out.Timestamp}
+	body := map[string]any{"finding_id": hex.EncodeToString(id[:]), "mas_id": r.MasId, "trace_id": r.TraceId, "session_id": r.SessionId, "outcome": outcome, "reason": ruleID + ": " + out.Reason, "source_agent_id": r.SourceAgentId, "destination_agent_id": r.GetDestinationId(), "action_class": r.ActionClass.String(), "direction": r.Direction.String(), "timestamp": out.Timestamp}
 	var result struct {
 		Success bool `json:"success"`
 	}
