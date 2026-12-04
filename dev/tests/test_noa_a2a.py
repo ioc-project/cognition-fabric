@@ -62,8 +62,11 @@ class NativeNoaTests(unittest.TestCase):
         values = self.values()
         expected = {"SIDECAR_IMAGE": "ioc-sidecar", "TRACEPARENT_WASM_IMAGE": "ioc-wasm",
                     "OPERATOR_DOCKER_IMAGE": "ioc-operator-docker", "MCP_GUARD_IMAGE": "ioc-mcp-ingress-guard"}
+        self.assertEqual(set(NOA.IMAGE_DIGESTS), set(expected.values()))
         for key, repository in expected.items():
-            self.assertEqual(values[key], f"ghcr.io/ioc-project/{repository}:latest")
+            self.assertRegex(NOA.IMAGE_DIGESTS[repository], r"^sha256:[a-f0-9]{64}$")
+            self.assertEqual(values[key],
+                             f"ghcr.io/ioc-project/{repository}@{NOA.IMAGE_DIGESTS[repository]}")
         self.assertEqual(values["NOA_A2A_IMAGE"], "local/ioc-scale-cf-deployment-noa-a2a:dev")
         values = self.values(
             PROXY_REGISTRY="registry.example.invalid/proxy/",
@@ -82,11 +85,22 @@ class NativeNoaTests(unittest.TestCase):
 
     def test_cf_registry_does_not_select_proxy_images(self):
         values = self.values(CF_REGISTRY="registry.example.invalid/cf")
-        self.assertEqual(values["SIDECAR_IMAGE"], "ghcr.io/ioc-project/ioc-sidecar:latest")
+        self.assertEqual(values["SIDECAR_IMAGE"],
+                         f"ghcr.io/ioc-project/ioc-sidecar@{NOA.IMAGE_DIGESTS['ioc-sidecar']}")
         values = self.values(CF_REGISTRY="registry.example.invalid/cf",
                              PROXY_REGISTRY="registry.example.invalid/proxy")
         for key, _, repository in NOA.IMAGE_SELECTORS:
-            self.assertEqual(values[key], f"registry.example.invalid/proxy/{repository}:latest")
+            self.assertEqual(values[key],
+                             f"registry.example.invalid/proxy/{repository}@{NOA.IMAGE_DIGESTS[repository]}")
+
+    def test_empty_image_overrides_keep_pins_and_latest_requires_opt_in(self):
+        for key, tag, repository in NOA.IMAGE_SELECTORS:
+            with self.subTest(image=key):
+                self.assertEqual(self.values(**{key: "", tag: ""})[key], self.values()[key])
+                self.assertEqual(self.values(**{tag: "latest"})[key],
+                                 f"ghcr.io/ioc-project/{repository}:latest")
+                custom = "registry.example.invalid/custom@sha256:" + "a" * 64
+                self.assertEqual(self.values(**{key: custom, tag: "latest"})[key], custom)
 
     def test_noa_proxy_tags_select_each_component(self):
         values = self.values(NOA_PROXY_WASM_TAG="wasm-version",

@@ -308,9 +308,19 @@ The Proxy sends audits directly to CFN.
 
 The Proxy pulls `ioc-sidecar`, `ioc-wasm`, `ioc-operator-docker`, and
 `ioc-mcp-ingress-guard` from `PROXY_REGISTRY` (`ghcr.io/ioc-project` by default).
-Tags default to `latest`. Set `NOA_PROXY_*_TAG` or a full image reference
-to select a compatible build. `NOA_A2A_PLATFORM` selects the application image
+The defaults are immutable multi-platform digests in
+[`tools/noa_a2a.py`](tools/noa_a2a.py), reviewed with the launcher at Proxy revision
+`59399ccec05b5281faf9127a98254435d3f4a120`. The four image manifests support
+`linux/amd64` and `linux/arm64`. `NOA_A2A_PLATFORM` selects the application image
 architecture, and `ENFORCEMENT_PLATFORM` selects the Proxy architecture.
+
+A full image reference takes precedence over `NOA_PROXY_*_TAG`, which takes
+precedence over the pinned default. Empty overrides retain the pin; `latest`
+requires an explicit tag override. A custom `PROXY_REGISTRY` must mirror the
+pinned images with the same digests, or provide compatible tag/full-reference
+overrides. Update `REVISION` and `IMAGE_DIGESTS` together after testing startup,
+a real request and a deny scenario. Do not resolve `latest` dynamically at launch.
+These pins cover the Proxy components only, not the entire CF/SCOPE stack.
 
 ```bash
 task noa:status

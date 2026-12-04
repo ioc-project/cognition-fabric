@@ -97,7 +97,13 @@ task run:full-mas
 ```
 
 This builds the bundled NOA A2A app and starts its Envoy sidecar and controller
-in a separate Compose project. Leave that terminal running. From another
+in a separate Compose project. The launcher and four Proxy images are pinned to
+a tested revision and immutable multi-platform image digests in
+[`dev/tools/noa_a2a.py`](https://github.com/ioc-project/cognition-fabric/blob/main/dev/tools/noa_a2a.py).
+Explicit image/tag overrides opt out of those defaults. This pinning covers the
+Proxy components, not all CF, SCOPE or third-party images.
+
+Leave that terminal running. From another
 terminal, check that NOA is ready.
 
 ```sh
