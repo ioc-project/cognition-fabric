@@ -97,7 +97,13 @@ task run:full-mas
 ```
 
 This builds the bundled NOA A2A app and starts its Envoy sidecar and controller
-in a separate Compose project. Leave that terminal running. From another
+in a separate Compose project. The launcher and four Proxy images are pinned to
+a tested revision and immutable multi-platform image digests in
+[`dev/tools/noa_a2a.py`](https://github.com/ioc-project/cognition-fabric/blob/main/dev/tools/noa_a2a.py).
+Explicit image/tag overrides opt out of those defaults. This pinning covers the
+Proxy components, not all CF, SCOPE or third-party images.
+
+Leave that terminal running. From another
 terminal, check that NOA is ready.
 
 ```sh
@@ -118,6 +124,13 @@ curl --fail --write-out '\nHTTP %{http_code} in %{time_total}s\n' \
 The last line shows the HTTP status and elapsed time. Look for `HTTP 200`
 and a usable answer in `final_answer`. Tool choices and answer wording can
 vary by model.
+
+If the Proxy blocks a model call and its error reaches `/ask`, NOA returns HTTP
+403 with `detail.code: enforcement_denied`. A recognized enforcement outage
+returns HTTP 503 with `detail.code: enforcement_unavailable`; it is not a policy
+denial. These messages identify the pinned Proxy's local HTTP replies, not every
+provider 403 or tool failure. They do not change the policy or retry the blocked
+call. Consult the audit trail for the authoritative decision and upstream state.
 
 ## Read the audit trail
 
@@ -152,3 +165,54 @@ task deploy:down
 
 See the [deployment guide](https://github.com/ioc-project/cognition-fabric/blob/main/deploy/README.md)
 for image selection and deployment troubleshooting.
+
+## Troubleshoot Proxy startup
+
+`native controller did not qualify the desired enrollment before timeout` means
+the Proxy did not finish preparing the runtime. It is not a CF policy denial.
+Inspect the retained enrollment and controller logs before retrying:
+
+```sh
+task noa:status
+task proxy:logs
+```
+
+The pinned Proxy can hide the underlying Docker error behind
+`Docker prepare scoped infrastructure dependency failed`. One possible cause is
+exhaustion of Docker's default address pools, especially after running several
+isolated demos. Docker then reports `all predefined address pools have been fully
+subnetted`. Increasing the enrollment timeout does not resolve that condition.
+
+To check whether Docker can allocate another default subnet, create and remove
+one temporary internal network. No application is attached to it:
+
+```sh
+network="cf-network-check-$(date +%s)-$$"
+if docker network create --internal "$network"; then
+  docker network rm "$network"
+fi
+```
+
+A successful check proves only that one subnet is available, not that the full
+runtime has enough capacity. If allocation fails, inspect existing networks:
+
+```sh
+docker network ls
+docker network inspect <network-name>
+```
+
+Retire unused demos through their own teardown commands. Remove a remaining
+network only after confirming its owner and that it is no longer needed; a stopped
+demo may still depend on it. Do not use blanket network/system pruning or delete
+database volumes as a startup fix. If all networks are needed, configure suitable,
+non-overlapping [Docker default address pools](https://docs.docker.com/engine/network/#automatic-subnet-allocation).
+Changing daemon address pools requires a Docker restart, which can interrupt other
+workloads.
+
+After addressing the failure, press Ctrl+C to stop following logs, then retire
+the incomplete NOA enrollment and retry. These commands preserve application volumes:
+
+```sh
+task noa:down
+task run:full-mas
+```
