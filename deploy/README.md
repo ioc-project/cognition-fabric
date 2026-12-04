@@ -43,6 +43,8 @@ Override the setting for one run with `DEPLOY_ENFORCEMENT= task deploy:up`.
 To change the CE or enforcement flavor, run `task deploy:down` before bringing
 the deployment back up with the new selection.
 
+If your deployment uses SHADi, run `task deploy:down` from the previous revision before upgrading.
+
 SCOPE normalization needs no LLM credentials. On-demand API metrics may require them.
 
 ### Direct Make alternative
