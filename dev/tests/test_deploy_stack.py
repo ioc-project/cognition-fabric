@@ -20,11 +20,9 @@ DOCKER = shutil.which("docker")
 SERVICE = "ioc-scale-enforcement-proxy-envoy"
 SIDECAR = "ioc-scale-enforcement-proxy-sidecar-installer"
 WASM = "ioc-scale-enforcement-proxy-wasm-installer"
-SHADI = "ioc-scale-enforcement-proxy-shadi-verifier"
 IMAGE_SETTINGS = {
     SIDECAR: ("ENFORCEMENT_SIDECAR", "ioc-sidecar"),
     WASM: ("ENFORCEMENT_WASM", "ioc-wasm"),
-    SHADI: ("ENFORCEMENT_SHADI", "ioc-shadi-verifier"),
 }
 spec = importlib.util.spec_from_file_location(
     "prepare_envoy", ROOT / "deploy/scripts/prepare-envoy.py"
@@ -124,13 +122,10 @@ if os.environ.get("CHECK_CE_ISOLATION") and ("pull" in args or "up" in args):
     assert os.environ.get("COMPOSE_REMOVE_ORPHANS") == "false"
 if "config" in args:
     os.execv(os.environ["REAL_DOCKER"], [os.environ["REAL_DOCKER"], *args])
-if "ps" in args:
-    if "--services" in args:
-        print(os.environ.get("OTHER_FLAVOR_SERVICE", ""))
-    elif "--format" in args:
-        command = [os.environ["REAL_DOCKER"], *args[:args.index("ps")], "config", "--services"]
-        names = subprocess.check_output(command, text=True).splitlines()
-        print(json.dumps([{"Service": n, "State": "running", "Health": "healthy"} for n in names]))
+if "ps" in args and "--format" in args:
+    command = [os.environ["REAL_DOCKER"], *args[:args.index("ps")], "config", "--services"]
+    names = subprocess.check_output(command, text=True).splitlines()
+    print(json.dumps([{"Service": n, "State": "running", "Health": "healthy"} for n in names]))
 """
 
 
@@ -152,8 +147,6 @@ class DeploymentTests(unittest.TestCase):
             "enforcement/envoy/envoy.yaml",
             "enforcement/envoy/sidecar-spec.example.yaml",
             "enforcement/envoy/upstream-nginx.conf",
-            "enforcement/shadi/compose.yaml",
-            "enforcement/shadi/config.example.json",
         )
         for name in files:
             destination = self.deploy / name
@@ -223,26 +216,14 @@ class DeploymentTests(unittest.TestCase):
         )
         return path
 
-    def shadi_config(self, name="enforcement/shadi/config"):
-        directory = self.deploy / name
-        directory.mkdir(parents=True)
-        shutil.copyfile(
-            self.deploy / "enforcement/shadi/config.example.json",
-            directory / "config.json",
-        )
-        for f in ("ca.crt", "server.crt", "server.key"):
-            (directory / f).write_text("test fixture; not a real credential")
-        return directory
-
     def test_flavors_preserve_the_platform_and_add_only_their_adapters(self):
         base = self.config()
         self.assertFalse(any(name.startswith(("ioc-scale-enforcement-proxy-", "noa-"))
                              for name in base["services"]))
         components = {
             "envoy": {SERVICE, SIDECAR, WASM, "ioc-scale-enforcement-proxy-upstream"},
-            "shadi": {SHADI},
         }
-        for flavors in ((), ("envoy",), ("shadi",), ("envoy", "shadi")):
+        for flavors in ((), ("envoy",)):
             with self.subTest(flavors=flavors):
                 config = self.config(flavors)
                 self.assertEqual(config["name"], "ioc-scale-cf-deployment")
@@ -267,12 +248,12 @@ class DeploymentTests(unittest.TestCase):
         }
         for name, (prefix, package) in IMAGE_SETTINGS.items():
             with self.subTest(service=name):
-                settings = self.config(("envoy", "shadi"))["services"]
+                settings = self.config(("envoy",))["services"]
                 self.assertEqual(
                     settings[name]["image"], "ghcr.io/ioc-project/" + package + ":latest"
                 )
                 tagged = self.config(
-                    ("envoy", "shadi"),
+                    ("envoy",),
                     extra=registry_overrides | {prefix + "_TAG": "known"},
                 )
                 self.assertEqual(
@@ -281,18 +262,17 @@ class DeploymentTests(unittest.TestCase):
                 )
                 pinned = "example.invalid/rollback@sha256:" + "a" * 64
                 selected = self.config(
-                    ("envoy", "shadi"),
+                    ("envoy",),
                     extra=registry_overrides | {prefix + "_IMAGE": pinned, prefix + "_TAG": "ignored"},
                 )
                 self.assertEqual(selected["services"][name]["image"], pinned)
 
     def test_adapters_use_direct_audit_and_installer_updates_restart_envoy(self):
-        services = self.config(("envoy", "shadi"))["services"]
-        for name in (SERVICE, SHADI):
-            environment = services[name]["environment"]
-            self.assertEqual(environment["CF_ENFORCEMENT_ADDRESS"], "ioc-scale-cfn-svc:9003")
-            self.assertEqual(environment["AUDIT_QUEUE_CAPACITY"], "256")
-            self.assertEqual(environment["AUDIT_RPC_TIMEOUT"], "2s")
+        services = self.config(("envoy",))["services"]
+        environment = services[SERVICE]["environment"]
+        self.assertEqual(environment["CF_ENFORCEMENT_ADDRESS"], "ioc-scale-cfn-svc:9003")
+        self.assertEqual(environment["AUDIT_QUEUE_CAPACITY"], "256")
+        self.assertEqual(environment["AUDIT_RPC_TIMEOUT"], "2s")
         for name in (SIDECAR, WASM):
             self.assertEqual(
                 services[SERVICE]["depends_on"][name]["condition"],
@@ -339,23 +319,13 @@ class DeploymentTests(unittest.TestCase):
         self.assertFalse(any("up" in call for call in self.calls()))
         self.assertFalse((self.root / ".local/deploy-envoy").exists())
 
-    def test_base_and_shadi_do_not_render_envoy(self):
-        self.shadi_config("private shadi")
-        self.append_env('SHADI_VERIFIER_CONFIG_DIR="./private shadi"')
-        for flavor in (None, "shadi"):
-            result = self.run_make("doctor", flavor)
-            self.assertEqual(result.returncode, 0, result.stderr)
+    def test_base_omits_envoy_and_retired_selector_is_rejected(self):
+        result = self.run_make("doctor")
+        self.assertEqual(result.returncode, 0, result.stderr)
         self.assertFalse((self.root / ".local/deploy-envoy").exists())
-        config = self.deploy / "private shadi/config.json"
-        data = json.loads(config.read_text())
-        self.assertEqual(data["activation"]["epoch"], "unprovisioned")
-        self.assertEqual(data["activation"]["generation"], "unprovisioned")
-        self.assertTrue(data["activation"]["path"].startswith("/"))
-        del data["activation"]
-        config.write_text(json.dumps(data))
         result = self.run_make("up", "shadi")
         self.assertNotEqual(result.returncode, 0)
-        self.assertIn("activation reference", result.stderr)
+        self.assertIn("enforcement must be empty or envoy", result.stderr)
         self.assertFalse(any("up" in call for call in self.calls()))
 
     def test_inspection_pull_and_teardown_work_without_private_inputs(self):
@@ -367,28 +337,19 @@ class DeploymentTests(unittest.TestCase):
             command = "ps" if action == "status" else action
             selected = next(c for c in calls if command in c)
             self.assertTrue(any("/envoy/compose.yaml" in a for a in selected))
-            self.assertTrue(any("/shadi/compose.yaml" in a for a in selected))
             self.assertIn("deploy-demo-ce", selected)
             self.assertIn("deploy-template-ce", selected)
         self.assertFalse((self.root / ".local/deploy-envoy").exists())
-
-    def test_refuses_other_flavor_before_starting(self):
-        self.envoy_spec()
-        result = self.run_make("up", "envoy", extra={"OTHER_FLAVOR_SERVICE": SHADI})
-        self.assertNotEqual(result.returncode, 0)
-        self.assertIn("run 'make down'", result.stderr)
-        self.assertFalse(any("up" in call for call in self.calls()))
 
     def test_ce_selection_limits_pull_and_startup_to_the_selected_services(self):
         demo = "ioc-scale-cf-demo-ce"
         template = "ioc-scale-cf-deploy-template-ce"
         self.envoy_spec()
-        self.shadi_config()
         self.append_env("COMPOSE_PROFILES=*\nCOMPOSE_REMOVE_ORPHANS=true")
         for selection, expected in (
             ("template", {template}), ("demo", {demo}), ("none", set()),
         ):
-            for flavor in (None, "envoy", "shadi"):
+            for flavor in (None, "envoy"):
                 with self.subTest(selection=selection, flavor=flavor):
                     extra = {
                         "STACK_CE": selection, "COMPOSE_PROFILES": "*",
@@ -406,7 +367,7 @@ class DeploymentTests(unittest.TestCase):
                     self.assertIn("ioc-scale-cfn-svc", up)
                     self.assertIn("ioc-analytics-api", up)
                     if flavor:
-                        self.assertIn(SERVICE if flavor == "envoy" else SHADI, up)
+                        self.assertIn(SERVICE, up)
                     result = subprocess.run(
                         [DOCKER, *pull[:-1], "config", "--format", "json"],
                         env=self.env | extra | {"COMPOSE_PROFILES": ""},
