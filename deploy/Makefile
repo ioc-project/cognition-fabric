@@ -5,7 +5,7 @@
 SHELL := /bin/sh
 .DEFAULT_GOAL := help
 
-# enforcement=envoy|shadi adds a Proxy adapter; service=<name> narrows logs.
+# enforcement=envoy adds a Proxy adapter; service=<name> narrows logs.
 enforcement ?=
 service ?=
 

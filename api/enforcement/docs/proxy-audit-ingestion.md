@@ -14,7 +14,7 @@ CFN's own `GetDisposition` audit is a separate, asynchronous best-effort write.
 ## Records and validation
 
 One unary request contains `record: AuditRecord`. Accept final Envoy
-mediation records, SHADi authorizations and response observations, and OpenShell
+mediation records and OpenShell
 middleware authorizations and response observations. Each has its own canonical
 UUID `audit_record_id` and valid `recorded_at`. An observation may arrive before
 its linked authorization; the link is not a database foreign key.
