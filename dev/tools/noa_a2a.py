@@ -32,7 +32,12 @@ RUNTIME_FILES = (
     "deployments/compose/enforcement-proxy-runtime/compose.yaml",
     "LICENSE.txt",
 )
-AGENTS = ("noa-moderator", "noa-schedule-agent", "noa-itinerary-agent", "noa-concierge-agent")
+AGENTS = {
+    "noa-moderator": "moderator",
+    "noa-schedule-agent": "schedule_agent",
+    "noa-itinerary-agent": "itinerary_agent",
+    "noa-concierge-agent": "concierge_agent",
+}
 IMAGE_SELECTORS = (
     ("SIDECAR_IMAGE", "NOA_PROXY_SIDECAR_TAG", "ioc-sidecar"),
     ("TRACEPARENT_WASM_IMAGE", "NOA_PROXY_WASM_TAG", "ioc-wasm"),
@@ -157,8 +162,8 @@ def identity(settings, project, root=ROOT):
     return {
         "workspace": "default", "mas_id": mas_id,
         "workloads": [
-            {"workload_ref": f"compose:{project}/service:{name}", "kind": "agent", "agent_id": name}
-            for name in AGENTS
+            {"workload_ref": f"compose:{project}/service:{service}", "kind": "agent", "agent_id": agent_id}
+            for service, agent_id in AGENTS.items()
         ] + [{"workload_ref": f"compose:{project}/service:noa-mcp",
               "kind": "mcp_server", "mcp_server_id": mcp_id}],
         "external_destinations": [{"setting": "AI_GATEWAY_BASE_URL", "agent_id": "noa-llm"}],

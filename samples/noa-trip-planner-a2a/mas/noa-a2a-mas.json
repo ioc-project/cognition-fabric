@@ -3,19 +3,19 @@
   "description": "HTTP A2A agents and MCP tools mediated by the Enforcement Proxy",
   "agents": [
     {
-      "agent_id": "noa-moderator",
+      "agent_id": "moderator",
       "name": "Moderator"
     },
     {
-      "agent_id": "noa-schedule-agent",
+      "agent_id": "schedule_agent",
       "name": "Schedule agent"
     },
     {
-      "agent_id": "noa-itinerary-agent",
+      "agent_id": "itinerary_agent",
       "name": "Itinerary agent"
     },
     {
-      "agent_id": "noa-concierge-agent",
+      "agent_id": "concierge_agent",
       "name": "Concierge agent"
     },
     {
@@ -110,12 +110,12 @@
           "type": "start"
         },
         {
-          "id": "noa-moderator",
+          "id": "moderator",
           "type": "agent",
           "tool_ids": []
         },
         {
-          "id": "noa-schedule-agent",
+          "id": "schedule_agent",
           "type": "agent",
           "tool_ids": [
             "list_schedule_documents",
@@ -123,7 +123,7 @@
           ]
         },
         {
-          "id": "noa-itinerary-agent",
+          "id": "itinerary_agent",
           "type": "agent",
           "tool_ids": [
             "query_graph_database",
@@ -131,7 +131,7 @@
           ]
         },
         {
-          "id": "noa-concierge-agent",
+          "id": "concierge_agent",
           "type": "agent",
           "tool_ids": [
             "list_concierge_documents",
@@ -147,37 +147,37 @@
       "edges": [
         {
           "source": "__start__",
-          "target": "noa-moderator"
+          "target": "moderator"
         },
         {
-          "source": "noa-moderator",
-          "target": "noa-schedule-agent",
+          "source": "moderator",
+          "target": "schedule_agent",
           "interaction_type": "delegation"
         },
         {
-          "source": "noa-schedule-agent",
-          "target": "noa-moderator"
+          "source": "schedule_agent",
+          "target": "moderator"
         },
         {
-          "source": "noa-moderator",
-          "target": "noa-itinerary-agent",
+          "source": "moderator",
+          "target": "itinerary_agent",
           "interaction_type": "delegation"
         },
         {
-          "source": "noa-itinerary-agent",
-          "target": "noa-moderator"
+          "source": "itinerary_agent",
+          "target": "moderator"
         },
         {
-          "source": "noa-moderator",
-          "target": "noa-concierge-agent",
+          "source": "moderator",
+          "target": "concierge_agent",
           "interaction_type": "delegation"
         },
         {
-          "source": "noa-concierge-agent",
-          "target": "noa-moderator"
+          "source": "concierge_agent",
+          "target": "moderator"
         },
         {
-          "source": "noa-moderator",
+          "source": "moderator",
           "target": "__end__"
         }
       ]

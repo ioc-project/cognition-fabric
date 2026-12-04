@@ -103,9 +103,17 @@ class NativeNoaTests(unittest.TestCase):
         self.assertEqual(document["workloads"][-1]["mcp_server_id"], MCP)
         self.assertTrue(all(values["COMPOSE_PROJECT_NAME"] in w["workload_ref"]
                             for w in document["workloads"]))
+        bindings = {w["workload_ref"].split("/service:")[1]: w["agent_id"]
+                    for w in document["workloads"] if w["kind"] == "agent"}
+        self.assertEqual(bindings, {
+            "noa-moderator": "moderator",
+            "noa-schedule-agent": "schedule_agent",
+            "noa-itinerary-agent": "itinerary_agent",
+            "noa-concierge-agent": "concierge_agent",
+        })
         declaration = json.loads((ROOT / "samples/noa-trip-planner-a2a/mas/noa-a2a-mas.json").read_text())
         self.assertEqual({a["agent_id"] for a in declaration["agents"]},
-                         set(NOA.AGENTS) | {"noa-llm"})
+                         set(bindings.values()) | {"noa-llm"})
         self.assertEqual(len(declaration["mcp_servers"]), 1)
         with self.assertRaisesRegex(ValueError, "MCP server ID"):
             NOA.identity(self.settings | {"NOA_MCP_SERVER_ID": ""}, "example", self.root)
@@ -129,10 +137,10 @@ class NativeNoaTests(unittest.TestCase):
         assignments = {key: set(node["tool_ids"]) for key, node in nodes.items()
                        if node["type"] == "agent"}
         self.assertEqual(assignments, {
-            "noa-moderator": set(),
-            "noa-schedule-agent": {"list_schedule_documents", "read_schedule_document"},
-            "noa-itinerary-agent": {"query_graph_database", "calculate"},
-            "noa-concierge-agent": {"list_concierge_documents", "read_concierge_document", "calculate"},
+            "moderator": set(),
+            "schedule_agent": {"list_schedule_documents", "read_schedule_document"},
+            "itinerary_agent": {"query_graph_database", "calculate"},
+            "concierge_agent": {"list_concierge_documents", "read_concierge_document", "calculate"},
         })
         native = {(server["name"], tool["name"])
                   for server in declaration["mcp_servers"] for tool in server["tools"]}
@@ -148,9 +156,21 @@ class NativeNoaTests(unittest.TestCase):
 
         edges = {(edge["source"], edge["target"]) for edge in graph["edges"]}
         self.assertEqual(edges, {
-            ("__start__", "noa-moderator"), ("noa-moderator", "__end__"),
-            *(("noa-moderator", agent) for agent in agents - {"noa-moderator"}),
-            *((agent, "noa-moderator") for agent in agents - {"noa-moderator"}),
+            ("__start__", "moderator"), ("moderator", "__end__"),
+            *(("moderator", agent) for agent in agents - {"moderator"}),
+            *((agent, "moderator") for agent in agents - {"moderator"}),
+        })
+
+    def test_demo_policy_covers_runtime_agent_ids(self):
+        document = NOA.identity(self.settings, self.values()["COMPOSE_PROJECT_NAME"], self.root)
+        agents = {w["agent_id"] for w in document["workloads"] if w["kind"] == "agent"}
+        specialists = agents - {"moderator"}
+        policy = json.loads((ROOT / "dev/noa-demo-ce.example.json").read_text())
+        self.assertEqual({rule["id"]: (set(rule["sources"]), set(rule["destinations"]))
+                          for rule in policy["mas"][0]["rules"]}, {
+            "A2A": ({"moderator"}, specialists),
+            "MCP": (specialists, {"REPLACE_WITH_NOA_MCP_SERVER_ID"}),
+            "LLM": (agents, {"noa-llm"}),
         })
 
 
