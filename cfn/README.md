@@ -188,12 +188,17 @@ grpcurl -plaintext -d '{
   "payload": {
     "mas_id": "your-mas-uuid",
     "source_agent_id": "agent-1",
-    "destination_agent_id": "agent-2",
-    "trace_id": "trace-123",
-    "span_id": "span-456"
+    "destination_id": "agent-2",
+    "trace_id": "11111111111111111111111111111111",
+    "span_id": "2222222222222222",
+    "protocol": "INTERACTION_PROTOCOL_A2A"
   }
 }' localhost:9003 ioc.cf.enforcement.v1.Enforcement/GetDisposition
 ```
+
+Optional protocol and destination metadata are described in the existing
+[Enforcement contract](../api/enforcement/docs/proxy-audit-ingestion.md#protocol-and-destination-metadata)
+and [CE request notes](../api/ce/docs/ce-evaluation-response.md#request-metadata).
 
 **Regenerating gRPC code:**
 

@@ -12,7 +12,9 @@ import (
 	"unicode"
 
 	"github.com/google/uuid"
+	"github.com/ioc-project/cognition-fabric/api/destination"
 	api "github.com/ioc-project/cognition-fabric/api/enforcement/v1"
+	"google.golang.org/protobuf/proto"
 )
 
 // Limits cover captured bytes and the entire protobuf request (including metadata).
@@ -26,6 +28,25 @@ const (
 // ValidateProxyRecord follows the Proxy codec's variant-specific rules.
 // Middleware rules are separate because their evidence differs from sender observations.
 func ValidateProxyRecord(r *api.AuditRecord) error {
+	id, err := destination.Resolve(r.GetDestinationId(), r.GetDestinationAgentId())
+	if err != nil {
+		// Both aliases are nonempty on conflict. Validate the original legacy
+		// view first so all existing required/variant errors retain precedence.
+		if earlier := validateProxyRecord(r); earlier != nil {
+			return earlier
+		}
+		return err
+	}
+	// Validate the effective identity through existing rules on a copy; retain
+	// the exact producer record for persistence and idempotent retries.
+	if r.GetDestinationAgentId() != id {
+		r = proto.Clone(r).(*api.AuditRecord)
+		r.DestinationAgentId = id //nolint:staticcheck // Validate the effective ID through existing rules on a copy.
+	}
+	return validateProxyRecord(r)
+}
+
+func validateProxyRecord(r *api.AuditRecord) error {
 	if r == nil {
 		return errors.New("record is required")
 	}

@@ -60,6 +60,20 @@ export function getAuditTraceId(event: AuditEvent): string | null {
   return typeof traceId === 'string' && traceId.trim() && !truncated ? traceId : null;
 }
 
+export function getAuditDestination(event: AuditEvent): string | null {
+  const info = event.audit_information;
+  const destination = typeof info?.destination_id === 'string' && info.destination_id !== '' ? info.destination_id : info?.destination_agent_id;
+  if (typeof destination !== 'string' || destination === '') {
+    return null;
+  }
+  return destination;
+}
+
+export function getAuditProtocol(event: AuditEvent): string | null {
+  const protocol = event.audit_information?.protocol;
+  return typeof protocol === 'string' ? protocol.trim() || null : null;
+}
+
 export function auditEventMatchesMas(event: AuditEvent, masId: string, agentIds: ReadonlySet<string>, selectedAgent: string | null): boolean {
   const info = event.audit_information as AuditInformation | null | undefined;
   if (event.resource_type === 'MAS') {

@@ -13,6 +13,7 @@ import (
 
 	"github.com/google/uuid"
 	cev1 "github.com/ioc-project/cognition-fabric/api/ce/v1"
+	"github.com/ioc-project/cognition-fabric/api/destination"
 	enforcementv1 "github.com/ioc-project/cognition-fabric/api/enforcement/v1"
 	"github.com/ioc-project/cognition-fabric/cfn/pkg/audit"
 	"github.com/ioc-project/cognition-fabric/cfn/pkg/client/casa"
@@ -20,6 +21,7 @@ import (
 	"github.com/ioc-project/cognition-fabric/cfn/pkg/client/mgmt"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
+	"google.golang.org/protobuf/proto"
 	"gorm.io/datatypes"
 )
 
@@ -65,16 +67,23 @@ func (s *enforcementServer) WaitTimeout(timeout time.Duration) bool {
 func (s *enforcementServer) GetDisposition(ctx context.Context, req *enforcementv1.GetDispositionRequest) (response *enforcementv1.GetDispositionResponse, returnErr error) {
 	log := getLogger()
 	payload := req.GetPayload()
+	effectiveDestination, destinationErr := destination.Resolve(payload.GetDestinationId(), payload.GetDestinationAgentId())
+	ceProtocol, protocolName := mapInteractionProtocol(payload.GetProtocol())
 	info := audit.DispositionInformation{
 		Action:             audit.DispositionAction,
 		MASID:              payload.GetMasId(),
 		SourceAgentID:      payload.GetSourceAgentId(),
 		DestinationAgentID: payload.GetDestinationAgentId(),
+		DestinationID:      payload.GetDestinationId(),
 		TraceID:            payload.GetTraceId(),
 		SpanID:             payload.GetSpanId(),
+		Protocol:           protocolName,
 		FailureCategory:    audit.FailureInvalidRequest,
 	}
 	var selectedCEID string
+	if destinationErr == nil {
+		info.DestinationID, info.DestinationAgentID = effectiveDestination, effectiveDestination
+	}
 	defer func() { s.auditDisposition(selectedCEID, info, response, returnErr) }()
 
 	// Validate request
@@ -87,8 +96,8 @@ func (s *enforcementServer) GetDisposition(ctx context.Context, req *enforcement
 	if req.Payload.SourceAgentId == "" {
 		return nil, status.Error(codes.InvalidArgument, "source_agent_id is required")
 	}
-	if req.Payload.DestinationAgentId == "" {
-		return nil, status.Error(codes.InvalidArgument, "destination_agent_id is required")
+	if effectiveDestination == "" && destinationErr == nil {
+		return nil, status.Error(codes.InvalidArgument, "destination_id or destination_agent_id is required")
 	}
 	if req.Payload.TraceId == "" {
 		return nil, status.Error(codes.InvalidArgument, "trace_id is required")
@@ -96,9 +105,12 @@ func (s *enforcementServer) GetDisposition(ctx context.Context, req *enforcement
 	if req.Payload.SpanId == "" {
 		return nil, status.Error(codes.InvalidArgument, "span_id is required")
 	}
+	if destinationErr != nil {
+		return nil, status.Error(codes.InvalidArgument, destinationErr.Error())
+	}
 
 	log.Infof("enforcement request: mas_id=%s source=%s dest=%s trace_id=%s span_id=%s",
-		req.Payload.MasId, req.Payload.SourceAgentId, req.Payload.DestinationAgentId, req.Payload.TraceId, req.Payload.SpanId)
+		req.Payload.MasId, req.Payload.SourceAgentId, effectiveDestination, req.Payload.TraceId, req.Payload.SpanId)
 
 	mas, workspaceID, err := fetchMASForRequest(ctx, req.Payload.MasId)
 	if err != nil {
@@ -190,11 +202,13 @@ func (s *enforcementServer) GetDisposition(ctx context.Context, req *enforcement
 	casaReq := &cev1.EvaluateRequest{
 		MasId:              req.Payload.MasId,
 		SourceAgentId:      req.Payload.SourceAgentId,
-		DestinationAgentId: req.Payload.DestinationAgentId,
+		DestinationAgentId: effectiveDestination, //nolint:staticcheck // Dual-write the deprecated alias for existing CE implementations.
+		DestinationId:      proto.String(effectiveDestination),
 		TraceId:            req.Payload.TraceId,
 		SpanId:             req.Payload.SpanId,
 		WorkspaceId:        workspaceID,
 		Extra:              req.Extra,
+		Protocol:           ceProtocol,
 	}
 
 	// Call CASA CE Evaluate RPC
@@ -223,6 +237,23 @@ func (s *enforcementServer) GetDisposition(ctx context.Context, req *enforcement
 		Action: action,
 		Modify: modify,
 	}, nil
+}
+
+// mapInteractionProtocol keeps the two public contracts independent and assigns
+// only known classifications to CFN audit metadata. Other values are unspecified.
+func mapInteractionProtocol(protocol enforcementv1.InteractionProtocol) (cev1.InteractionProtocol, string) {
+	switch protocol {
+	case enforcementv1.InteractionProtocol_INTERACTION_PROTOCOL_UNSPECIFIED:
+		return cev1.InteractionProtocol_INTERACTION_PROTOCOL_UNSPECIFIED, ""
+	case enforcementv1.InteractionProtocol_INTERACTION_PROTOCOL_LLM:
+		return cev1.InteractionProtocol_INTERACTION_PROTOCOL_LLM, "llm"
+	case enforcementv1.InteractionProtocol_INTERACTION_PROTOCOL_A2A:
+		return cev1.InteractionProtocol_INTERACTION_PROTOCOL_A2A, "a2a"
+	case enforcementv1.InteractionProtocol_INTERACTION_PROTOCOL_MCP:
+		return cev1.InteractionProtocol_INTERACTION_PROTOCOL_MCP, "mcp"
+	default:
+		return cev1.InteractionProtocol_INTERACTION_PROTOCOL_UNSPECIFIED, ""
+	}
 }
 
 // auditDisposition snapshots one completed handler flow before scheduling a

@@ -15,7 +15,7 @@ must still succeed. Ordinary PR and main-push runs keep their image builds
 enabled when reusable-workflow inputs are absent.
 
 An AMD64 PR build does not validate the ARM64 image path. Manual CI dispatches
-run the suites and publish all five images for AMD64 and ARM64 as `ci-<sha>`.
+run the suites and publish all six images for AMD64 and ARM64 as `ci-<sha>`.
 They use commit tags even when selecting `main`; stable aliases belong only to
 main-push runs. Automatic PR runs remain build-only. Record the manual run's
 ARM64 UI install, application-build and total job durations before claiming

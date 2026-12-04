@@ -1,5 +1,8 @@
 # Onboard the NOA A2A MAS
 
+Complete the [local setup](../../../dev/README.md#fresh-checkout)
+first.
+
 Paste [`noa-a2a-mas.json`](noa-a2a-mas.json) into JSON mode at
 `/mas/create` in a workspace served by your CFN and save the MAS. Management
 attaches auto-associated Cognition Engines such as the default Template CE.
@@ -12,6 +15,21 @@ The declaration includes the four networked agents, the model gateway
 destination, and tools bound to the MCP server. The provided topology describes
 the delegation, return, and tool relationships. The Proxy controller uses the
 canonical IDs to generate routes when you run `task run:full-mas`.
+
+The agent IDs are `moderator`, `schedule_agent`, `itinerary_agent`, and
+`concierge_agent`, matching the application's roles. Compose service names such
+as `noa-schedule-agent` still identify the workloads. The model gateway destination
+remains `noa-llm`.
+
+For an existing installation, run `task noa:down` before applying this ID change.
+Edit the existing MAS in JSON mode, updating agent IDs and all topology references
+together while retaining unrelated configuration and CE associations. Keep the
+MCP server name `NOA tools` to preserve its UUID, and keep `NOA_MAS_ID` and
+`NOA_MCP_SERVER_ID` unchanged. If you set `NOA_IDENTITY_FILE`, update its `agent_id`
+values to match while keeping its `workload_ref` values unchanged.
+If using Demo CE, update its policy's matching
+agent IDs and restart that CE so it reloads the policy. Start NOA again with
+`task run:full-mas`. Historical audits and traces retain their original IDs.
 
 See the [local setup](../../../dev/README.md#noa-onboarding-and-proxy-mode)
 for service startup and Demo CE policy configuration.

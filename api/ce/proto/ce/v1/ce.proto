@@ -114,12 +114,20 @@ message CheckResult {
 // Evaluate RPC
 // =============================================================================
 
+// InteractionProtocol is metadata independent of action_class and destination ID.
+enum InteractionProtocol {
+  INTERACTION_PROTOCOL_UNSPECIFIED = 0;
+  INTERACTION_PROTOCOL_LLM = 1;
+  INTERACTION_PROTOCOL_A2A = 2;
+  INTERACTION_PROTOCOL_MCP = 3;
+}
+
 // Request for the Evaluate RPC
 message EvaluateRequest {
   // Core identifiers
   string mas_id = 1;                  // MAS identifier (UUID)
   string source_agent_id = 2;         // Source agent identifier
-  string destination_agent_id = 3;    // Destination agent identifier
+  string destination_agent_id = 3 [deprecated = true]; // Legacy destination alias
   string trace_id = 4;                // W3C trace correlation ID
   string span_id = 18;                // Span ID for the specific operation within the trace
 
@@ -147,6 +155,11 @@ message EvaluateRequest {
 
   // Additional metadata
   map<string, string> extra = 17;     // Additional headers/metadata
+  // Optional classification forwarded by CFN. Legacy callers omit this field.
+  InteractionProtocol protocol = 19;
+  // Agent, model endpoint or MCP server identity. Nonempty aliases must agree.
+  // CFN populates both names for compatibility with older CE binaries.
+  optional string destination_id = 20;
 }
 
 // Response for the Evaluate RPC

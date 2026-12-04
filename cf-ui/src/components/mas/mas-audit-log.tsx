@@ -42,6 +42,8 @@ import {
   auditOutcomeLabels,
   auditTypeOptions,
   getAuditActorName,
+  getAuditDestination,
+  getAuditProtocol,
   getAuditTraceId,
   isCfnDispositionEvent,
   isProxyAuditEvent,
@@ -148,14 +150,15 @@ function AuditEventTable({
   const headerClass = 'sticky top-0 z-10 bg-[hsl(var(--card))] px-2 py-3 font-normal';
 
   return (
-    <table className="w-[43.5rem] table-fixed text-left text-xs text-[hsl(var(--foreground))]" aria-label="Audit items">
+    <table className="w-full min-w-[53.5rem] table-fixed text-left text-xs text-[hsl(var(--foreground))]" aria-label="Audit items">
       <colgroup>
         <col className={groupByTrace ? 'w-[10.5rem]' : 'w-[9rem]'} />
         {!groupByTrace && <col className="w-[7.5rem]" />}
-        <col className={groupByTrace ? 'w-[7rem]' : 'w-[5rem]'} />
-        <col className={groupByTrace ? 'w-[6rem]' : 'w-[5rem]'} />
-        <col className={groupByTrace ? 'w-[8.5rem]' : 'w-[7rem]'} />
-        <col className={groupByTrace ? 'w-[9.5rem]' : 'w-[8rem]'} />
+        <col className={groupByTrace ? 'w-[8.75rem]' : 'w-[6.25rem]'} />
+        <col className="w-[8.75rem]" />
+        <col className="w-[4.5rem]" />
+        <col />
+        <col />
         <col className="w-[2rem]" />
       </colgroup>
       <thead>
@@ -175,10 +178,13 @@ function AuditEventTable({
             Outcome
           </th>
           <th scope="col" className={headerClass}>
+            Protocol
+          </th>
+          <th scope="col" className={headerClass}>
             Source agent
           </th>
           <th scope="col" className={headerClass}>
-            Destination agent
+            Destination
           </th>
           <th scope="col" className={cn(headerClass, 'px-1')}>
             {groupByTrace ? (
@@ -272,7 +278,8 @@ function AuditEventRow({
         ? 'CE decision'
         : getAuditTypeLabel(event.audit_type);
   const sourceAgent = info?.source_agent_id || 'N/A';
-  const destinationAgent = info?.destination_agent_id || 'N/A';
+  const protocol = getAuditProtocol(event) || 'N/A';
+  const destinationAgent = getAuditDestination(event) || 'N/A';
   const timestamp = formatAuditTimestamp(event.created_on, showTraceId);
   const traceId = showTraceId ? getAuditTraceId(event) : null;
 
@@ -304,6 +311,11 @@ function AuditEventRow({
           <AuditOutcome outcome={outcome} label={outcomeLabel} title={resultTitle} />
         </td>
         <td className="px-2 py-2.5">
+          <span className="block truncate whitespace-nowrap" title={protocol}>
+            {protocol}
+          </span>
+        </td>
+        <td className="px-2 py-2.5">
           <span className="block truncate whitespace-nowrap" title={sourceAgent}>
             {sourceAgent}
           </span>
@@ -328,7 +340,7 @@ function AuditEventRow({
       </tr>
       {expanded && (
         <tr>
-          <td colSpan={showTraceId ? 7 : 6} className="px-2 pb-3">
+          <td colSpan={showTraceId ? 8 : 7} className="px-2 pb-3">
             <AuditEventJson event={event} />
           </td>
         </tr>
@@ -456,7 +468,7 @@ function AuditTraceRows({
   return (
     <tbody aria-label={`Trace ${traceId}`}>
       <tr className={cn('border-y border-[hsl(var(--border))] bg-[hsl(var(--muted))]', flashing && 'audit-trace-flash')}>
-        <td colSpan={5} className="px-2 py-2.5">
+        <td colSpan={6} className="px-2 py-2.5">
           <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
             <InlineId label="Trace ID" value={traceId} alwaysShowCopyIcon copiedIconClassName="text-black" />
             <span
@@ -889,7 +901,7 @@ export function MASAuditLog({masId, workspaceId: _workspaceId, masName, agents}:
       <Dialog open={isOpen} onOpenChange={handleOpenChange}>
         <DialogContent
           className={cn(
-            'max-w-3xl h-screen max-h-screen overflow-hidden p-0 gap-0 flex flex-col bg-card',
+            'max-w-5xl h-screen max-h-screen overflow-hidden p-0 gap-0 flex flex-col bg-card',
             'fixed right-0 top-0 bottom-0 translate-x-0 translate-y-0 left-auto rounded-none',
             'data-[state=open]:slide-in-from-right data-[state=closed]:slide-out-to-right'
           )}
@@ -1050,7 +1062,7 @@ export function MASAuditLog({masId, workspaceId: _workspaceId, masName, agents}:
                             renderAuditRow(group.events[0])
                           ) : (
                             <tr>
-                              <td colSpan={6} className="py-3">
+                              <td colSpan={7} className="py-3">
                                 {renderAuditEvent(group.events[0])}
                               </td>
                             </tr>

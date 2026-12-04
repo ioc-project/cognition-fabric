@@ -13,7 +13,7 @@ The caller applies the returned disposition.
 3. CFN calls that CE's `Evaluate` RPC and returns the corresponding action.
 
 The request's `payload` contains `mas_id`, `source_agent_id`,
-`destination_agent_id`, `trace_id`, and `span_id`. An optional top-level
+`destination_id` (or deprecated `destination_agent_id`), `trace_id`, and `span_id`. An optional top-level
 `extra` map carries string metadata. CFN forwards this map to the CE with the
 resolved workspace ID. The destination value may identify an agent, model
 gateway, or MCP server. CFN passes that identifier through to the CE. The
@@ -28,6 +28,10 @@ response contains `action` and `modify`.
 
 CFN returns a gRPC error when no CE is eligible or an evaluation fails.
 Message injection is planned.
+
+Optional `protocol` is UNSPECIFIED (0), LLM (1), A2A (2) or MCP (3); omitted and
+unknown values are unspecified. CFN forwards both equal destination names to the
+CE and rejects conflicting aliases. See the [request metadata contract](https://github.com/ioc-project/cognition-fabric/blob/main/api/enforcement/docs/proxy-audit-ingestion.md#protocol-and-destination-metadata).
 
 ## Record the result
 

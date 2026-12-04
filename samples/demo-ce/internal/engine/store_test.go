@@ -12,6 +12,7 @@ import (
 	"github.com/ioc-project/cognition-fabric/samples/demo-ce/pkg/config"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
+	"google.golang.org/protobuf/proto"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -19,7 +20,7 @@ import (
 )
 
 func storeTestRequest() *cev1.EvaluateRequest {
-	return &cev1.EvaluateRequest{MasId: "mas", SourceAgentId: "moderator", DestinationAgentId: "schedule", TraceId: trace, SpanId: span}
+	return &cev1.EvaluateRequest{MasId: "mas", SourceAgentId: "moderator", DestinationId: proto.String("schedule"), TraceId: trace, SpanId: span}
 }
 func storeTestEngine(p config.Config, store *oxp.Store) *Router {
 	return New(config.Set{Single: &p}, Options{MasID: func() (string, error) { return "mas", nil }, Store: store})
@@ -42,7 +43,7 @@ func TestEvaluateCognitionStore(t *testing.T) {
 			}
 			var body map[string]any
 			json.NewDecoder(r.Body).Decode(&body)
-			if body["mas_id"] != "mas" || body["trace_id"] != trace || body["outcome"] != "ALLOW" || body["finding_id"] == "" {
+			if body["mas_id"] != "mas" || body["trace_id"] != trace || body["outcome"] != "ALLOW" || body["destination_agent_id"] != "schedule" || body["finding_id"] == "" {
 				t.Errorf("finding %+v", body)
 			}
 			writes++

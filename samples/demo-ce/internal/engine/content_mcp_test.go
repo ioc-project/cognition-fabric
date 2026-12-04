@@ -13,6 +13,7 @@ import (
 	"time"
 
 	cev1 "github.com/ioc-project/cognition-fabric/api/ce/v1"
+	"google.golang.org/protobuf/proto"
 )
 
 // The fixtures are the pre-call tool.started events the event exporter pushed to the CE inbox for two real
@@ -31,7 +32,7 @@ func mcpRequestFor(event map[string]any, kind string, extra map[string]string) *
 	for k, v := range extra {
 		merged[k] = v
 	}
-	return &cev1.EvaluateRequest{MasId: "mas", SourceAgentId: "noa-schedule-agent", DestinationAgentId: "noa-mcp",
+	return &cev1.EvaluateRequest{MasId: "mas", SourceAgentId: "noa-schedule-agent", DestinationId: proto.String("noa-mcp"),
 		TraceId: correlation["trace_id"].(string), SpanId: correlation["span_id"].(string), Extra: merged}
 }
 

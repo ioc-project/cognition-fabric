@@ -55,7 +55,7 @@ class CognitionEngineServicer(ce_pb2_grpc.CognitionEngineServicer):
         try:
             logger.info(
                 f"[Evaluate] Received request: mas_id={request.mas_id} "
-                f"source={request.source_agent_id} -> dest={request.destination_agent_id} "
+                f"source={request.source_agent_id} -> dest={request.destination_id} "
                 f"action_class={ce_pb2.ActionClass.Name(request.action_class)} "
                 f"direction={ce_pb2.Direction.Name(request.direction)} "
                 f"trace_id={request.trace_id} span_id={request.span_id} session_id={request.session_id}"
@@ -115,7 +115,7 @@ class CognitionEngineServicer(ce_pb2_grpc.CognitionEngineServicer):
                     outcome=outcome_name,
                     reason=response.reason,
                     source_agent_id=request.source_agent_id,
-                    destination_agent_id=request.destination_agent_id,
+                    destination_agent_id=request.destination_id,
                     action_class=ce_pb2.ActionClass.Name(request.action_class),
                     direction=ce_pb2.Direction.Name(request.direction),
                     timestamp=response.timestamp,
