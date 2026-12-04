@@ -18,8 +18,7 @@ DEPLOY_ENFORCEMENT=envoy task deploy:up
 
 Set
 `DEPLOY_ENFORCEMENT` in root `.env` and run `task deploy:up`, or leave it empty
-for the base stack. Shutdown preserves volumes. Before upgrading a project that used the retired
-verifier, use the previous deployment revision to tear down that overlay.
+for the base stack. Shutdown preserves volumes.
 
 ### Direct Make alternative
 

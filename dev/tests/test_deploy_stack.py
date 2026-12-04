@@ -20,7 +20,6 @@ DOCKER = shutil.which("docker")
 SERVICE = "ioc-scale-enforcement-proxy-envoy"
 SIDECAR = "ioc-scale-enforcement-proxy-sidecar-installer"
 WASM = "ioc-scale-enforcement-proxy-wasm-installer"
-SHADI = "ioc-scale-enforcement-proxy-shadi-verifier"
 IMAGE_SETTINGS = {
     SIDECAR: ("ENFORCEMENT_SIDECAR", "ioc-sidecar"),
     WASM: ("ENFORCEMENT_WASM", "ioc-wasm"),
@@ -341,13 +340,6 @@ class DeploymentTests(unittest.TestCase):
             self.assertIn("deploy-demo-ce", selected)
             self.assertIn("deploy-template-ce", selected)
         self.assertFalse((self.root / ".local/deploy-envoy").exists())
-
-    def test_blocks_upgrade_with_retired_verifier(self):
-        self.envoy_spec()
-        result = self.run_make("up", "envoy", extra={"PROJECT_SERVICES": SHADI + "|false|running"})
-        self.assertNotEqual(result.returncode, 0)
-        self.assertIn("retired SHADi verifier", result.stderr)
-        self.assertFalse(any("up" in call for call in self.calls()))
 
     def test_ce_selection_limits_pull_and_startup_to_the_selected_services(self):
         demo = "ioc-scale-cf-demo-ce"

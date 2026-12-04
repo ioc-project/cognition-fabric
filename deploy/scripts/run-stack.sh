@@ -157,9 +157,6 @@ check_project_ownership() {
     fi
     [[ "${action}" == up ]] || continue
     case "${service}" in
-      ioc-scale-enforcement-proxy-shadi-verifier)
-        die "This project contains a retired SHADi verifier. Tear it down with its original deployment before upgrading."
-        ;;
       "${demo_service}")
         [[ "${ce:-demo}" == demo ]] || die "Demo CE is present. Run 'make -C deploy down' or 'task deploy:down' before changing the deployment CE."
         ;;
