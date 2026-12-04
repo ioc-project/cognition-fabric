@@ -119,6 +119,13 @@ The last line shows the HTTP status and elapsed time. Look for `HTTP 200`
 and a usable answer in `final_answer`. Tool choices and answer wording can
 vary by model.
 
+If the Proxy blocks a model call and its error reaches `/ask`, NOA returns HTTP
+403 with `detail.code: enforcement_denied`. A recognized enforcement outage
+returns HTTP 503 with `detail.code: enforcement_unavailable`; it is not a policy
+denial. These messages identify the pinned Proxy's local HTTP replies, not every
+provider 403 or tool failure. They do not change the policy or retry the blocked
+call. Consult the audit trail for the authoritative decision and upstream state.
+
 ## Read the audit trail
 
 Open the saved MAS in Management and select **Audit** to open **Audit Trail**.
