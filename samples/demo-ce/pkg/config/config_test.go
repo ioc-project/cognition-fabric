@@ -16,3 +16,10 @@ func TestConfigRejectsUnsafeConfiguration(t *testing.T) {
 		}
 	}
 }
+
+func TestOutputAndInputRulesCanCoverTheSameDestination(t *testing.T) {
+	_, err := Decode(strings.NewReader(`{"rules":[{"id":"A","effect":"ALLOW","reason":"ok","sources":["caller"]}],"content_rules":[{"id":"I","reason":"input","pattern":"secret","destinations":["target"],"evidence":"a2a_message_input"},{"id":"O","reason":"output","pattern":"secret","destinations":["target"],"evidence":"a2a_response_output"}]}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+}

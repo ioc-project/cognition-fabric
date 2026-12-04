@@ -49,7 +49,10 @@ const (
 	// EvidenceMCPToolInput judges the arguments of an MCP tools/call published before it is sent.
 	EvidenceMCPToolInput = "mcp_tool_input"
 	// EvidenceA2AMessageInput judges the text of an A2A message published before it is sent.
-	EvidenceA2AMessageInput = "a2a_message_input"
+	EvidenceA2AMessageInput   = "a2a_message_input"
+	EvidenceA2AResponseOutput = "a2a_response_output"
+	ResponsePhaseKey          = "ioc.enforcement.phase"
+	ResponsePhase             = "a2a_response"
 )
 
 func (r ContentRule) EvidenceKind() string {
@@ -104,17 +107,21 @@ func finishConfig(p Config) (Config, error) {
 			}
 		}
 		evidence := r.EvidenceKind()
-		if evidence != EvidenceToolInput && evidence != EvidenceLLMInput && evidence != EvidenceMCPToolInput && evidence != EvidenceA2AMessageInput {
+		if evidence != EvidenceToolInput && evidence != EvidenceLLMInput && evidence != EvidenceMCPToolInput && evidence != EvidenceA2AMessageInput && evidence != EvidenceA2AResponseOutput {
 			return p, fmt.Errorf("content rule %q: unsupported evidence %q", r.ID, evidence)
 		}
 		if len(r.Roles) > 0 && evidence != EvidenceLLMInput {
 			return p, fmt.Errorf("content rule %q: roles apply to llm_input evidence only", r.ID)
 		}
 		for _, d := range r.Destinations {
-			if prior, ok := evidenceOf[d]; ok && prior != evidence {
+			key := d
+			if evidence == EvidenceA2AResponseOutput {
+				key += "\x00response"
+			}
+			if prior, ok := evidenceOf[key]; ok && prior != evidence {
 				return p, fmt.Errorf("content rule %q: destination %q already uses %s evidence", r.ID, d, prior)
 			}
-			evidenceOf[d] = evidence
+			evidenceOf[key] = evidence
 		}
 		for _, role := range r.Roles {
 			if !KnownRoles[role] {

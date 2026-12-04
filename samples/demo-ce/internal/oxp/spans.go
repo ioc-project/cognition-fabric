@@ -74,6 +74,19 @@ func (c *Client) SessionContext(ctx context.Context, sessionID, spanID string) (
 	if sessionID == "" || !ids.Valid(spanID, 16) {
 		return nil, fmt.Errorf("%w: session and valid span required", ErrInvalidContext)
 	}
+	spans, err := c.SessionSpans(ctx, sessionID)
+	if err != nil {
+		return nil, err
+	}
+	return causalContext(spans, spanID)
+}
+
+// SessionSpans returns a complete bounded snapshot; callers must bind its IDs to
+// realtime events to verify trace identity. Open caller spans need not be exported.
+func (c *Client) SessionSpans(ctx context.Context, sessionID string) (map[string]Span, error) {
+	if sessionID == "" {
+		return nil, fmt.Errorf("%w: missing session", ErrInvalidContext)
+	}
 	nativeSessionID := sessionID
 	// OXP's session_id materialized column removes everything through the first
 	// underscore from Observe's application_UUID session.id. Preserve the native
@@ -146,7 +159,7 @@ func (c *Client) SessionContext(ctx context.Context, sessionID, spanID string) (
 			byID[span.ID] = span
 		}
 		if len(page.Spans) < limit {
-			return causalContext(byID, spanID)
+			return byID, nil
 		}
 	}
 	return nil, fmt.Errorf("%w: session context exceeds span limit", ErrInvalidContext)

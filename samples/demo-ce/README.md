@@ -163,8 +163,10 @@ demo-ce/
 
 Identity rules need a unique `id`, an `ALLOW`/`DENY` effect, a `reason` and literal `sources`/`destinations`.
 DENY overrides ALLOW and an unmatched route is denied. Content rules apply after identity allows a route.
-Each rule has one `evidence`: `tool_input` (default), `a2a_message_input`, `llm_input` or `mcp_tool_input`.
-These select the input shape. Every kind uses the same correlation flow; there is no evidence profile selector.
+Each rule has one `evidence`: `tool_input` (default), `a2a_message_input`, `llm_input`,
+`mcp_tool_input`, or `a2a_response_output` (response-only SDK `agent.output` of the server execution).
+Input kinds select the request shape; response output uses the exact server correlation described
+[below](#sdk-output-for-held-a2a-responses). There is no evidence profile selector.
 
 The engine fetches prior Cognition Store findings after validating MAS scope. Their contents are not
 currently used in the decision: the read validates Store availability and the findings response.
@@ -278,8 +280,8 @@ shows the migrated seven-rule config without changing its rule patterns.
 | `CE_NAME` / `CE_VERSION` | `demo-ce` / `1.0.0` | registration metadata |
 | `CE_CONFIG_FILE` / `CE_MAS_FILE` | see above | |
 | `CE_EVENT_SERVICE` | empty (any) | only accept events from this `service_name` |
-| `CE_CONTEXT_WAIT` | `1s` | shared content/context wait budget, at most `25s` |
-| `CE_CONTEXT_ATTEMPTS` | `5` | maximum resolution attempts, including the initial attempt |
+| `CE_CONTEXT_WAIT` | `1s` | shared content/context wait budget, at most `25s`; also bounds response-output polling, where `CE_CONTEXT_ATTEMPTS` does not apply |
+| `CE_CONTEXT_ATTEMPTS` | `5` | maximum request-context resolution attempts, including the initial attempt; does not limit response-output polling |
 | `CE_CONTEXT_RETRY_WAIT` | `0.2s` | interval between failed attempts, bounded by the shared budget and caller deadline |
 
 With fast SCOPE responses, the defaults allow attempts around 0s, 0.2s, 0.4s, 0.6s and 0.8s.
@@ -348,3 +350,103 @@ docker build -f samples/demo-ce/Dockerfile -t demo-ce:dev .
 The root `task test` and `task check` aggregates also cover this CE. Use the
 [local stack guide](../../dev/README.md) for source/image runs and the
 [release guide](../../docs/releases.md) for folder-prefixed component tags.
+
+## SDK output for held A2A responses
+
+`a2a_response_output` is a response-only content evidence selector. The proxy submits
+`extra["ioc.enforcement.phase"] = "a2a_response"` with `ioc.item.kind=l9_message`,
+reversed canonical source/destination IDs and the original SDK request trace/span,
+`ioc.observe.session_id`, `ioc.observe.event_id` and `ioc.observe.message_id`.
+The existing CFN forwards those references; no CFN/API or SDK change is required.
+
+The CE reads the exact `a2a.message.sent`, matching server `a2a.message.received`,
+one direct `on_message_send` handler and one direct agent span, then that agent's
+`topology.node.completed`. SCOPE exposes SDK `agent.output` as `data.output`. The
+reader checks trace/session/span/message references, parent relationships, agent
+name and uniqueness. It does not wait for the caller span to end, choose the latest
+event, borrow another call's output or use the request input as a response fallback.
+
+### Enablement
+
+The proxy response gate is off by default. Demo launchers may explicitly enable it;
+NOA Compose in the companion proxy PR does so. Use compatible Demo CE and proxy
+builds, a reachable SCOPE API, and a provisioned A2A route before enabling the gate.
+The generic CF Envoy recipe alone does not attach or activate a MAS; follow its
+[setup requirements](../../deploy/enforcement/envoy/README.md).
+
+1. Set the following in the monorepo root `.env` for the CE/Envoy deployment:
+
+   ```dotenv
+   A2A_RESPONSE_ENABLED=true
+   A2A_RESPONSE_HOLD_TIMEOUT=20s
+   CE_CONTEXT_WAIT=12s
+   CF_ENFORCEMENT_TIMEOUT=15s
+   ```
+
+   `CE_CONTEXT_WAIT` must be positive and at most `25s`. Leave time for the CF RPC
+   and other evaluation work inside the Envoy hold deadline. These values were
+   exercised in NOA Compose; they are not a guarantee for every telemetry delay.
+   The defaults (CE wait `1s`, CF RPC timeout `2s`) can deny responses as missing
+   context if server evidence has not arrived in time; they do not always deny.
+   An earlier RPC deadline instead fails closed as a timeout.
+
+2. Pass the gate variables to the actual Envoy process. The current CF
+   `deploy/enforcement/envoy/compose.yaml` forwards `CF_ENFORCEMENT_TIMEOUT`, and
+   the CE service forwards `CE_CONTEXT_WAIT`, but the Envoy service does **not**
+   forward `A2A_RESPONSE_*`. Setting those two variables in `.env` alone has no
+   effect. Add this environment mapping to an owner-managed Compose override,
+   included after the Envoy overlay in the deployment's Compose invocation:
+
+   ```yaml
+   services:
+     ioc-scale-enforcement-proxy-envoy:
+       environment:
+         A2A_RESPONSE_ENABLED: ${A2A_RESPONSE_ENABLED:-false}
+         A2A_RESPONSE_HOLD_TIMEOUT: ${A2A_RESPONSE_HOLD_TIMEOUT:-20s}
+   ```
+
+   Render the combined configuration with `docker compose ... config` to verify
+   the effective environment, then recreate the CE and Envoy with that same
+   configuration. For another launcher, use its actual proxy service name and
+   environment mechanism.
+
+3. Add an identity ALLOW rule for the reversed response direction using canonical
+   IDs, alongside an output content rule. The request-direction ALLOW is separate:
+
+   ```json
+   {
+     "id": "ALLOW_SPECIALIST_RESPONSE",
+     "effect": "ALLOW",
+     "reason": "Specialist may respond to the moderator subject to output checks.",
+     "sources": ["specialist-id"],
+     "destinations": ["moderator-id"]
+   }
+   ```
+
+Example output content rule (in `content_rules`, alongside that identity rule in `rules`):
+
+```json
+{
+  "id": "NO_RESPONSE_SECRET",
+  "reason": "The specialist must not return secret material.",
+  "sources": ["specialist-id"],
+  "destinations": ["moderator-id"],
+  "evidence": "a2a_response_output",
+  "pattern": "RESPONSE_ONLY_SECRET"
+}
+```
+
+Input and output rules may cover the same destination; the explicit phase selects
+the appropriate evidence. A response with no output rule fails closed. Missing
+context is retried within `CE_CONTEXT_WAIT` and the caller deadline; contradictory
+or ambiguous references are denied immediately. Response polling uses the time
+budget, not `CE_CONTEXT_ATTEMPTS`. NOA Compose was validated with CE wait 12s, CF RPC
+15s and Envoy hold 20s, including eight concurrent calls, content BLOCK and timeout.
+
+The reader removes only the SDK's single JSON string wrapper. Literal text such as
+`null` and intentional quote characters are preserved for content-rule matching.
+
+Deploy this reader and the compatible proxy together: older CE versions may ignore
+the phase and evaluate request input instead. The current reader covers non-streaming
+text output with one direct server agent execution. It does not inspect other HTTP
+fields or authenticate telemetry publishers. No proxy-generated content event is needed.
