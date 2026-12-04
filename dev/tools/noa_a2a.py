@@ -269,7 +269,16 @@ def execute(action, settings=None, root=ROOT):
             command = compose(values, source)
             run(command + ["up", "-d", "--pull", "never", "mcp-network",
                            "mcp-ingress-guard", "telemetry-relay", "api"], env=environment)
-            run(launcher + ["up"], cwd=state, env=environment)
+            try:
+                run(launcher + ["up"], cwd=state, env=environment)
+            except subprocess.CalledProcessError as error:
+                raise ValueError(
+                    "Proxy enrollment failed; generated inputs and application data were retained. "
+                    "Inspect 'task noa:status' and 'task proxy:logs'. "
+                    "For Docker address-pool exhaustion and other startup failures, see "
+                    "docs/site/getting-started/quickstart.md#troubleshoot-proxy-startup. "
+                    "Run 'task noa:down' before retrying."
+                ) from error
             wait_api(values["NOA_API_PORT"])
         print(f"NOA A2A ready at http://127.0.0.1:{values['NOA_API_PORT']}; Ctrl+C stops this MAS.")
         try:

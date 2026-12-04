@@ -152,3 +152,54 @@ task deploy:down
 
 See the [deployment guide](https://github.com/ioc-project/cognition-fabric/blob/main/deploy/README.md)
 for image selection and deployment troubleshooting.
+
+## Troubleshoot Proxy startup
+
+`native controller did not qualify the desired enrollment before timeout` means
+the Proxy did not finish preparing the runtime. It is not a CF policy denial.
+Inspect the retained enrollment and controller logs before retrying:
+
+```sh
+task noa:status
+task proxy:logs
+```
+
+The pinned Proxy can hide the underlying Docker error behind
+`Docker prepare scoped infrastructure dependency failed`. One possible cause is
+exhaustion of Docker's default address pools, especially after running several
+isolated demos. Docker then reports `all predefined address pools have been fully
+subnetted`. Increasing the enrollment timeout does not resolve that condition.
+
+To check whether Docker can allocate another default subnet, create and remove
+one temporary internal network. No application is attached to it:
+
+```sh
+network="cf-network-check-$(date +%s)-$$"
+if docker network create --internal "$network"; then
+  docker network rm "$network"
+fi
+```
+
+A successful check proves only that one subnet is available, not that the full
+runtime has enough capacity. If allocation fails, inspect existing networks:
+
+```sh
+docker network ls
+docker network inspect <network-name>
+```
+
+Retire unused demos through their own teardown commands. Remove a remaining
+network only after confirming its owner and that it is no longer needed; a stopped
+demo may still depend on it. Do not use blanket network/system pruning or delete
+database volumes as a startup fix. If all networks are needed, configure suitable,
+non-overlapping [Docker default address pools](https://docs.docker.com/engine/network/#automatic-subnet-allocation).
+Changing daemon address pools requires a Docker restart, which can interrupt other
+workloads.
+
+After addressing the failure, press Ctrl+C to stop following logs, then retire
+the incomplete NOA enrollment and retry. These commands preserve application volumes:
+
+```sh
+task noa:down
+task run:full-mas
+```
