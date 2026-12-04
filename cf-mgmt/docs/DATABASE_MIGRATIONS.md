@@ -1,5 +1,16 @@
 # Database Migrations Guide
 
+For a fresh checkout, complete the [public standalone Management setup](../README.md#standalone-management-with-public-postgresql)
+first, including its connection variables and database readiness check. Run the
+commands below from `cf-mgmt/`, with no component `.env`. Keep
+`PYTHON_DOTENV_DISABLED=1` and export an empty `ALEMBIC_DB_URL` for the standalone
+PostgreSQL target so an env-file loader cannot refill it:
+
+```bash
+export PYTHON_DOTENV_DISABLED=1
+export ALEMBIC_DB_URL=
+```
+
 > **TL;DR** — Edit a model, run one command to generate the migration, commit it. Done.
 > The migration applies automatically when the container restarts.
 
@@ -43,7 +54,8 @@ class Workspace(Base):
 ### Step 2 — Make sure your local DB is running
 
 ```bash
-task docker-compose-db-up
+# Complete the public standalone PostgreSQL setup linked above first.
+docker exec "$CF_MGMT_DB_CONTAINER" pg_isready -U "$POSTGRES_USER" -d "$POSTGRES_DB"
 ```
 
 ### Step 3 — Generate the migration
@@ -157,7 +169,7 @@ see the agent identity migration below before rolling back `agent_identity_0008`
 
 ```bash
 # Go back to revision 0006
-PYTHONPATH=src poetry run alembic downgrade 0006
+PYTHONPATH=src uv run --locked alembic downgrade 0006
 ```
 
 ---
@@ -328,7 +340,7 @@ def upgrade():
 | You see this | Do this |
 |---|---|
 | `Target database is not up to date` | `task db-migrate-apply` |
-| `Multiple heads detected` | Two people created migrations from same parent. Run: `PYTHONPATH=src poetry run alembic merge heads -m "merge"` |
+| `Multiple heads detected` | Two people created migrations from same parent. Run: `PYTHONPATH=src uv run --locked alembic merge heads -m "merge"` |
 | `relation "X" already exists` | Your migration is missing `IF NOT EXISTS`, or DB is ahead of Alembic's tracking. Check with `task db-migrate-status` |
 | Pod crashed mid-migration | Nothing to do. PostgreSQL auto-rolled-back. Next restart retries. |
 | Need to check what revision the DB is on | `task db-migrate-status` (locally) or check `alembic_version` table in the DB |

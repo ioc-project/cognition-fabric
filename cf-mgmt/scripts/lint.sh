@@ -23,14 +23,14 @@ done
 
 echo "Checking for formatting issues with Black..."
 if [ "$CHECK_ONLY" = true ]; then
-  poetry run black --check src/
+  uv run --locked black --check src/
 else
-  poetry run black src/
+  uv run --locked black src/
 fi
 
 echo ""
 echo "Running Flake8 linter..."
-poetry run flake8 src/ --max-line-length=120
+uv run --locked flake8 src/ --max-line-length=120
 
 echo ""
 echo "Linting DONE"

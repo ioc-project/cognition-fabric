@@ -5,10 +5,17 @@ runs their backing infrastructure, including PostgreSQL and SCOPE.
 
 ## Prepare the checkout
 
-Install Docker with Compose 2.24.4+, Go Task, Go 1.25.9+, Python 3.11+,
-Poetry, uv, Node.js 20 (at least 20.9), and npm. Follow the repository's
+Install Docker with Compose 2.24.4+, Go Task, Go 1.25.9+,
+uv (tested with 0.13.7), Node.js 20 (at least 20.9), and npm. Follow the repository's
 [fresh checkout setup](https://github.com/ioc-project/cognition-fabric/blob/main/dev/README.md#fresh-checkout)
 to install the pinned dependencies and select your Docker platforms.
+The shared launcher's port checks also use a system `python3`; that interpreter
+does not need to match the uv-managed application environment.
+
+uv selects/provisions Python 3.11.x for Management and CFN's Python documentation
+helper; system Python can be a different version. For Management alone, the
+[public standalone setup](https://github.com/ioc-project/cognition-fabric/blob/main/cf-mgmt/README.md#standalone-management-with-public-postgresql)
+uses stock PostgreSQL without SCOPE/private images or gateway settings.
 
 Copy root `.env.example` to `.env` for a fresh checkout. Set
 `ADMIN_USER_PASSWORD` and `NEXTAUTH_SECRET` for local sign-in. To run NOA, also

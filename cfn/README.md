@@ -72,7 +72,7 @@ opaque evidence retain their existing meaning and capture rules. See the
 - Go 1.25.9+ and its matching `gofmt` on PATH (the root `go.work` requirement)
 - Docker with Compose 2.24.4+ (for infrastructure, image builds and process integration tests)
 - [Task v3](https://taskfile.dev/docs/installation) (for development, checks and local integration tests)
-- Python 3.11+ and uv (for the docs check and shared Go/Python binding tasks)
+- [uv](https://docs.astral.sh/uv/getting-started/installation/) (tested with 0.13.7; selects/provisions Python 3.11.x for `task cfn:docs:check` and supports the shared Go/Python binding tasks)
 - [swag](https://github.com/swaggo/swag) v1.16.6 (module version, for API docs generation)
 - [protoc 35.1 and pinned Go plugins](../api/README.md#install-the-protobuf-tools) (for regenerating gRPC code)
 

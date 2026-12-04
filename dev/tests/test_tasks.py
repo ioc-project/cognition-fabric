@@ -125,7 +125,20 @@ class TaskInterfaceTests(unittest.TestCase):
                     "cfn",
                 )
             ],
-            "cfn:docs:check": [("python3", ["scripts/check_docs.py"], "cfn")],
+            "cfn:docs:check": [
+                (
+                    "uv",
+                    [
+                        "run",
+                        "--no-project",
+                        "--python",
+                        "3.11",
+                        "python",
+                        "scripts/check_docs.py",
+                    ],
+                    "cfn",
+                )
+            ],
             "cfn:run": [("go", ["run", "./cmd/cfn"], "cfn")],
             "cfn:build": [
                 (
@@ -211,9 +224,18 @@ class TaskInterfaceTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(calls[0]["name"], "custom python")
         self.assertEqual(calls[0]["env"]["PROTOC"], "/pinned/protoc")
-        result, calls = self.run_task("cfn:docs:check", "SWAG=/pinned/swag")
+        result, calls = self.run_task(
+            "cfn:docs:check",
+            "SWAG=/pinned/swag",
+            "PYTHON=" + str(self.bin / "custom python"),
+        )
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(calls[0]["env"]["SWAG"], "/pinned/swag")
+        self.assertEqual(calls[0]["name"], "uv")
+        self.assertEqual(
+            calls[0]["args"][-2:],
+            [str(self.bin / "custom python"), "scripts/check_docs.py"],
+        )
         for overrides, image in (
             (
                 ["BUILD_VERSION=revision"],
@@ -243,7 +265,7 @@ class TaskInterfaceTests(unittest.TestCase):
             ("api:proto:check", "python3", ""),
             ("api:lint", "go", "vet"),
             ("cfn:test", "go", "test"),
-            ("cfn:docs:check", "python3", ""),
+            ("cfn:docs:check", "uv", ""),
             ("api:openapi:check", "uv", ""),
         ):
             with self.subTest(task=task):
@@ -271,3 +293,8 @@ class TaskInterfaceTests(unittest.TestCase):
         result, calls = self.run_task("cfn:docs:check", extra={"SWAG": "shell-swag"})
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(calls[0]["env"]["SWAG"], "shell-swag")
+        result, calls = self.run_task(
+            "cfn:docs:check", extra={"PYTHON": str(self.bin / "custom python")}
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(calls[0]["args"][-2], str(self.bin / "custom python"))

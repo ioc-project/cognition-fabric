@@ -59,10 +59,11 @@ Until that file resolves a MAS ID, evaluation returns `Unavailable`.
 
 ## Evidence kinds
 
-| `evidence` | Selected input |
+| `evidence` | Selected content |
 |---|---|
 | `tool_input` (default) | Decorated tool input from a `tool.started` event |
 | `a2a_message_input` | Current A2A message text |
+| `a2a_response_output` | Response-only SDK `agent.output` of the causally selected server execution; see [enablement](README.md#enablement) |
 | `mcp_tool_input` | Current MCP `tools/call` arguments |
 | `llm_input` | Current model request messages and, when required, tool definitions |
 
@@ -87,8 +88,8 @@ wait for explicit definitions; an absent list is not the same as a known empty l
 | `ADVERTISED_HEALTH_URL` | Derived from advertised host and HTTP port | Base URL CFN probes (`health_url`; CFN appends `/healthz`). Do not include the path |
 | `ADVERTISED_NOTIFICATION_URL` | `ADVERTISED_HEALTH_URL` if set, otherwise the derived health URL | Base URL for MAS notifications (`notification_url`; CFN appends `/notification`). Do not include the path |
 | `CE_EVENT_SERVICE` | Empty | Optional `service_name` filter for the inbox |
-| `CE_CONTEXT_WAIT` | `1s` | Shared context wait budget, positive and at most `25s` |
-| `CE_CONTEXT_ATTEMPTS` | `5` | Maximum attempts, including the first |
+| `CE_CONTEXT_WAIT` | `1s` | Shared context wait budget, positive and at most `25s`; also bounds response-output polling, where `CE_CONTEXT_ATTEMPTS` does not apply |
+| `CE_CONTEXT_ATTEMPTS` | `5` | Maximum request-context attempts, including the first; does not limit response-output polling |
 | `CE_CONTEXT_RETRY_WAIT` | `0.2s` | Positive delay between attempts |
 | `LOG_FORMAT` | `console` | Console or `json` |
 | `LOG_LEVEL` | `info` | Logging threshold |

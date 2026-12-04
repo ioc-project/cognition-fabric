@@ -13,7 +13,7 @@ vars:
   GO:
     sh: printf '%s' "${GO:-go}"
   PYTHON:
-    sh: printf '%s' "${PYTHON:-python3}"
+    sh: printf '%s' "${PYTHON:-}"
   SWAG:
     sh: printf '%s' "${SWAG:-swag}"
   IMAGE_NAME:
@@ -44,8 +44,8 @@ tasks:
     desc: Test local launchers, helpers and CI automation without starting services
     dir: cf-mgmt
     cmds:
-      - poetry run python -m unittest discover -s ../dev/tests -v
-      - poetry run python -m unittest discover -s ../.github/tests -v
+      - uv run --locked python -m unittest discover -s ../dev/tests -v
+      - uv run --locked python -m unittest discover -s ../.github/tests -v
 
   test:noa:
     desc: Test the bundled native NOA A2A application
@@ -125,7 +125,7 @@ tasks:
     desc: Check CFN Swagger with the pinned generator without rewriting it
     dir: cfn
     cmds:
-      - 'SWAG={{.SWAG | default "swag" | shellQuote}} {{.PYTHON | default "python3" | shellQuote}} scripts/check_docs.py'
+      - 'SWAG={{.SWAG | default "swag" | shellQuote}} uv run --no-project --python 3.11 {{.PYTHON | default "python" | shellQuote}} scripts/check_docs.py'
 
   cfn:proto:
     desc: Regenerate shared API bindings used by CFN

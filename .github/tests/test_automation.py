@@ -54,6 +54,8 @@ class ReleaseTests(unittest.TestCase):
         matrix = re.findall(r"(?m)^          - component: (\S+)\n            image: (\S+)$", source)
         expected = {component.removeprefix("samples/"): image
                     for component, (image, _, _) in release.COMPONENTS.items() if image}
+        # NOA publishes through CI but has no versioned component release yet.
+        expected["noa"] = "ghcr.io/ioc-project/noa-trip-planner-a2a"
         self.assertEqual(len(matrix), len(expected))
         self.assertEqual(dict(matrix), expected)
 

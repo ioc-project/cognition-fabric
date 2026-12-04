@@ -229,7 +229,7 @@ prepare_management_test_db() {
   local running mapped_port
   require_local_env
   require_docker_compose
-  require_tool poetry
+  require_tool uv
   [[ ! -f "$mgmt_dir/.env" ]] || fail "The management checkout .env can override test database settings. Move it aside before running tests."
 
   running="$(compose ps --status running --services ioc-scale-db)" || fail "Could not inspect the local Postgres container."
@@ -241,7 +241,7 @@ prepare_management_test_db() {
 
   # The management fixture recreates tables in ioc_test. Verify its target
   # before it can fall back to other local Postgres ports.
-  (cd "$mgmt_dir" && poetry run python -c '
+  (cd "$mgmt_dir" && uv run --locked --no-env-file python -c '
 import os
 import psycopg2
 connection = psycopg2.connect(
@@ -268,7 +268,7 @@ run_cf_tests() {
   printf 'CF tests: CFN service\n'
   task --dir "$root_dir" cfn:test
   printf 'CF tests: management service (dedicated ioc_test database)\n'
-  (cd "$mgmt_dir" && poetry run pytest tests/)
+  (cd "$mgmt_dir" && uv run --locked --no-env-file pytest tests/)
   printf 'CF tests: UI\n'
   (cd "$ui_dir" && npm test)
   printf 'CF tests: Go demo CE\n'
@@ -282,6 +282,7 @@ run_cf_tests() {
 }
 
 run_cf_checks() {
+  require_tool uv
   require_cf_checkouts
   require_local_env
   require_docker_compose
@@ -375,7 +376,7 @@ case "${1:-}" in
     require_service_container_stopped ioc-scale-cf-mgmt-svc
     require_ports_free 9000
     [[ ! -f "$repo/.env" ]] || fail "$repo/.env overrides the database settings in management code. Remove or rename it before running local CF."
-    require_tool poetry
+    require_tool uv
     require_env ADMIN_USER_PASSWORD
     set_local_postgres
     export POSTGRES_DB="${LOCAL_CF_MGMT_DB:-cfn_mgmt_local}"
@@ -387,12 +388,12 @@ case "${1:-}" in
     export CE_OFFLINE_THRESHOLD_SECONDS="${CE_OFFLINE_THRESHOLD_SECONDS:-3}"
     export PYTHONPATH="$repo/src"
     cd "$repo"
-    poetry run python -c 'import alembic, fastapi, uvicorn' >/dev/null 2>&1 || fail "Management dependencies are missing. Run 'poetry install' in $repo."
+    uv run --locked --no-env-file python -c 'import alembic, fastapi, uvicorn' >/dev/null 2>&1 || fail "Management locked environment is unavailable. Run 'uv sync --locked' in $repo."
     [[ "$POSTGRES_HOST:$POSTGRES_PORT/$POSTGRES_DB" = "localhost:${IOC_SCALE_DB_PORT:-5456}/${LOCAL_CF_MGMT_DB:-cfn_mgmt_local}" && -z "${ALEMBIC_DB_URL:-}" ]] || fail "Management migration target is not the local CF database."
-    poetry run python "$dev_dir/tools/check_mgmt_migrations.py"
-    poetry run alembic upgrade head
+    uv run --locked --no-env-file python "$dev_dir/tools/check_mgmt_migrations.py"
+    uv run --locked --no-env-file alembic upgrade head
     require_service_container_stopped ioc-scale-cf-mgmt-svc
-    exec poetry run uvicorn server.main:app --app-dir src --host "${LOCAL_CF_BIND_HOST:-127.0.0.1}" --port 9000 --reload
+    exec uv run --locked --no-env-file uvicorn server.main:app --app-dir src --host "${LOCAL_CF_BIND_HOST:-127.0.0.1}" --port 9000 --reload
     ;;
   run-cfn)
     require_local_env

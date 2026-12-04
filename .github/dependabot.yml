@@ -16,7 +16,7 @@ updates:
         applies-to: security-updates
         patterns: ["*"]
   - package-ecosystem: pip
-    directories: [/cf-mgmt, /docs]
+    directories: [/docs]
     schedule: {interval: monthly}
     groups:
       minor-and-patch:
@@ -27,7 +27,7 @@ updates:
         applies-to: security-updates
         patterns: ["*"]
   - package-ecosystem: uv
-    directories: [/samples/template-ce, /samples/noa-trip-planner-a2a]
+    directories: [/cf-mgmt, /samples/template-ce, /samples/noa-trip-planner-a2a]
     schedule: {interval: monthly}
     groups:
       minor-and-patch:

@@ -45,9 +45,8 @@ workflow:
 | [Docker with Compose](https://docs.docker.com/compose/install/) | Compose v2.24.4+ and a running Docker daemon for infrastructure, images and process integration tests. |
 | [Go Task](https://taskfile.dev/docs/installation) | Task v3 (`task --version`); use the upstream installation instructions for your platform. |
 | [Go](https://go.dev/doc/install) | Go 1.25.9+ with its matching `gofmt` on PATH, as required by `go.work`. |
-| [Python](https://www.python.org/downloads/) | Python 3.11+ available as `python3`. |
-| [Poetry](https://python-poetry.org/docs/#installation) | Poetry 2.x for Management, including its development dependencies; CI uses 2.2.1. |
-| [uv](https://docs.astral.sh/uv/getting-started/installation/) | For the locked Template CE and NOA environments and API validators; CI uses 0.13.7. |
+| [Python](https://www.python.org/downloads/) | `python3` on PATH for dependency-free port checks and API generation helpers; system Python is independent of uv-managed application environments. |
+| [uv](https://docs.astral.sh/uv/getting-started/installation/) | For Management, CFN documentation helpers, locked Template CE and NOA environments, and API validators; CI uses 0.13.7. |
 | [Node.js and npm](https://nodejs.org/en/download) | Node 20 is the default in [`cf-ui/.nvmrc`](../cf-ui/.nvmrc), at least 20.9, with its compatible npm. |
 
 Select an installed Go 1.25.9+ on PATH; `GOTOOLCHAIN=local go version` checks
@@ -66,10 +65,27 @@ cache. If that source repository requires authentication, install GitHub CLI
 Native NOA tasks use uv to select an installed Python 3.11+ for the upstream
 launcher. They do not download Python; macOS's system Python 3.9 is insufficient.
 
+Install uv from its [public installation guide](https://docs.astral.sh/uv/getting-started/installation/).
+For the tested version on macOS/Linux:
+
+```bash
+curl -LsSf https://astral.sh/uv/0.13.7/install.sh | sh
+```
+
+Follow the installer's PATH instructions and check `uv --version`. Management's
+component-local `.python-version` and CFN's documentation helper select Python
+3.11.x through uv; uv provisions it without changing system Python. Management
+supports Python 3.11+ (below 4); the default does not pin a patch release. Samples
+keep their existing Python settings.
+
+For Management alone using public PostgreSQL, follow the
+[standalone setup](../cf-mgmt/README.md#standalone-management-with-public-postgresql).
+It does not require SCOPE images, a root `.env`, or gateway credentials.
+
 Prepare dependencies once, with compatible Python/Node versions selected:
 
 ```bash
-(cd cf-mgmt && poetry install)
+(cd cf-mgmt && uv sync --locked)
 go -C api mod download
 go -C cfn mod download
 go -C samples/demo-ce mod download
@@ -332,9 +348,19 @@ The Proxy sends audits directly to CFN.
 
 The Proxy pulls `ioc-sidecar`, `ioc-wasm`, `ioc-operator-docker`, and
 `ioc-mcp-ingress-guard` from `PROXY_REGISTRY` (`ghcr.io/ioc-project` by default).
-Tags default to `latest`. Set `NOA_PROXY_*_TAG` or a full image reference
-to select a compatible build. `NOA_A2A_PLATFORM` selects the application image
+The defaults are immutable multi-platform digests in
+[`tools/noa_a2a.py`](tools/noa_a2a.py), reviewed with the launcher at Proxy revision
+`59399ccec05b5281faf9127a98254435d3f4a120`. The four image manifests support
+`linux/amd64` and `linux/arm64`. `NOA_A2A_PLATFORM` selects the application image
 architecture, and `ENFORCEMENT_PLATFORM` selects the Proxy architecture.
+
+A full image reference takes precedence over `NOA_PROXY_*_TAG`, which takes
+precedence over the pinned default. Empty overrides retain the pin; `latest`
+requires an explicit tag override. A custom `PROXY_REGISTRY` must mirror the
+pinned images with the same digests, or provide compatible tag/full-reference
+overrides. Update `REVISION` and `IMAGE_DIGESTS` together after testing startup,
+a real request and a deny scenario. Do not resolve `latest` dynamically at launch.
+These pins cover the Proxy components only, not the entire CF/SCOPE stack.
 
 ```bash
 task noa:status

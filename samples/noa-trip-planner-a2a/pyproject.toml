@@ -11,7 +11,6 @@ requires-python = ">=3.10"
 dependencies = [
     "a2a-sdk[sqlite,telemetry]==1.2.3",
     "fastapi>=0.115.0",
-    "griffe>=1.15.0,<2.0.0",
     "langchain[mcp]>=1.4.2,<2.0.0",
     "uvicorn>=0.32.0",
     "langchain-core>=1.2.5",
@@ -32,6 +31,11 @@ dev = [
     "pytest>=8.3.4",
     "pytest-asyncio>=1.0.0",
 ]
+
+[tool.uv]
+# ioa-observe-sdk pins griffe<2, but Griffe 1 and FastMCP's Griffelib 2
+# install overlapping files. Griffe 2 delegates the library to Griffelib.
+override-dependencies = ["griffe==2.3.0"]
 
 [build-system]
 requires = ["hatchling"]
