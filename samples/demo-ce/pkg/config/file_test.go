@@ -26,10 +26,9 @@ func TestNOAConfigAllowsOnlyDeclaredRoutes(t *testing.T) {
 		{"envoy delegation", "noa-moderator", "noa-schedule-agent", "ALLOW"},
 		{"envoy tools", "noa-itinerary-agent", "noa-mcp", "ALLOW"},
 		{"envoy model", "noa-concierge-agent", "noa-llm", "ALLOW"},
-		{"policy ingress", "noa-caller", "noa-planner", "ALLOW"},
 		{"policy delegation", "noa-moderator", "noa-concierge-agent", "ALLOW"},
-		{"caller cannot reach a specialist", "noa-caller", "noa-schedule-agent", "DENY"},
-		{"unknown route", "noa-moderator", "noa-planner", "DENY"},
+		{"specialist cannot delegate to a peer", "noa-itinerary-agent", "noa-schedule-agent", "DENY"},
+		{"moderator cannot call tools directly", "noa-moderator", "noa-mcp", "DENY"},
 	} {
 		got := p.Decide(tc.source, tc.destination)
 		if got.Effect != tc.effect {
