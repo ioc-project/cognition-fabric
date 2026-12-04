@@ -22,25 +22,20 @@ Use `DEPLOY_ENFORCEMENT=shadi` for the other flavor. You can also set
 for the base stack. Run `task deploy:down` before switching flavors, even when
 the other flavor only has stopped installers. Shutdown preserves volumes.
 
-### Direct Make alternative
-
-The Task calls the [deployment Makefile](../README.md#direct-make-alternative).
-For direct Make, prepare the Demo CE policy along with the flavor's private
-inputs. Use `enforcement=shadi` for SHADi.
+### Inspect and manage the flavor
 
 ```bash
-make -C deploy doctor enforcement=envoy
-make -C deploy pull enforcement=envoy
-make -C deploy up enforcement=envoy
-make -C deploy status
-make -C deploy logs service=ioc-scale-enforcement-proxy-envoy
-make -C deploy down
+DEPLOY_ENFORCEMENT=envoy task deploy:doctor
+DEPLOY_ENFORCEMENT=envoy task deploy:pull
+task deploy:status
+task deploy:logs SERVICE=ioc-scale-enforcement-proxy-envoy
+task deploy:down
 ```
 
-Only one flavor may exist at a time. `up` refuses if the other flavor's
-containers exist, including stopped installer jobs. Run `make -C deploy down`
-before switching. `status`, `logs`, and `down` cover both flavors. Shutdown
-preserves volumes.
+Use `DEPLOY_ENFORCEMENT=shadi` for SHADi. `status`, `logs` and `down` cover both
+flavors and CE profiles. For custom environment files, use the
+[direct script](../README.md#direct-script-for-advanced-configuration) and its
+`STACK_*` inputs. Its default CE is Demo CE, which needs a prepared policy.
 
 `config` and `pull` work before private startup files exist. `doctor` checks
 inputs without starting containers and prepares the ignored bootstrap files
@@ -68,8 +63,8 @@ image tags default to `latest`.
 A full reference takes precedence over `PROXY_REGISTRY` and the component's tag.
 Settings in root `.env` override the defaults.
 
-`task deploy:up` refreshes selected images by default. For direct Make, use
-`make -C deploy pull` with the chosen flavor to explicitly refresh its images.
+`task deploy:up` refreshes selected images by default. Use `task deploy:pull`
+with `DEPLOY_ENFORCEMENT` set to explicitly refresh that flavor's images.
 Direct `up` uses Compose's pull policy, which can refresh `latest` even when the
 image is cached. Select full digest references to retain a known working release.
 Record the selected image digests, compatible Envoy version, platform and private
@@ -85,9 +80,8 @@ ENFORCEMENT_SHADI_IMAGE=ghcr.io/ioc-project/ioc-shadi-verifier@sha256:<recorded-
 To select different images, run `task deploy:down`, select the images
 and prepare their matching private configuration. Then run
 `task deploy:up` with `DEPLOY_PULL=true` and the chosen `DEPLOY_ENFORCEMENT`
-setting. With direct Make, run `make -C deploy down`, select the compatible
-images and prepare their matching private configuration, then run `doctor`, `pull`,
-and `up` with the chosen flavor. Both shutdown paths preserve volumes.
+setting. For direct-script use, keep the same `STACK_*` settings with `down`,
+`doctor`, `pull` and `up`. Both shutdown paths preserve volumes.
 
 Envoy restarts after installer updates and is recreated after prepared content
 changes.

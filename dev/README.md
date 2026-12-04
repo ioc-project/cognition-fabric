@@ -31,14 +31,34 @@ initializes the local databases and registers the CF services.
 | `dev/` | Launcher, Compose overrides, helper tools and regression tests |
 | `deploy/` | Shared Compose stack, enforcement overlays and database image source |
 
-Install Docker with Compose v2.24.4+, Task, Go 1.25.9+, uv (tested with 0.13.7),
-Node.js 20 (at least 20.9) and npm. The Go modules use the shared API module
-within this repository through `go.work` and relative module replacements.
-The shared launcher's dependency-free port checks also need `python3` on PATH;
-it can be the system Python. Management and CFN documentation use uv's Python 3.11
-selection rather than that interpreter.
-Pulling private published container images requires GHCR access, including SCOPE or
-Proxy images. Authenticate Docker before starting them when required. The NOA
+Use a Bash-capable macOS or Linux environment; on Windows, use WSL with Docker
+integration. Docker Engine on Linux needs
+[QEMU/binfmt emulation](https://docs.docker.com/build/building/multi-platform/#qemu)
+for images whose selected platform differs from the host architecture. Docker
+Desktop includes emulation. Install the following host tools for the full source
+workflow:
+
+| Tool | Requirement and use |
+|---|---|
+| Git, Bash and standard Unix utilities | Clone the checkout and run the launchers. |
+| curl and OpenSSL | Check HTTP readiness and generate the UI authentication secret. |
+| [Docker with Compose](https://docs.docker.com/compose/install/) | Compose v2.24.4+ and a running Docker daemon for infrastructure, images and process integration tests. |
+| [Go Task](https://taskfile.dev/docs/installation) | Task v3 (`task --version`); use the upstream installation instructions for your platform. |
+| [Go](https://go.dev/doc/install) | Go 1.25.9+ with its matching `gofmt` on PATH, as required by `go.work`. |
+| [Python](https://www.python.org/downloads/) | `python3` on PATH for dependency-free port checks and API generation helpers; system Python is independent of uv-managed application environments. |
+| [uv](https://docs.astral.sh/uv/getting-started/installation/) | For Management, CFN documentation helpers, locked Template CE and NOA environments, and API validators; CI uses 0.13.7. |
+| [Node.js and npm](https://nodejs.org/en/download) | Node 20 is the default in [`cf-ui/.nvmrc`](../cf-ui/.nvmrc), at least 20.9, with its compatible npm. |
+
+Select an installed Go 1.25.9+ on PATH; `GOTOOLCHAIN=local go version` checks
+that installation without automatic toolchain selection. The Go modules use the
+shared API module through `go.work` and relative module replacements.
+
+`task test` and `task check` run the Demo CE's Go race tests. On Linux, install a
+C compiler such as GCC with the system development headers, and enable CGO
+(`go env CGO_ENABLED` should print `1`). See the
+[Go race detector requirements](https://go.dev/doc/articles/race_detector#Requirements).
+
+If a selected GHCR image is private, authenticate Docker before starting it. The NOA
 proxy launcher also downloads reviewed upstream runtime files into ignored local
 cache. If that source repository requires authentication, install GitHub CLI
 (`gh`) and authenticate with read access; no separate proxy checkout is needed.
@@ -74,9 +94,29 @@ npm --prefix cf-ui ci
 (cd samples/noa-trip-planner-a2a && uv sync --frozen --group dev)
 ```
 
-Install the pinned proto tools described in [API development](../api/README.md)
-when regenerating or checking bindings. Root `task proto` generates bindings;
-`task proto:check` checks temporary output without rewriting tracked files.
+These commands install the component test, lint and generation dependencies,
+including pytest, Black, Flake8, Alembic, ESLint, Prettier, TypeScript and Python
+`grpcio-tools`. The API OpenAPI check provisions its pinned validator through uv.
+For documentation-site builds, install the separate
+[Pages dependencies](../docs/releases.md#documentation-deployment).
+
+Install the pinned Swag generator for `task cfn:docs`, `task cfn:docs:check`
+and the aggregate `task check`:
+
+```bash
+GOBIN="$HOME/.local/bin" go install github.com/swaggo/swag/cmd/swag@v1.16.6
+export PATH="$HOME/.local/bin:$PATH"
+```
+
+Keep this PATH entry in your shell startup file if it is not already configured.
+The Swagger check verifies the installed module version; Swag's `--version`
+display is older than its `v1.16.6` module version.
+
+Install the pinned proto tools using the
+[public tool setup instructions](../api/README.md#install-the-protobuf-tools)
+for generation, `task proto:check`, `task api:proto:check` and the aggregate
+`task check`. Root `task proto` generates bindings; the drift checks use temporary
+output without rewriting tracked files.
 
 ## Configuration
 
@@ -258,7 +298,7 @@ run in a separate Compose project.
    with `task deploy:up` and `DEPLOY_ENFORCEMENT` unset or empty. The Task
    starts Template CE by default. Use `DEPLOY_CE=demo task deploy:up` for Demo
    CE. See [custom CE deployment](../deploy/README.md#run-your-own-ce)
-   to start CF with your own CE. The [direct Make alternative](../deploy/README.md#direct-make-alternative)
+   to start CF with your own CE. The [direct script](../deploy/README.md#direct-script-for-advanced-configuration)
    uses Demo CE.
 2. In Management UI, create a MAS using **JSON** mode and paste
    [`noa-a2a-mas.json`](../samples/noa-trip-planner-a2a/mas/noa-a2a-mas.json).
@@ -332,18 +372,24 @@ Private installation inputs live in `.local/noa-a2a/`; downloaded upstream files
 live in `.local/proxy-runtime/`. Do not edit generated routes, credentials or
 activation files. If startup fails, inspect `noa:status` and controller logs,
 then use `noa:down` before retrying. Stop NOA with `task noa:down` before stopping
-the platform with `task deploy:down` or, for the direct Make path,
-`make -C deploy down`.
+the platform with `task deploy:down`, or the deployment script's `down`
+action when using custom settings.
 Run `task noa:down` before updating to a checkout with a different pinned
 Proxy runtime so the launcher retires its own installation.
 
 ## Checks and shutdown
 
-With dependencies and local Postgres available:
+With dependencies installed, configure root [`.env`](#configuration) and run
+`task infra:up` before the aggregate tests and checks:
 
 ```bash
 task test
 task check
+```
+
+The standalone NOA and development-tool tests can run without infrastructure:
+
+```bash
 task test:noa
 task test:dev
 ```

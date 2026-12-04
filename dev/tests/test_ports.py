@@ -81,6 +81,15 @@ class PortProbeTests(unittest.TestCase):
                 with self.assertRaisesRegex(check_ports.PortCheckError, "127.0.0.1 or 0.0.0.0"):
                     check_ports.require_ports_free([], host)
 
+    def test_explicit_binding_checks_its_own_address_family(self):
+        server = self.listener(socket.AF_INET6, "::1", True)
+        port = server.getsockname()[1]
+        check_ports.require_bindings_free([("127.0.0.1", port)])
+        with self.assertRaisesRegex(check_ports.PortCheckError, "in use on ::1"):
+            check_ports.require_bindings_free([("::1", port)])
+        with self.assertRaisesRegex(check_ports.PortCheckError, "Invalid published host address"):
+            check_ports.require_bindings_free([("bad address", port)])
+
 
 if __name__ == "__main__":
     unittest.main()

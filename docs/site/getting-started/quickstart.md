@@ -9,7 +9,7 @@ Management UI.
 - Docker with Compose 2.24.4 or newer. The NOA sample uses the Proxy's Envoy
   runtime. The Docker kernel must support BPF and the guard initializer must
   be able to use `NET_ADMIN`.
-- Git, [Go Task](https://taskfile.dev/installation/), Make, curl, uv, and an
+- Git, [Go Task](https://taskfile.dev/installation/), curl, uv, and an
   installed Python 3.11 or newer. The launcher uses uv to select that Python.
 - An OpenAI-compatible Chat Completions endpoint and a key for a model that
   supports tool calls. Use the model name your provider expects.
@@ -35,7 +35,7 @@ Set these values in the root `.env` file before startup.
 | Setting | Value |
 | --- | --- |
 | `ADMIN_USER_PASSWORD` | The password Management sets when it first creates the local `admin` account. |
-| `NEXTAUTH_SECRET` | A random secret. Generate one with `openssl rand -hex 32`. |
+| `NEXTAUTH_SECRET` | A random secret. Generate one with `openssl rand -base64 32`. |
 | `AI_GATEWAY_BASE_URL` | Your provider's Chat Completions API base URL. |
 | `AI_GATEWAY_API_KEY` | Your provider credential. |
 | `NOA_LLM_MODEL` | An explicit tool-capable model name from that provider. |

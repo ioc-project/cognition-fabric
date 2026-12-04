@@ -35,7 +35,7 @@ keys = (
     "ADVERTISED_GRPC_ADDRESS", "ADVERTISED_HEALTH_URL", "CF_LOCAL_CE_HOST",
     "CF_LOCAL_CE_CONFIG_FILE", "CF_LOCAL_CE_MAS_FILE", "CFN_SVC_TAG",
     "CF_MGMT_SVC_TAG", "CF_UI_TAG", "CF_DEMO_CE_TAG", "CF_TEMPLATE_CE_TAG",
-    "GRPC_LISTEN_ADDRESS", "HTTP_LISTEN_ADDRESS", "LOCAL_CF_MGMT_DB", "GOWORK", "CF_LOCAL_ENV_FILE", "STACK_CE",
+    "GRPC_LISTEN_ADDRESS", "HTTP_LISTEN_ADDRESS", "LOCAL_CF_MGMT_DB", "GOWORK", "CF_LOCAL_ENV_FILE", "STACK_CE", "STACK_ENFORCEMENT", "STACK_SERVICE", "STACK_ENV",
 )
 with open(os.environ["MOCK_LOG"], "a") as log:
     log.write(json.dumps({"tool": name, "args": args, "cwd": os.getcwd(),
@@ -73,7 +73,7 @@ elif name == "go" and args[0] == "build":
     target = Path(args[args.index("-o") + 1])
     target.write_text(Path(__file__).read_text())
     target.chmod(0o755)
-elif name == "make" and args[:3] == ["-C", "deploy", "pull"]:
+elif name == "stack" and args == ["pull"]:
     sys.exit(int(os.environ.get("MOCK_PULL_EXIT", "0")))
 '''
 
@@ -117,8 +117,11 @@ class LocalLauncherTests(unittest.TestCase):
         tool = binaries / "fake-tool"
         tool.write_text(f"#!{sys.executable}\n" + FAKE_TOOL)
         tool.chmod(0o755)
-        for name in ("docker", "curl", "python3", "go", "uv", "make", "npm", "task"):
+        for name in ("docker", "curl", "python3", "go", "uv", "stack", "npm", "task"):
             (binaries / name).symlink_to(tool)
+        stack = deployment / "scripts/run-stack.sh"
+        stack.parent.mkdir()
+        stack.write_text('#!/bin/sh\nexec "$MOCK_STACK_TOOL" "$@"\n')
         typescript = self.cfn / "cf-ui/node_modules/.bin/tsc"
         typescript.parent.mkdir(parents=True)
         typescript.symlink_to(tool)
@@ -126,11 +129,12 @@ class LocalLauncherTests(unittest.TestCase):
         self.env = dict(os.environ)
         # Do not inherit developer configuration into the fixtures.
         for key in list(self.env):
-            if key.startswith(("CF_", "CFN_", "CE_", "DEPLOY_", "NOA_", "MOCK_", "LOCAL_CF_", "UV_")):
+            if key.startswith(("CF_", "CFN_", "CE_", "DEPLOY_", "NOA_", "MOCK_", "LOCAL_CF_", "STACK_", "UV_")):
                 del self.env[key]
         self.env.update(
             PATH=f"{binaries}:{os.environ['PATH']}",
             MOCK_LOG=str(self.log),
+            MOCK_STACK_TOOL=str(binaries / "stack"),
             MOCK_RUNNING="ioc-scale-db,otel-collector",
             IOC_SCALE_DB_USER="test",
             IOC_SCALE_DB_PASSWORD="test",
@@ -367,10 +371,10 @@ class LocalLauncherTests(unittest.TestCase):
                 self.assertEqual(result.returncode, 0, result.stderr)
                 self.assertEqual(self.commands()[-1]["env"][key], expected)
 
-    def test_native_noa_accepts_task_and_makefile_platforms(self):
+    def test_native_noa_accepts_local_and_deployment_platforms(self):
         mas_url = "http://localhost:9002/api/multi-agentic-systems/" + self.env["NOA_MAS_ID"]
         for unowned in ("", "ioc-scale-cfn-svc"):
-            with self.subTest(makefile=bool(unowned)):
+            with self.subTest(deployment=bool(unowned)):
                 self.log.unlink(missing_ok=True)
                 result = self.run_task(
                     "run-full-mas", MOCK_RUNNING="ioc-scale-cfn-svc,otel-collector",
@@ -478,7 +482,7 @@ class LocalLauncherTests(unittest.TestCase):
                 self.assertEqual(result.returncode, 0, result.stderr)
                 commands = self.commands()
                 expected = {
-                    ("make", "api"), ("make", "cfn"), ("uv", "cf-mgmt"),
+                    ("uv", "cf-mgmt"),
                     ("npm", "cf-ui"), ("go", "samples/demo-ce"),
                     ("uv", "samples/template-ce"), ("uv", "samples/noa-trip-planner-a2a"),
                     ("task", "."),
@@ -494,8 +498,8 @@ class LocalLauncherTests(unittest.TestCase):
                 self.assertFalse(any("up" in x["args"] for x in commands))
                 if action == "check":
                     self.assertTrue(any(
-                        x["tool"] == "make" and x["cwd"] == str(self.cfn / "api")
-                        and x["args"] == ["lint", "proto-check", "openapi-check"]
+                        x["tool"] == "task"
+                        and x["args"] == ["--dir", str(self.cfn), "api:lint", "api:proto:check", "api:openapi:check"]
                         for x in commands
                     ))
 
@@ -515,11 +519,12 @@ class LocalLauncherTests(unittest.TestCase):
             ("default", "", {}, [["pull"], ["up"]], True),
             ("empty", "DEPLOY_PULL=\n", {}, [["pull"], ["up"]], True),
             ("envoy", "DEPLOY_PULL=true\nDEPLOY_ENFORCEMENT=envoy\n", {},
-             [["pull", "enforcement=envoy"], ["up", "enforcement=envoy"]], True),
+             [["pull"], ["up"]], True),
             ("shell opt-out", "DEPLOY_PULL=true\nDEPLOY_ENFORCEMENT=shadi\n",
-             {"DEPLOY_PULL": "false"}, [["up", "enforcement=shadi"]], True),
+             {"DEPLOY_PULL": "false"}, [["up"]], True),
             ("dotenv opt-out", "DEPLOY_PULL=false\n", {}, [["up"]], True),
             ("invalid", "DEPLOY_PULL=never\n", {}, [], False),
+            ("invalid enforcement", "DEPLOY_ENFORCEMENT=bogus\n", {}, [], False),
             ("pull failure", "", {"MOCK_PULL_EXIT": "7"}, [["pull"]], False),
         )
         for name, dotenv, settings, steps, success in cases:
@@ -533,10 +538,17 @@ class LocalLauncherTests(unittest.TestCase):
                 self.assertEqual(result.returncode == 0, success, result.stderr)
                 if name == "invalid":
                     self.assertIn("DEPLOY_PULL must be true or false", result.stderr)
+                if name == "invalid enforcement":
+                    self.assertIn("DEPLOY_ENFORCEMENT must be empty, envoy, or shadi", result.stderr)
+                    self.assertEqual(self.commands(), [])
                 self.assertEqual(
                     [(command["tool"], command["args"]) for command in self.commands()],
-                    [("make", ["-C", "deploy", *step]) for step in steps],
+                    [("stack", step) for step in steps],
                 )
+                expected_flavor = {"envoy":"envoy", "shell opt-out":"shadi"}.get(name, "")
+                for command in self.commands():
+                    self.assertEqual(command["env"]["STACK_ENFORCEMENT"], expected_flavor)
+                    self.assertEqual(command["env"]["STACK_ENV"], str(self.cfn / ".env"))
 
     @unittest.skipUnless(shutil.which("task"), "Task CLI is not installed")
     def test_deploy_up_ce_selection(self):

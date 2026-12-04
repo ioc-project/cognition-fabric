@@ -4,14 +4,29 @@ Deployment configurations for the IOC Scale - Cognition Fabric (CF) stack.
 
 ## Quick Start
 
-Run these commands from the monorepo root. Install Make, Docker with Compose
-2.24.4+, and Python 3 for the launcher's preflight and readiness checks. Install
-Go Task for the `task deploy:*` commands.
+Run these commands from the monorepo root in a Bash-capable environment. Install
+Git, [Go Task v3](https://taskfile.dev/docs/installation), Docker with Compose
+2.24.4+ and a running daemon, and Python 3 for preflight and readiness checks.
+The HTTP examples use curl; generating `NEXTAUTH_SECRET` uses OpenSSL. To run
+the NOA sample as well, follow its additional
+[Python, uv and Proxy prerequisites](../docs/site/getting-started/quickstart.md#prerequisites).
 
-1. Copy the root environment template and fill in your credentials:
+1. Copy the root environment template:
    ```bash
    cp .env.example .env
    ```
+
+   In root `.env`, set `ADMIN_USER_PASSWORD` to the password Management should
+   use when it first creates the `admin` account. Set `NEXTAUTH_SECRET` to the
+   output of:
+
+   ```bash
+   openssl rand -base64 32
+   ```
+
+   On Intel/AMD hosts, set `SCOPE_INFRA_PLATFORM=linux/amd64`. When enabling
+   a Proxy, also set `ENFORCEMENT_PLATFORM=linux/amd64`. See
+   [Architecture](#architecture) for the other per-service platform settings.
 
 2. Start the stack with the published Template CE:
    ```bash
@@ -40,49 +55,65 @@ Set `DEPLOY_ENFORCEMENT=envoy` in root `.env` to start the Envoy overlay with
 `task deploy:up`. Complete the [Envoy setup](enforcement/envoy/README.md) first.
 Use `shadi` for the SHADi overlay or leave the value empty for the base stack.
 Override the setting for one run with `DEPLOY_ENFORCEMENT= task deploy:up`.
+`DEPLOY_*` selectors must be set in root `.env` or as shell environment
+variables, including the one-run prefix form shown above.
 To change the CE or enforcement flavor, run `task deploy:down` before bringing
 the deployment back up with the new selection.
 
 SCOPE normalization needs no LLM credentials. On-demand API metrics may require them.
 
-### Direct Make alternative
+### Deployment commands
 
-Task loads root `.env` before calling the deployment Makefile for image
-pulls, startup, and shutdown. `DEPLOY_CE`, `DEPLOY_ENFORCEMENT`, and `DEPLOY_PULL`
-are Task settings. Direct Make starts Go Demo CE and takes the optional Proxy
-flavor from the `enforcement` argument.
-
-For direct Make, use the root `.env` from the quick start and edit
-`deploy/demo-ce/config/config.json` with your MAS ID and agent identities.
-See [Demo CE](#demo-ce) for policy setup.
-
-Use the Makefile to check configuration and start the stack:
+All `deploy:*` commands call [`scripts/run-stack.sh`](scripts/run-stack.sh)
+directly and load root `.env`. Exported shell settings override that file.
 
 ```bash
-make -C deploy doctor
-make -C deploy up
+task deploy:doctor                         # check settings and required files
+task deploy:config                         # render the selected Compose configuration
+task deploy:pull                           # explicitly pull selected images
+task deploy:up                             # pull, start detached, and wait for readiness
+task deploy:status                         # list containers, including init jobs
+task deploy:logs SERVICE=ioc-analytics-api  # follow one service; omit SERVICE for all
+task deploy:down                           # stop the stack, preserving volumes
 ```
 
-The Makefile launcher uses root `.env`, checks the required settings, and waits
-until every service is running, healthy, or finished. `make -C deploy up` waits
-up to 180 seconds by default (`STACK_WAIT_TIMEOUT`) and names any service that
-is still pending. Task uses the same readiness check.
+`up` waits up to 180 seconds by default (`STACK_WAIT_TIMEOUT`) and names pending
+services on timeout. `down`, `status` and `logs` cover both CE profiles and both
+enforcement flavors.
+
+Stop development `run:*`/`run:*:image` tasks and use `task infra:down` before
+switching to the published deployment. Startup refuses development-owned CF
+containers or source processes occupying the selected CF ports. It allows
+updates of its own containers. Stop the deployment with `task deploy:down`
+before using the development workflow. The workflows share infrastructure but
+keep separate CF databases: deployment uses `cfn_mgmt`/`cfn_audit`, development
+uses `cfn_mgmt_local`/`cfn_audit_local` (with its management DB override).
+
+### Direct script for advanced configuration
+
+To select a custom environment file, invoke the script from the repository root
+without Task's dotenv loading. `deploy:*` rejects a non-default `STACK_ENV` to
+avoid mixing that file with root `.env`.
 
 ```bash
-make -C deploy status                         # list containers
-make -C deploy logs service=ioc-analytics-api  # follow one service (omit service= for all)
-make -C deploy pull                           # pull the configured images
-make -C deploy up enforcement=envoy           # after the selected flavor's setup below
-make -C deploy down                           # stop the stack, preserving volumes
+STACK_ENV=/absolute/path/to/stack.env STACK_ENFORCEMENT=envoy \
+  bash deploy/scripts/run-stack.sh doctor
+STACK_ENV=/absolute/path/to/stack.env STACK_ENFORCEMENT=envoy \
+  bash deploy/scripts/run-stack.sh up
+bash deploy/scripts/run-stack.sh --help
 ```
 
-Use Make directly to set a custom `STACK_ENV`. The Task shortcuts pick up
-`COMPOSE_PROJECT_NAME` from root `.env` when it is unset in the shell. Direct
-Make reads that setting from the shell. Use the same entry point for startup
-and shutdown if you set the project name in `.env`. The default is
-`ioc-scale-cf-deployment`, so the stack and its default network keep the same
-names from any checkout.
-See [`scripts/run-stack.sh`](scripts/run-stack.sh).
+The direct script defaults to Go Demo CE; prepare its [policy](#demo-ce) first.
+Set `STACK_CE=template|demo|none` to select a CE, `STACK_ENFORCEMENT=envoy|shadi`
+for an optional flavor, and `STACK_SERVICE=<name>` for filtered `logs`. It does
+not load `DEPLOY_*` selectors or automatically pull before `up`; use the script's
+`pull` action explicitly. It uses the same readiness and ownership checks.
+
+Shell values override the selected environment file. Set `COMPOSE_PROJECT_NAME`
+in the shell for direct-script use and use the same settings for each action.
+The default is `ioc-scale-cf-deployment`, preserving its network and volume
+identities from any checkout. Stop with the script's `down` action when using
+custom settings; it preserves volumes.
 
 ### Direct Compose
 
@@ -134,7 +165,7 @@ verify that the CE is online, then associate it with the MAS it should evaluate.
 
 `ioc-scale-cf-demo-ce` is the Go [Demo CE](../samples/demo-ce/README.md).
 It registers with CFN and evaluates identity and content rules per MAS from a
-JSON config file. Direct `make -C deploy up` and base Compose start Demo CE.
+JSON config file. The direct script and base Compose default to Demo CE.
 To select it through Task, use `DEPLOY_CE=demo task deploy:up` after preparing
 the policy file below.
 
@@ -150,8 +181,7 @@ Before use, replace `replace-with-your-mas-id` with the id of your MAS and the
 example identities (`my-agent`, `my-tool`, `my-llm`) with those your MAS submits.
 A MAS that is not listed in the file is denied. To use your own file, set
 `DEMO_CE_CONFIG_FILE` in `.env`; relative paths resolve from `deploy/`.
-`make -C deploy up` checks that the file exists before starting services.
-Task performs the same check when `DEPLOY_CE=demo`.
+The launcher checks that the file exists before starting Demo CE.
 
 Other settings: `CF_DEMO_CE_TAG` (image tag), `DEMO_CE_NAME` (name in CFN),
 `DEMO_CE_LOG_FORMAT` (`console` or `json`), `LOG_LEVEL`, and `NO_COLOR`.
@@ -203,8 +233,8 @@ Go sidecar and Wasm filters) and `shadi` (the sender-authorization verifier), ea
 with a Compose overlay and example configs. Enable either overlay explicitly.
 Follow the selected [setup guide](enforcement/README.md), then set
 `DEPLOY_ENFORCEMENT=envoy` or `DEPLOY_ENFORCEMENT=shadi` and run `task deploy:up`.
-For direct Make, use `make -C deploy up enforcement=envoy` or
-`make -C deploy up enforcement=shadi`. Both adapters use CFN directly for
+The [direct script](#direct-script-for-advanced-configuration) accepts the same
+flavors through `STACK_ENFORCEMENT`. Both adapters use CFN directly for
 decisions and audits. Their default examples start unprovisioned and reject
 protected traffic. Attaching/activating a MAS is a
 developer workflow. For native NOA A2A, follow the
@@ -219,7 +249,7 @@ developer workflow. For native NOA A2A, follow the
 | `ioc-scale-cf-mgmt-plane-ui` | 9001 | Management plane UI (Next.js) |
 | `ioc-scale-cfn-svc` | 9002 (HTTP), 9003 (gRPC) | Cognition Fabric Node |
 | `ioc-scale-cf-deploy-template-ce` | 50051 (gRPC), 8082 (health), 8080 (notifications), loopback only | Python Template CE, default for Task |
-| `ioc-scale-cf-demo-ce` | 18001 (gRPC), 18000 (HTTP), loopback only | Go Demo CE with JSON configuration, default for direct Make and base Compose. See [Demo CE](#demo-ce) |
+| `ioc-scale-cf-demo-ce` | 18001 (gRPC), 18000 (HTTP), loopback only | Go Demo CE with JSON configuration, default for the direct script and base Compose. See [Demo CE](#demo-ce) |
 
 ### SCOPE infrastructure
 
@@ -282,7 +312,6 @@ The normalization worker exposes no ports and receives sessions over RabbitMQ.
 
 For the [bundled NOA A2A MAS](../samples/noa-trip-planner-a2a/README.md), start
 the base platform with `task deploy:up` and `DEPLOY_ENFORCEMENT` unset or empty.
-For direct Make, use `make -C deploy up` with the Demo CE policy below.
 Follow the [NOA onboarding guide](../dev/README.md#noa-onboarding-and-proxy-mode)
 using the MAS and MCP server IDs from this deployment.
 
@@ -291,19 +320,19 @@ Keep CFN's HTTP and gRPC ports `9002` and `9003` and the collector port
 starts its own Envoy and controller in a separate Compose project. The
 [standalone overlays](enforcement/README.md) are available for component testing.
 Stop the foreground task or run `task noa:down` before stopping CF with
-`task deploy:down` or, for the direct Make path, `make -C deploy down`.
+`task deploy:down`, or the script's `down` action when using custom settings.
 
 #### NOA Demo CE policy
 
 This setup applies when you select Demo CE with `DEPLOY_CE=demo task deploy:up`
-or use the direct Make alternative.
+or use the direct script with its Demo CE default.
 
 Copy [the NOA Demo CE policy](../dev/noa-demo-ce.example.json) into `.local/`
 and replace the MAS and MCP server ID placeholders. Include the existing
 policies for any other MASes served by this Demo CE. Set `DEMO_CE_CONFIG_FILE`
 in root `.env` to the policy path relative to `deploy/`, for example
-`../.local/noa-demo-ce.json`. Run `DEPLOY_CE=demo task deploy:up` or
-`make -C deploy up` to apply a new mount path. If you edit the policy at the
+`../.local/noa-demo-ce.json`. Run `DEPLOY_CE=demo task deploy:up` (or the direct
+script with the same settings) to apply a new mount path. If you edit the policy at the
 existing path, stop and start the deployment with the same workflow so the CE
 reloads the file. Wait for the associated CE to show as online in Management.
 

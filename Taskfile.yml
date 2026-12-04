@@ -8,6 +8,24 @@ dotenv:
   - .env
 
 vars:
+  # Resolve tools through shell lookup so exported values beat root dotenv;
+  # explicit Task CLI variables still override these defaults.
+  GO:
+    sh: printf '%s' "${GO:-go}"
+  PYTHON:
+    sh: printf '%s' "${PYTHON:-}"
+  SWAG:
+    sh: printf '%s' "${SWAG:-swag}"
+  IMAGE_NAME:
+    sh: printf '%s' "${IMAGE_NAME:-ghcr.io/ioc-project/ioc-scale-cfn-svc}"
+  IMAGE_TAG:
+    sh: printf '%s' "${IMAGE_TAG:-}"
+  BUILD_VERSION:
+    sh: printf '%s' "${BUILD_VERSION:-latest}"
+  STACK_ENV:
+    sh: printf '%s' "${STACK_ENV:-}"
+  GO_BUILD_ENV:
+    sh: printf '%s' "${GO_BUILD_ENV-CGO_ENABLED=0}"
   INTEGRATION_PG_PORT: "55432"
   INTEGRATION_PG_DB: cfn_audit_test
   INTEGRATION_PG_USER: postgres
@@ -35,15 +53,117 @@ tasks:
     cmds:
       - uv run --frozen --group dev python -m pytest tests -q
 
-  proto:
-    desc: Regenerate shared Go bindings from canonical API contracts
+  api:test:
+    desc: Test the shared API and compatibility contracts
+    dir: api
     cmds:
-      - make -C api proto
+      - '{{.GO | default "go" | shellQuote}} test -count=1 ./...'
+
+  api:lint:
+    desc: Check API Go formatting and vet
+    dir: api
+    cmds:
+      - 'test -z "$(gofmt -l .)" || { gofmt -d .; exit 1; }'
+      - '{{.GO | default "go" | shellQuote}} vet ./...'
+
+  api:proto:
+    desc: Generate Go and Python bindings from canonical contracts
+    dir: api
+    cmds:
+      - '{{.PYTHON | default "python3" | shellQuote}} tools/generate_proto.py'
+      - cd ../samples/template-ce && uv run --frozen python scripts/generate_proto.py
+
+  api:proto:check:
+    desc: Check Go and Python generated bindings without rewriting them
+    dir: api
+    cmds:
+      - '{{.PYTHON | default "python3" | shellQuote}} tools/generate_proto.py --check'
+      - cd ../samples/template-ce && uv run --frozen python scripts/generate_proto.py --check
+
+  api:openapi:check:
+    desc: Validate public CE OpenAPI contracts with the pinned validator
+    dir: api
+    cmds:
+      - uv run --no-project --with openapi-spec-validator==0.7.2 python tools/check_openapi.py
+
+  proto:
+    desc: Regenerate shared Go and Python API bindings
+    cmds:
+      - task: api:proto
 
   proto:check:
-    desc: Check generated Go bindings without changing the reviewed tree
+    desc: Check shared Go and Python API bindings
     cmds:
-      - make -C api proto-check
+      - task: api:proto:check
+
+  cfn:test:
+    desc: Run CFN unit tests with coverage
+    dir: cfn
+    cmds:
+      - '{{.GO | default "go" | shellQuote}} test -cover -count=1 ./...'
+
+  cfn:lint:
+    desc: Check CFN Go formatting and vet
+    dir: cfn
+    cmds:
+      - 'test -z "$(gofmt -l .)" || { echo "Run task cfn:fmt to fix formatting."; gofmt -d .; exit 1; }'
+      - '{{.GO | default "go" | shellQuote}} vet ./...'
+
+  cfn:fmt:
+    desc: Format CFN Go source
+    dir: cfn
+    cmds:
+      - '{{.GO | default "go" | shellQuote}} fmt ./...'
+
+  cfn:docs:
+    desc: Generate CFN internal Swagger documentation
+    dir: cfn
+    cmds:
+      - '{{.SWAG | default "swag" | shellQuote}} init --parseDependency --parseInternal --dir ./cmd/cfn,./pkg/app,./pkg/app/httpapi/cognitionengine --output ./docs/api'
+
+  cfn:docs:check:
+    desc: Check CFN Swagger with the pinned generator without rewriting it
+    dir: cfn
+    cmds:
+      - 'SWAG={{.SWAG | default "swag" | shellQuote}} uv run --no-project --python 3.11 {{.PYTHON | default "python" | shellQuote}} scripts/check_docs.py'
+
+  cfn:proto:
+    desc: Regenerate shared API bindings used by CFN
+    cmds:
+      - task: api:proto
+
+  cfn:proto:check:
+    desc: Check shared API bindings used by CFN
+    cmds:
+      - task: api:proto:check
+
+  cfn:build:
+    desc: Build the CFN image using the repository root as context
+    dir: cfn
+    cmds:
+      - |
+        image={{.IMAGE_NAME | default "ghcr.io/ioc-project/ioc-scale-cfn-svc" | shellQuote}}
+        tag={{.IMAGE_TAG | default .BUILD_VERSION | default "latest" | shellQuote}}
+        docker build -f Dockerfile -t "$image:$tag" ..
+
+  cfn:clean:
+    desc: Remove the selected local CFN image if present
+    dir: cfn
+    cmds:
+      - |
+        image={{.IMAGE_NAME | default "ghcr.io/ioc-project/ioc-scale-cfn-svc" | shellQuote}}
+        tag={{.IMAGE_TAG | default .BUILD_VERSION | default "latest" | shellQuote}}
+        docker rmi "$image:$tag" 2>/dev/null || true
+
+  cfn:run:
+    desc: Run standalone CFN with caller-provided configuration (use run:cfn for development)
+    dir: cfn
+    cmds:
+      - |
+        build_env={{.GO_BUILD_ENV | shellQuote}}
+        # Preserve whitespace-separated VAR=value prefixes without evaluating shell code.
+        set -f
+        env $build_env {{.GO | default "go" | shellQuote}} run ./cmd/cfn
 
   test:integration:db:
     desc: Start throwaway Postgres for CFN integration tests (no-op when INTEGRATION_SKIP_DB=true)
@@ -82,26 +202,91 @@ tasks:
       - bash dev/cf-local.sh check
 
   deploy:up:
-    desc: Pull deployment images and start CF with the selected CE and enforcement flavor
+    desc: Pull images and start the published CF stack
     cmds:
-      - |
-        export STACK_CE="${DEPLOY_CE:-template}"
-        case "$STACK_CE" in
-          template|demo|none) ;;
-          *) printf '%s\n' 'DEPLOY_CE must be template, demo, or none' >&2; exit 2 ;;
-        esac
-        set -- ${DEPLOY_ENFORCEMENT:+"enforcement=$DEPLOY_ENFORCEMENT"}
-        case "${DEPLOY_PULL:-true}" in
-          true) make -C deploy pull "$@" || exit $? ;;
-          false) ;;
-          *) printf '%s\n' 'DEPLOY_PULL must be true or false' >&2; exit 2 ;;
-        esac
-        make -C deploy up "$@"
+      - task: deploy:_run
+        vars:
+          ACTION: up
 
   deploy:down:
-    desc: Stop the CF deployment stack and preserve volumes
+    desc: Stop the published stack and preserve volumes
     cmds:
-      - make -C deploy down
+      - task: deploy:_run
+        vars:
+          ACTION: down
+
+  deploy:status:
+    desc: Show all published stack containers
+    cmds:
+      - task: deploy:_run
+        vars:
+          ACTION: status
+
+  deploy:logs:
+    desc: Follow published stack logs (SERVICE optionally selects one)
+    cmds:
+      - task: deploy:_run
+        vars:
+          ACTION: logs
+
+  deploy:pull:
+    desc: Pull images for the selected deployment CE and enforcement
+    cmds:
+      - task: deploy:_run
+        vars:
+          ACTION: pull
+
+  deploy:doctor:
+    desc: Check deployment configuration and required files
+    cmds:
+      - task: deploy:_run
+        vars:
+          ACTION: doctor
+
+  deploy:config:
+    desc: Render the selected deployment Compose configuration
+    cmds:
+      - task: deploy:_run
+        vars:
+          ACTION: config
+
+  deploy:_run:
+    internal: true
+    dir: deploy
+    cmds:
+      - |
+        root={{.ROOT_DIR | shellQuote}}
+        requested_env={{.STACK_ENV | default "" | shellQuote}}
+        case "$requested_env" in
+          ""|.env|./.env|"$root/.env") ;;
+          *) printf '%s\n' 'deploy:* uses root .env. For custom STACK_ENV, run bash deploy/scripts/run-stack.sh <action> from the repository root.' >&2; exit 2 ;;
+        esac
+        export STACK_ENV="$root/.env" STACK_CE= STACK_ENFORCEMENT= STACK_SERVICE=
+        action={{.ACTION | shellQuote}}
+        case "$action" in
+          up|pull|config|doctor)
+            export STACK_CE="${DEPLOY_CE:-template}"
+            export STACK_ENFORCEMENT="${DEPLOY_ENFORCEMENT:-}"
+            case "$STACK_CE" in
+              template|demo|none) ;;
+              *) printf '%s\n' 'DEPLOY_CE must be template, demo, or none' >&2; exit 2 ;;
+            esac
+            case "$STACK_ENFORCEMENT" in
+              ""|envoy|shadi) ;;
+              *) printf '%s\n' 'DEPLOY_ENFORCEMENT must be empty, envoy, or shadi' >&2; exit 2 ;;
+            esac
+            ;;
+          logs) export STACK_SERVICE={{.SERVICE | default "" | shellQuote}} ;;
+        esac
+        if [ "$action" = up ]; then
+          pull="${DEPLOY_PULL:-true}"
+          case "$pull" in
+            true) bash scripts/run-stack.sh pull || exit $? ;;
+            false) ;;
+            *) printf '%s\n' 'DEPLOY_PULL must be true or false' >&2; exit 2 ;;
+          esac
+        fi
+        bash scripts/run-stack.sh "$action"
 
   infra:up:
     desc: Start Postgres and SCOPE infrastructure; start the MAS/proxy after onboarding

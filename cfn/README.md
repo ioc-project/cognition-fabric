@@ -69,12 +69,12 @@ opaque evidence retain their existing meaning and capture rules. See the
 
 ### Prerequisites
 
-- Go 1.25.9+
-- Docker (for building images and local integration tests)
-- [Task](https://taskfile.dev/) (for local integration tests)
-- [uv](https://docs.astral.sh/uv/getting-started/installation/) (tested with 0.13.7; selects/provisions Python 3.11.x for `make docs-check`)
-- [swag v1.16.6](https://github.com/swaggo/swag) (for API docs generation)
-- [protoc 35.1](https://github.com/protocolbuffers/protobuf/releases/tag/v35.1) (for regenerating gRPC code)
+- Go 1.25.9+ and its matching `gofmt` on PATH (the root `go.work` requirement)
+- Docker with Compose 2.24.4+ (for infrastructure, image builds and process integration tests)
+- [Task v3](https://taskfile.dev/docs/installation) (for development, checks and local integration tests)
+- [uv](https://docs.astral.sh/uv/getting-started/installation/) (tested with 0.13.7; selects/provisions Python 3.11.x for `task cfn:docs:check` and supports the shared Go/Python binding tasks)
+- [swag](https://github.com/swaggo/swag) v1.16.6 (module version, for API docs generation)
+- [protoc 35.1 and pinned Go plugins](../api/README.md#install-the-protobuf-tools) (for regenerating gRPC code)
 
 ### Setup
 
@@ -87,27 +87,40 @@ cd cognition-fabric/cfn
 go mod download
 
 # Install swag for API docs
-go install github.com/swaggo/swag/cmd/swag@v1.16.6
-export PATH="$(go env GOPATH)/bin:$PATH"
+GOBIN="$HOME/.local/bin" go install github.com/swaggo/swag/cmd/swag@v1.16.6
+export PATH="$HOME/.local/bin:$PATH"
 ```
 
-### Make Commands
+The [fresh-checkout guide](../dev/README.md#layout-and-prerequisites) includes
+this generator and the other shared development prerequisites.
+
+### Task commands
+
+Run these commands from the monorepo root.
 
 | Command | Description |
 |---------|-------------|
-| `make test` | Run unit tests with coverage |
+| `task cfn:test` | Run unit tests with coverage |
 | `task test:integration` | Run process-level integration tests (starts throwaway Postgres; requires Docker) |
-| `make lint` | Check code formatting and run `go vet` |
-| `make fmt` | Auto-fix code formatting |
-| `make docs` | Generate OpenAPI docs from code annotations |
-| `make docs-check` | Verify API docs are up-to-date |
-| `make proto` | Generate CE and Enforcement Go bindings |
-| `make proto-check` | Verify gRPC code is up-to-date |
-| `make build` | Build Docker image |
-| `make run` | Run service locally |
-| `make clean` | Remove Docker image |
+| `task cfn:lint` | Check code formatting and run `go vet` |
+| `task cfn:fmt` | Auto-fix code formatting |
+| `task cfn:docs` | Generate OpenAPI docs from code annotations |
+| `task cfn:docs:check` | Verify API docs are up-to-date |
+| `task cfn:proto` | Generate CE and Enforcement Go bindings |
+| `task cfn:proto:check` | Verify gRPC code is up-to-date |
+| `task cfn:build` | Build Docker image |
+| `task cfn:run` | Run standalone CFN with caller-provided configuration |
+| `task cfn:clean` | Remove Docker image |
 
-`task test:integration` does not call `task infra:up`. Locally it starts a throwaway Postgres 17 container on `127.0.0.1:55432` via `test/integration/compose.yaml`. GitHub Actions supplies Postgres as a job service and sets `INTEGRATION_SKIP_DB=true`. Management, CEs, and the Enforcement Proxy are mocked by the suite. `make test` and `task test` do not run this suite (`//go:build integration`).
+`task test:integration` does not call `task infra:up`. Locally it starts a throwaway Postgres 17 container on `127.0.0.1:55432` via `test/integration/compose.yaml`. GitHub Actions supplies Postgres as a job service and sets `INTEGRATION_SKIP_DB=true`. Management, CEs, and the Enforcement Proxy are mocked by the suite. `task cfn:test` and `task test` do not run this suite (`//go:build integration`).
+
+`cfn:run` is the low-level Go runner and defaults to `CGO_ENABLED=0`.
+Use `task run:cfn` below for the guarded local workflow and its local database
+settings. `GO_BUILD_ENV` accepts whitespace-separated `VAR=value` prefixes.
+CFN Tasks support `GO`, `PYTHON` and `SWAG` tool overrides; image build/clean use
+`IMAGE_NAME`, `IMAGE_TAG` and `BUILD_VERSION` (default tag `latest`). For example,
+`task cfn:build IMAGE_TAG=my-test` builds without publishing. Shell overrides
+beat root dotenv settings. Lint/test/generation checks do not require root `.env`.
 
 ### Running Locally
 
@@ -158,7 +171,7 @@ docs/api/          # Generated OpenAPI specification
 1. Add DTOs in `pkg/app/httpapi/<feature>/dto.go` with Swagger annotations
 2. Add handler in `pkg/app/handlers_<feature>.go` with Swagger annotations
 3. Register route in `pkg/app/app.go` `initializeRoutes()`
-4. Run `make docs` to regenerate API docs
+4. Run `task cfn:docs` to regenerate API docs
 5. Add tests in `pkg/app/handlers_<feature>_test.go`
 
 ### gRPC Enforcement API
@@ -197,26 +210,20 @@ grpcurl -plaintext -d '{
 
 **Regenerating gRPC code:**
 
-Use protoc **35.1**, protoc-gen-go **v1.36.12** and protoc-gen-go-grpc **v1.6.2**
-to reproduce the checked-in CE and Enforcement Go bindings. Download protoc
-for your platform from the
-[35.1 release](https://github.com/protocolbuffers/protobuf/releases/tag/v35.1)
-and add its `bin` directory to PATH. Other versions can produce different generated
-headers and fail the freshness check without a contract change.
+Follow the [protobuf tool setup](../api/README.md#install-the-protobuf-tools)
+to install protoc **35.1**, protoc-gen-go **v1.36.12** and protoc-gen-go-grpc
+**1.6.2** from their public sources. The guide covers compiler archives,
+user-level installation and version checks. Other versions can produce different
+generated headers and fail the freshness check without a contract change.
 
 ```bash
-# Install protoc plugins (one-time setup)
-go install google.golang.org/protobuf/cmd/protoc-gen-go@v1.36.12
-go install google.golang.org/grpc/cmd/protoc-gen-go-grpc@v1.6.2
-export PATH="$(go env GOPATH)/bin:$PATH"
-
 # Confirm the compiler, generate code, then check freshness
 protoc --version # libprotoc 35.1
-make proto
-make proto-check
+task cfn:proto
+task cfn:proto:check
 ```
 
-`proto-check` compares generated Go filenames and contents against temporary
+`task cfn:proto:check` compares generated Go filenames and contents against temporary
 output without changing the working tree. Template CE bindings
 are checked with its locked Python generator. Every active binding is generated
 directly from canonical `api/` protos; no active proto copies remain in samples.
@@ -225,8 +232,8 @@ Use the pinned protoc executable on PATH (or an absolute executable path in
 
 ### Code Style
 
-- Run `make fmt` before committing to fix formatting
-- Run `make lint` to check for issues
+- Run `task cfn:fmt` before committing to fix formatting
+- Run `task cfn:lint` to check for issues
 - CI will fail if code is not properly formatted
 
 ## License
