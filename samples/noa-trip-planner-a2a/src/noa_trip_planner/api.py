@@ -10,6 +10,7 @@ from typing import Literal
 import uvicorn
 from dotenv import load_dotenv
 from fastapi import FastAPI, HTTPException, Request
+from openai import APIStatusError
 from pydantic import BaseModel
 from a2a.server.routes import create_rest_routes, add_a2a_routes_to_fastapi
 
@@ -63,13 +64,29 @@ def create_app(runtime: ApplicationRuntime | None = None) -> FastAPI:
         current_runtime: ApplicationRuntime = request.app.state.runtime
         if not current_runtime.ready:
             raise HTTPException(status_code=503, detail="Runtime is not ready")
-        return await ask_question(
-            payload.question,
-            current_runtime.require_messenger(),
-            payload.thread_id,
-            payload.debugging,
-            available_agents=payload.available_agents,
-        )
+        try:
+            return await ask_question(
+                payload.question,
+                current_runtime.require_messenger(),
+                payload.thread_id,
+                payload.debugging,
+                available_agents=payload.available_agents,
+            )
+        except APIStatusError as error:
+            # Match the pinned Envoy local replies, not arbitrary provider 403s.
+            reply = (error.status_code, error.response.text.strip())
+            if reply == (403, "blocked by enforcement"):
+                raise HTTPException(status_code=403, detail={
+                    "code": "enforcement_denied",
+                    "message": "The request was blocked by enforcement.",
+                }) from error
+            if reply in ((403, "blocked: enforcement unavailable"),
+                         (503, "enforcement unavailable")):
+                raise HTTPException(status_code=503, detail={
+                    "code": "enforcement_unavailable",
+                    "message": "Enforcement is unavailable; the request was not permitted.",
+                }) from error
+            raise
 
     return application
 

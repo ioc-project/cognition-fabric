@@ -52,7 +52,7 @@ func newContentEngine(id *identity.Engine, o contentOptions) *contentEngine {
 		rules:    evidence.Compile(id.Config.ContentRules),
 		judges:   map[string]evidence.Judge{},
 	}
-	for _, kind := range []string{config.EvidenceToolInput, config.EvidenceLLMInput, config.EvidenceMCPToolInput, config.EvidenceA2AMessageInput} {
+	for _, kind := range []string{config.EvidenceToolInput, config.EvidenceLLMInput, config.EvidenceMCPToolInput, config.EvidenceA2AMessageInput, config.EvidenceA2AResponseOutput} {
 		s.judges[kind] = &correlation.Judge{Client: client, Inbox: o.Inbox, Wait: o.Wait, Attempts: o.Attempts, RetryWait: o.RetryWait, Kind: kind}
 	}
 	return s
@@ -70,10 +70,10 @@ func (s *contentEngine) GetInfo(ctx context.Context, r *cev1.GetInfoRequest) (*c
 	return info, nil
 }
 
-func (s *contentEngine) rulesFor(source, destination string) []evidence.Rule {
+func (s *contentEngine) rulesFor(source, destination string, response bool) []evidence.Rule {
 	var out []evidence.Rule
 	for _, rule := range s.rules {
-		if config.Matches(rule.Destinations, destination) && config.Matches(rule.Sources, source) {
+		if (rule.EvidenceKind() == config.EvidenceA2AResponseOutput) == response && config.Matches(rule.Destinations, destination) && config.Matches(rule.Sources, source) {
 			out = append(out, rule)
 		}
 	}
@@ -95,9 +95,12 @@ func (s *contentEngine) Evaluate(ctx context.Context, r *cev1.EvaluateRequest) (
 		}
 	}
 	if out.Outcome == cev1.Decision_DECISION_ALLOW {
-		rules := s.rulesFor(r.SourceAgentId, r.GetDestinationId())
+		response := r.Extra[config.ResponsePhaseKey] == config.ResponsePhase
+		rules := s.rulesFor(r.SourceAgentId, r.GetDestinationId(), response)
 		logging.FromContext(ctx).InfoContext(ctx, "Content checks selected from demo config", "event", "content.start", "stage", "CONTENT", "rule_count", len(rules))
-		if len(rules) > 0 && r.ActionClass != cev1.ActionClass_ACTION_CLASS_AGENT_RESPONSE {
+		if (r.Extra[config.ResponsePhaseKey] != "" && !response) || (response && len(rules) == 0) {
+			out = evidence.MissingContext(out, cev1.MissingContextCause_MISSING_CONTEXT_CAUSE_GAP, "response authorization requires an explicit a2a_response_output rule and supported phase")
+		} else if len(rules) > 0 && (response || r.ActionClass != cev1.ActionClass_ACTION_CLASS_AGENT_RESPONSE) {
 			out = s.judges[rules[0].EvidenceKind()].Evaluate(ctx, r, out, rules, started)
 		} else {
 			logging.FromContext(ctx).InfoContext(ctx, "Content evaluation skipped; retaining identity decision", "event", "content.skipped", "stage", "CONTENT", "rule_count", len(rules), "action_class", r.ActionClass.String())

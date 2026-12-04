@@ -21,7 +21,14 @@ import uuid
 
 
 ROOT = Path(__file__).resolve().parents[2]
-REVISION = "c98680b4c957dcd126b9516ccb5cdaa024261483"
+# Update the reviewed launcher and its tested multi-platform images together.
+REVISION = "59399ccec05b5281faf9127a98254435d3f4a120"
+IMAGE_DIGESTS = {
+    "ioc-sidecar": "sha256:11a875527332456ccf9361f046007e8457630dc67a241a79f02a94e5f7e343c9",
+    "ioc-wasm": "sha256:b4f3e3fd88243b810689672fdcef01c10bece5b3e577845d94c88ba6d199132b",
+    "ioc-operator-docker": "sha256:fe92d233a9f2b208ad2de2df1b3070ba0deefce0726acdfe881b9b14ab606bc5",
+    "ioc-mcp-ingress-guard": "sha256:777d91dad6369eb1f299d72f2342b8bf83dd4e6d5691c20b5582ff54e184b3ad",
+}
 NOA_SAMPLE = Path("samples/noa-trip-planner-a2a")
 RUNTIME_FILES = (
     "scripts/lib/literal_dotenv.py",
@@ -97,7 +104,12 @@ def runtime_source(root=ROOT):
 
 
 def reference(settings, full, tag, repository, registry):
-    return settings.get(full) or f"{registry.rstrip('/')}/{repository}:{settings.get(tag) or 'latest'}"
+    if settings.get(full):
+        return settings[full]
+    name = f"{registry.rstrip('/')}/{repository}"
+    if settings.get(tag):
+        return f"{name}:{settings[tag]}"
+    return f"{name}@{IMAGE_DIGESTS[repository]}"
 
 
 def installation(settings, state, source, root=ROOT):
@@ -274,7 +286,16 @@ def execute(action, settings=None, root=ROOT):
             command = compose(values, source)
             run(command + ["up", "-d", "--pull", "never", "mcp-network",
                            "mcp-ingress-guard", "telemetry-relay", "api"], env=environment)
-            run(launcher + ["up"], cwd=state, env=environment)
+            try:
+                run(launcher + ["up"], cwd=state, env=environment)
+            except subprocess.CalledProcessError as error:
+                raise ValueError(
+                    "Proxy enrollment failed; generated inputs and application data were retained. "
+                    "Inspect 'task noa:status' and 'task proxy:logs'. "
+                    "For Docker address-pool exhaustion and other startup failures, see "
+                    "docs/site/getting-started/quickstart.md#troubleshoot-proxy-startup. "
+                    "Run 'task noa:down' before retrying."
+                ) from error
             wait_api(values["NOA_API_PORT"])
         print(f"NOA A2A ready at http://127.0.0.1:{values['NOA_API_PORT']}; Ctrl+C stops this MAS.")
         try:

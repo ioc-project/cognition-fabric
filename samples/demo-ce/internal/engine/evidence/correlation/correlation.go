@@ -44,6 +44,9 @@ type currentEvent struct {
 var errPreCallAvailable = errors.New("pre-call evidence arrived during OXP lookup")
 
 func (j *Judge) Evaluate(ctx context.Context, r *cev1.EvaluateRequest, out *cev1.EvaluateResponse, rules []evidence.Rule, _ time.Time) *cev1.EvaluateResponse {
+	if j.Kind == config.EvidenceA2AResponseOutput {
+		return j.evaluateOutput(ctx, r, out, rules)
+	}
 	if j.Kind == config.EvidenceMCPToolInput && r.ActionClass != cev1.ActionClass_ACTION_CLASS_MCP_TOOL_CALL && r.Extra["ioc.item.kind"] != "tool_call" {
 		return out
 	}
