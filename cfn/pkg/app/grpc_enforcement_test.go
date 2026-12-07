@@ -184,6 +184,45 @@ func setupTestEnvWithCASAMock(t *testing.T, masResponse map[string]any, casaResp
 	}, mock, mockMgmt
 }
 
+func TestGetDisposition_ApplicationID(t *testing.T) {
+	const masID = "2070223d-c4d4-47fb-a968-484d32410246"
+	for _, tc := range []struct {
+		name  string
+		value any
+		omit  bool
+		want  string
+	}{
+		{name: "configured", value: "noa-trip-planner-mas", want: "noa-trip-planner-mas"},
+		{name: "preserve exact configured value", value: " app-id ", want: " app-id "},
+		{name: "omitted", omit: true, want: masID},
+		{name: "null", value: nil, want: masID},
+		{name: "empty", value: "", want: masID},
+		{name: "blank", value: " \t ", want: masID},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			mas := map[string]any{
+				"id": masID, "workspace_id": "workspace-id", "name": "Test MAS",
+				"cognition_engines": []map[string]any{{"ce_id": "ce-id", "ce_type": "CASA", "enabled": true, "status": "online"}},
+			}
+			if !tc.omit {
+				mas["application_id"] = tc.value
+			}
+			cleanup, mock, _ := setupTestEnvWithCASAMock(t, mas, &cev1.EvaluateResponse{Outcome: cev1.Decision_DECISION_ALLOW}, nil)
+			defer cleanup()
+			_, err := newEnforcementServer(nil).GetDisposition(context.Background(), &enforcementv1.GetDispositionRequest{
+				Payload: &enforcementv1.GetDispositionPayload{MasId: masID, SourceAgentId: "source", DestinationAgentId: "destination", TraceId: "trace", SpanId: "span"},
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			got := mock.lastReq.Load()
+			if got == nil || got.ApplicationId == nil || got.GetApplicationId() != tc.want || got.GetMasId() != masID {
+				t.Fatalf("Evaluate request = %v, want application_id=%q and mas_id=%q", got, tc.want, masID)
+			}
+		})
+	}
+}
+
 func TestGetDisposition_MissingPayload(t *testing.T) {
 	server := newEnforcementServer(nil)
 

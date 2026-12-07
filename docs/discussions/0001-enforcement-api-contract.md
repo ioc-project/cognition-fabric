@@ -47,8 +47,10 @@ grpcurl -plaintext -emit-defaults -d '{
 - `span_id` — Identifies the specific operation within the trace for precise correlation
 - `extra` — map of string key-value pairs for headers/metadata (contents TBD)
 
-CFN populates only these identifiers, the resolved `workspace_id` and `extra` in
-the CE `EvaluateRequest`. Evidence lookup and policy evaluation belong to the CE;
+CFN populates these identifiers, the resolved `workspace_id`, `extra`, normalized
+`protocol` and equal destination aliases in the CE `EvaluateRequest`. It also
+always sets `application_id` to the configured MAS value, or the canonical MAS
+UUID when unset or blank. Evidence lookup and policy evaluation belong to the CE;
 CFN does not assemble SCOPE context or call an Active API fallback.
 
 ### Response (`GetDispositionResponse`)

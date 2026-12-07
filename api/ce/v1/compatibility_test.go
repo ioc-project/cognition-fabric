@@ -129,7 +129,7 @@ func TestExistingDescriptorsPreserved(t *testing.T) {
 		m := old.Messages().Get(i)
 		want := protodesc.ToDescriptorProto(m)
 		if m.Name() == "EvaluateRequest" {
-			// Permit only the two additive fields and legacy destination deprecation.
+			// Permit the additive metadata fields and legacy destination deprecation.
 			want.Field = append(want.Field, &descriptorpb.FieldDescriptorProto{
 				Name: proto.String("protocol"), JsonName: proto.String("protocol"), Number: proto.Int32(19),
 				Label: descriptorpb.FieldDescriptorProto_LABEL_OPTIONAL.Enum(),
@@ -141,6 +141,12 @@ func TestExistingDescriptorsPreserved(t *testing.T) {
 				Proto3Optional: proto.Bool(true), OneofIndex: proto.Int32(int32(len(want.OneofDecl))),
 			})
 			want.OneofDecl = append(want.OneofDecl, &descriptorpb.OneofDescriptorProto{Name: proto.String("_destination_id")})
+			want.Field = append(want.Field, &descriptorpb.FieldDescriptorProto{
+				Name: proto.String("application_id"), JsonName: proto.String("applicationId"), Number: proto.Int32(21),
+				Label: descriptorpb.FieldDescriptorProto_LABEL_OPTIONAL.Enum(), Type: descriptorpb.FieldDescriptorProto_TYPE_STRING.Enum(),
+				Proto3Optional: proto.Bool(true), OneofIndex: proto.Int32(int32(len(want.OneofDecl))),
+			})
+			want.OneofDecl = append(want.OneofDecl, &descriptorpb.OneofDescriptorProto{Name: proto.String("_application_id")})
 			for _, field := range want.Field {
 				if field.GetName() == "destination_agent_id" {
 					field.Options = &descriptorpb.FieldOptions{Deprecated: proto.Bool(true)}

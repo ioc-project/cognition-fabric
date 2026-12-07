@@ -71,6 +71,43 @@ def read(client, path):
     return response.json()
 
 
+@pytest.mark.parametrize(
+    "initial", [{}, {"application_id": None}, {"application_id": ""}, {"application_id": "noa-trip-planner-mas"}]
+)
+def test_application_id_roundtrip_updates_and_cfn_config(client, created_cfn, initial):
+    ws, cfn = created_cfn
+    path = create(client, ws, {"name": "Application identity", **initial})
+    saved = read(client, path)
+    mas_id = saved["id"]
+
+    def check(expected):
+        detail = read(client, path)
+        listed = next(row for row in read(client, path.rsplit("/", 1)[0])["systems"] if row["id"] == mas_id)
+        node = read(client, f"/api/cognition-fabric-nodes/{cfn}")
+        generated = next(
+            m for w in node["config"]["workspaces"] for m in w["multi_agentic_systems"] if m["id"] == mas_id
+        )
+        for value in (detail, listed, generated):
+            assert value["id"] == mas_id
+            assert value.get("application_id") == expected
+            if expected is not None:
+                assert "application_id" in value
+        if expected is None:
+            assert "application_id" not in detail
+        return detail
+
+    check(initial.get("application_id"))
+    assert client.put(path, json={"description": "Unrelated edit"}).status_code == 200
+    check(initial.get("application_id"))
+    for application_id in ("replacement-app", "", None):
+        response = client.put(path, json={"application_id": application_id})
+        assert response.status_code == 200, response.text
+        check(application_id)
+    response = client.put(path, json={"application_id": 42})
+    assert response.status_code == 422
+    check(None)
+
+
 def test_rich_roundtrip_and_reference_only_zero_fetch(client, created_workspace):
     with patch("requests.get", side_effect=AssertionError("No document fetch")):
         path = create(client, created_workspace)

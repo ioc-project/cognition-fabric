@@ -272,6 +272,10 @@ run in a separate Compose project.
    Custom identities can instead be supplied as upstream canonical JSON through
    `NOA_IDENTITY_FILE`; workload references must use this runtime's project and
    service names.
+   NOA's coordinator and agents retain `application_id=noa-trip-planner-mas`;
+   the declaration maps this tracing ID to the onboarded MAS. `NOA_MAS_ID` is the
+   CF UUID for Proxy enforcement and does not change tracing. See the
+   [two tracing identity options](../samples/noa-trip-planner-a2a/mas/README.md#match-the-mas-to-its-telemetry).
 4. If you selected Go Demo CE on the deployment stack, follow the
    [deployment policy setup](../deploy/README.md#noa-demo-ce-policy). For Go Demo
    CE started by a local task, copy [the policy example](noa-demo-ce.example.json)

@@ -1,5 +1,6 @@
 {
   "name": "NOA A2A Trip Planner",
+  "application_id": "noa-trip-planner-mas",
   "description": "HTTP A2A agents and MCP tools mediated by the Enforcement Proxy",
   "agents": [
     {

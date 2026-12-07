@@ -123,3 +123,14 @@ CFN sends both names with the same value so existing CE binaries still work.
 The current Demo and Template CEs read only `destination_id`; use them with the
 current CFN. Cognition Store findings retain their API key `destination_agent_id`,
 filled from the request's `destination_id`.
+
+CFN always populates `application_id` (optional wire field 21) with the MAS's
+declared Observe/SCOPE application identifier. When it is unset, empty or
+whitespace-only, CFN uses the canonical MAS UUID from `mas_id`. Nonblank values
+are forwarded verbatim. `mas_id` remains unchanged for CF routing and audits.
+This default does not establish that telemetry uses the UUID; onboarding must
+provide the existing application ID when it differs. The field is resolved from
+Management's live MAS record, without a new Proxy request field. It is also
+available in the expanded MAS read (`?metadata=true`) when configured; the
+default legacy read is unchanged. Older CFNs may omit this wire field and older
+CEs may ignore it. CEs choose how to use it for evidence queries.

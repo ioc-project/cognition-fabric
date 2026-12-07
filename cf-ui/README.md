@@ -141,6 +141,20 @@ This project uses third-party open source components. See [THIRD-PARTY-NOTICES](
 
 ## MAS metadata onboarding
 
+The optional **Application ID** field is available in create/edit Form views
+and as `application_id` in JSON. There are two ways to connect a MAS to its traces:
+
+- After creating the MAS, configure tracing to use its assigned UUID as
+  `application_id` and leave this field empty.
+- Keep an existing tracing `application_id` and enter the same value here,
+  either when creating the MAS or when editing it later.
+
+CFN sends the configured application ID to the CE, falling back to the MAS UUID
+when the field is empty. This field does not configure the tracing SDK.
+Unrelated edits preserve the stored value, including JSON null/omission.
+The [NOA onboarding guide](../samples/noa-trip-planner-a2a/mas/README.md#match-the-mas-to-its-telemetry)
+explains its tracing ID and the separate `NOA_MAS_ID` setting.
+
 Create and edit accept the full Management request as JSON. Form edits preserve
 opaque rich metadata, omit unchanged graph/inventory fields and send explicit
 clears. The fifth Topology tab displays the stored provided graph with directed

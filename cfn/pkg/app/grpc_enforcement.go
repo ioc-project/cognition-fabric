@@ -7,6 +7,7 @@ package app
 import (
 	"context"
 	"errors"
+	"strings"
 	"sync"
 	"time"
 	"unicode/utf8"
@@ -199,7 +200,12 @@ func (s *enforcementServer) GetDisposition(ctx context.Context, req *enforcement
 	defer casaClient.Close()
 
 	// Build Evaluate request
+	applicationID := req.Payload.MasId
+	if mas.ApplicationID != nil && strings.TrimSpace(*mas.ApplicationID) != "" {
+		applicationID = *mas.ApplicationID
+	}
 	casaReq := &cev1.EvaluateRequest{
+		ApplicationId:      proto.String(applicationID),
 		MasId:              req.Payload.MasId,
 		SourceAgentId:      req.Payload.SourceAgentId,
 		DestinationAgentId: effectiveDestination, //nolint:staticcheck // Dual-write the deprecated alias for existing CE implementations.

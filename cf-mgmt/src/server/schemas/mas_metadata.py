@@ -121,6 +121,9 @@ class ProvidedTopology(BaseModel):
 
 
 class MetadataWrite(BaseModel):
+    application_id: str | None = Field(
+        None, description="Observe/SCOPE application identifier; CFN uses the MAS UUID when unset or blank"
+    )
     metadata_schema_version: str | None = None
     tag: str | None = None
     version: str | None = None
@@ -170,6 +173,7 @@ class TopologySources(BaseModel):
 
 
 class MetadataRead(BaseModel):
+    application_id: str | None = Field(None, exclude_if=lambda v: v is None)
     # None means never supplied, [] means explicitly cleared. Keep this distinction.
     metadata_schema_version: str | None = Field(None, exclude_if=lambda v: v is None)
     tag: str | None = Field(None, exclude_if=lambda v: v is None)

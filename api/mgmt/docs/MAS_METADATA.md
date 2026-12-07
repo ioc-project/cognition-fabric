@@ -18,6 +18,18 @@ Directory references remain unresolved. Caller verification assertions remain
 claims. New lists distinguish omission (retain) from `[]` (clear) and reject null;
 nullable metadata scalars use null to clear.
 
+MAS onboarding also accepts an optional string `application_id`, the existing
+Observe/SCOPE application identifier (for example `noa-trip-planner-mas`). It is
+independent of CF's canonical MAS UUID and has no uniqueness or UUID requirement.
+Omitting it on update preserves the value; `null` clears it and empty strings
+are retained. Reads omit null values. CFN always sends `application_id` to the
+CE's Evaluate request, using the MAS UUID when the stored value is unset, empty
+or whitespace-only. Nonblank values are passed exactly as stored. This fallback
+does not discover or rename telemetry; declare the application's existing ID
+when it differs from the MAS UUID. Apply migration `mas_application_id_0011`
+through normal [Management startup/Alembic setup](../../../cf-mgmt/docs/DATABASE_MIGRATIONS.md#mas-application-id)
+before using this field.
+
 Re-sending or reordering unchanged documents/descriptions retains their
 `collected_at`. Caller content, references, format/version, provenance and
 extensions identify a snapshot; meaningful changes receive a new collection time.

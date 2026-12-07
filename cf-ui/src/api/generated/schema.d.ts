@@ -2024,6 +2024,8 @@ export interface components {
          *     }
          */
         MultiAgenticSystem: {
+            /** Application Id */
+            application_id?: string | null;
             /** Metadata Schema Version */
             metadata_schema_version?: string | null;
             /** Tag */
@@ -2082,6 +2084,11 @@ export interface components {
          * @description Schema for creating a new Multi-Agentic System
          */
         MultiAgenticSystemRequest: {
+            /**
+             * Application Id
+             * @description Observe/SCOPE application identifier; CFN uses the MAS UUID when unset or blank
+             */
+            application_id?: string | null;
             /** Metadata Schema Version */
             metadata_schema_version?: string | null;
             /** Tag */
@@ -2156,6 +2163,11 @@ export interface components {
          * @description Schema for updating a Multi-Agentic System
          */
         MultiAgenticSystemUpdate: {
+            /**
+             * Application Id
+             * @description Observe/SCOPE application identifier; CFN uses the MAS UUID when unset or blank
+             */
+            application_id?: string | null;
             /** Metadata Schema Version */
             metadata_schema_version?: string | null;
             /** Tag */

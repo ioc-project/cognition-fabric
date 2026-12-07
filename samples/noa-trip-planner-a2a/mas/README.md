@@ -9,6 +9,34 @@ attaches auto-associated Cognition Engines such as the default Template CE.
 For a manual association, switch to Form mode and select the CE before saving.
 Check the saved MAS for the intended enabled, online CE.
 
+## Match the MAS to its telemetry
+
+CF assigns a UUID when a MAS is onboarded. To let a CE find that MAS's telemetry,
+choose how the tracing SDK's `application_id` relates to the CF identity:
+
+- **Trace under the CF identity:** onboard the MAS first, then initialize tracing
+  with the returned UUID as its `application_id`. Leave the MAS's optional
+  `application_id` field unset, or clear a previously configured value; CFN
+  supplies the UUID to the CE.
+- **Keep the tracing identity:** continue using the application's existing
+  tracing `application_id` and save the same string in the MAS's `application_id`
+  field during onboarding or a later update. CFN supplies that value to the CE.
+
+The bundled NOA sample uses the second approach for its coordinator and agents.
+Their [Observe initialization](../src/noa_trip_planner/observability.py) uses
+`noa-trip-planner-mas`, so the declaration stores that value as `application_id`.
+The MCP tool server separately uses `noa-trip-planner-mcp`; the MAS
+`application_id` maps the coordinator/agent application.
+`NOA_MAS_ID` instead holds the CF-assigned UUID for Proxy enforcement; setting
+it does not change NOA's tracing application ID. The MAS `application_id` records
+the relationship and does not reconfigure the tracing SDK.
+
+For an existing MAS, edit `application_id` in Form or JSON after upgrading
+Management through its normal startup migrations. Omitting it on update
+preserves the value; clearing it restores the UUID fallback for CE requests.
+
+## Configure NOA
+
 Copy the MAS ID into `NOA_MAS_ID` and the ID of the declared MCP server
 (`mcp_servers[0].id`) into `NOA_MCP_SERVER_ID` in the monorepo root `.env`.
 The declaration includes the four networked agents, the model gateway

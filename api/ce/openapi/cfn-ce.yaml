@@ -648,6 +648,9 @@ components:
     ExpandedMASResponse:
       type: object
       properties:
+        application_id:
+          type: string
+          description: Configured Observe/SCOPE application identifier; omitted when unset.
         agents:
           type: array
           items:

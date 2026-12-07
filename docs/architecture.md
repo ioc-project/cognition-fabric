@@ -71,8 +71,11 @@ Management is authoritative for resource definitions and associations. CE/MAS
 associations determine which engines may be selected. An associated CE must
 belong to the CFN serving the MAS's workspace.
 
-CF assigns the canonical MAS ID during onboarding. Enforcement callers and CE
-evidence queries use that identity, and CFN uses it to resolve the workspace.
+CF assigns the canonical MAS ID during onboarding. Enforcement callers use that ID, and
+CFN uses it to resolve the workspace. An optional MAS `application_id` records
+the Observe/SCOPE application identifier separately. CFN passes it to CE Evaluate,
+falling back to the canonical MAS UUID when unset or blank; CEs choose how to
+use it in evidence queries.
 Callers use the agent and tool identities from the MAS declaration. For a
 disposition request, CFN checks that the source and destination identifiers are
 present and passes them unchanged to the selected CE for interpretation.

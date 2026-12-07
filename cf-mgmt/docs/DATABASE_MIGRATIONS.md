@@ -393,3 +393,17 @@ RFC 3339 UTC `Z`, with fractional seconds allowed.
 CE-supplied timestamps and opaque evidence retain their existing capture rules.
 See the [timestamp contract](../../docs/specs/utc-timestamps.md) for timestamp
 ownership, API formatting and UI display.
+
+## MAS application ID
+
+Revision `mas_application_id_0011` follows `utc_timestamps_0010` and adds one
+nullable Text `application_id` column to `multi_agentic_system`. Existing rows
+remain unset; IDs, configuration and timestamps are preserved. Apply it through
+normal Management startup or, after the [public standalone setup](../README.md#standalone-management-with-public-postgresql),
+run `uv run --locked alembic upgrade head` with the connection settings above.
+Upgrade Management before submitting the field or starting code that reads it.
+
+The optional value stores the application's existing Observe/SCOPE identifier.
+CFN fills CE Evaluate `application_id` from it, falling back to the MAS UUID
+when unset or blank. No agent or MCP telemetry columns are added. Downgrading
+this revision removes only the application ID column and its values.

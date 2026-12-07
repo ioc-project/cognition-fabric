@@ -15,7 +15,8 @@ The caller applies the returned disposition.
 The request's `payload` contains `mas_id`, `source_agent_id`,
 `destination_id` (or deprecated `destination_agent_id`), `trace_id`, and `span_id`. An optional top-level
 `extra` map carries string metadata. CFN forwards this map to the CE with the
-resolved workspace ID. The destination value may identify an agent, model
+resolved workspace ID and `application_id` (configured MAS value, or the canonical
+MAS UUID when unset or blank). The destination value may identify an agent, model
 gateway, or MCP server. CFN passes that identifier through to the CE. The
 response contains `action` and `modify`.
 

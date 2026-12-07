@@ -662,6 +662,9 @@ type EvaluateRequest struct {
 	// Agent, model endpoint or MCP server identity. Nonempty aliases must agree.
 	// CFN populates both names for compatibility with older CE binaries.
 	DestinationId *string `protobuf:"bytes,20,opt,name=destination_id,json=destinationId,proto3,oneof" json:"destination_id,omitempty"`
+	// Observe/SCOPE application identifier. CFN always sends the configured MAS
+	// application_id, or the canonical MAS UUID when unset or blank.
+	ApplicationId *string `protobuf:"bytes,21,opt,name=application_id,json=applicationId,proto3,oneof" json:"application_id,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -833,6 +836,13 @@ func (x *EvaluateRequest) GetProtocol() InteractionProtocol {
 func (x *EvaluateRequest) GetDestinationId() string {
 	if x != nil && x.DestinationId != nil {
 		return *x.DestinationId
+	}
+	return ""
+}
+
+func (x *EvaluateRequest) GetApplicationId() string {
+	if x != nil && x.ApplicationId != nil {
+		return *x.ApplicationId
 	}
 	return ""
 }
@@ -1101,7 +1111,7 @@ const file_ce_proto_ce_v1_ce_proto_rawDesc = "" +
 	"\vCheckResult\x12\x19\n" +
 	"\bcheck_id\x18\x01 \x01(\tR\acheckId\x12\x16\n" +
 	"\x06passed\x18\x02 \x01(\bR\x06passed\x12\x16\n" +
-	"\x06reason\x18\x03 \x01(\tR\x06reason\"\xec\a\n" +
+	"\x06reason\x18\x03 \x01(\tR\x06reason\"\xab\b\n" +
 	"\x0fEvaluateRequest\x12\x15\n" +
 	"\x06mas_id\x18\x01 \x01(\tR\x05masId\x12&\n" +
 	"\x0fsource_agent_id\x18\x02 \x01(\tR\rsourceAgentId\x124\n" +
@@ -1125,12 +1135,14 @@ const file_ce_proto_ce_v1_ce_proto_rawDesc = "" +
 	"\x12llm_selected_tools\x18\x10 \x03(\tR\x10llmSelectedTools\x12;\n" +
 	"\x05extra\x18\x11 \x03(\v2%.ioc.ce.v1.EvaluateRequest.ExtraEntryR\x05extra\x12:\n" +
 	"\bprotocol\x18\x13 \x01(\x0e2\x1e.ioc.ce.v1.InteractionProtocolR\bprotocol\x12*\n" +
-	"\x0edestination_id\x18\x14 \x01(\tH\x00R\rdestinationId\x88\x01\x01\x1a8\n" +
+	"\x0edestination_id\x18\x14 \x01(\tH\x00R\rdestinationId\x88\x01\x01\x12*\n" +
+	"\x0eapplication_id\x18\x15 \x01(\tH\x01R\rapplicationId\x88\x01\x01\x1a8\n" +
 	"\n" +
 	"ExtraEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
 	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01B\x11\n" +
-	"\x0f_destination_id\"\xde\x05\n" +
+	"\x0f_destination_idB\x11\n" +
+	"\x0f_application_id\"\xde\x05\n" +
 	"\x10EvaluateResponse\x12-\n" +
 	"\aoutcome\x18\x01 \x01(\x0e2\x13.ioc.ce.v1.DecisionR\aoutcome\x12E\n" +
 	"\rdenial_reason\x18\x02 \x01(\x0e2\x17.ioc.ce.v1.DenialReasonB\x02\x18\x01H\x00R\fdenialReason\x88\x01\x01\x12[\n" +

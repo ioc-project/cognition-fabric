@@ -269,6 +269,13 @@ This project uses third-party open source components. See [THIRD-PARTY-NOTICES](
 See [MAS metadata](../api/mgmt/docs/MAS_METADATA.md) for the optional Stage 3 contract,
 snapshot semantics, atomic reference validation and additive migration.
 
+To connect an onboarded MAS to its telemetry, either configure the tracing
+SDK's `application_id` with the UUID returned by onboarding and leave the MAS's
+optional `application_id` unset, or retain an existing tracing application ID
+and save it as `application_id` on MAS creation/update. CFN passes the configured
+value to the CE, using the MAS UUID when unset or blank. Saving the field does
+not reconfigure the application's tracing SDK.
+
 Management API documentation is generated locally into
 [the canonical schema](../api/mgmt/openapi/openapi.json). Run
 `task generate-openapi-spec` or the nonmutating `task check-openapi-spec` from

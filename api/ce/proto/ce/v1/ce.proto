@@ -160,6 +160,9 @@ message EvaluateRequest {
   // Agent, model endpoint or MCP server identity. Nonempty aliases must agree.
   // CFN populates both names for compatibility with older CE binaries.
   optional string destination_id = 20;
+  // Observe/SCOPE application identifier. CFN always sends the configured MAS
+  // application_id, or the canonical MAS UUID when unset or blank.
+  optional string application_id = 21;
 }
 
 // Response for the Evaluate RPC

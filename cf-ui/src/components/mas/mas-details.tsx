@@ -354,6 +354,24 @@ export default function MASDetailsPage() {
                               <span className="text-sm text-foreground">{mas?.name || '-'}</span>
                             )}
                           </InfoRow>
+                          <InfoRow label="Application ID">
+                            {isEditMode ? (
+                              <FormField
+                                control={form.control}
+                                name="application_id"
+                                render={({field}) => (
+                                  <FormItem className="flex-1 space-y-1">
+                                    <FormControl>
+                                      <Input {...field} placeholder="Defaults to the MAS ID" className="h-8 text-sm" />
+                                    </FormControl>
+                                    <FormMessage />
+                                  </FormItem>
+                                )}
+                              />
+                            ) : (
+                              <span className="text-sm text-foreground">{mas?.application_id?.trim() ? mas.application_id : 'Uses MAS ID'}</span>
+                            )}
+                          </InfoRow>
                           <InfoRow label="Description">
                             {isEditMode ? (
                               <FormField

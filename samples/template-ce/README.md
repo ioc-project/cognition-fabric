@@ -59,9 +59,14 @@ Authorization decision for an in-scope MAS action.
 
 **Request:** `EvaluateRequest`
 - `mas_id`, `source_agent_id`, `destination_id`, `trace_id`, `span_id`
+- `application_id` - CFN always sends the configured MAS application identifier,
+  or the MAS UUID when unset or blank.
 - `protocol` - optional UNSPECIFIED, LLM, A2A or MCP metadata; configured decisions remain unchanged.
 - `action_class` - MCP_TOOL_CALL, A2A_DELEGATION, AGENT_RESPONSE
 - `direction` - REQUEST, RESPONSE
+
+The `[Evaluate] Received request` log includes `application_id` alongside the
+MAS, source/destination and trace/span IDs for correlation with SCOPE.
 
 **Response:** `EvaluateResponse`
 - `outcome` - ALLOW, DENY, MODIFY
