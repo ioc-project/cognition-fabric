@@ -43,6 +43,15 @@ enum InteractionProtocol {
   INTERACTION_PROTOCOL_MCP = 3;
 }
 
+// Direction identifies the request or reply phase of the caller/callee interaction.
+// Source/destination identify the initiating caller/callee for both phases;
+// they are not swapped for a response. Notifications are not implicitly responses.
+enum Direction {
+  DIRECTION_UNSPECIFIED = 0;
+  DIRECTION_REQUEST = 1;
+  DIRECTION_RESPONSE = 2;
+}
+
 // GetDispositionPayload contains the reference identifiers for the interaction.
 message GetDispositionPayload {
   // MAS identifier (UUID format)
@@ -63,6 +72,10 @@ message GetDispositionPayload {
   // Agent, model endpoint or MCP server identity. Falls back to the legacy alias.
   // Nonempty aliases must agree; at least one destination is required.
   optional string destination_id = 7;
+  // Optional caller classification. CFN always assigns the corresponding CE
+  // direction; omission, explicit zero and unknown values become UNSPECIFIED.
+  // Direction is never inferred from protocol, identifiers or message content.
+  optional Direction direction = 8;
 }
 
 // GetDispositionResponse contains the enforcement disposition.
@@ -225,6 +238,9 @@ message AuditRecord {
   // Generic destination identity. Variant-specific missing-identity exceptions
   // still apply. Presence preserves unchanged legacy serialization and retries.
   optional string destination_id = 29;
+  // Optional producer evidence, retained as submitted without inference.
+  // Absence preserves legacy JSON serialization and identical retries.
+  optional Direction direction = 30;
 }
 
 // AppendAuditRecordRequest carries one complete, final mediated-item record.

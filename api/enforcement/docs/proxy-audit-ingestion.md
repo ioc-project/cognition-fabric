@@ -211,6 +211,39 @@ Proxy `AuditRecord.protocol` remains a producer-defined string, including
 historical values such as `http`; CFN does not rewrite or reclassify it during
 `AppendAuditRecord`, replay, or audit reads.
 
+### Direction
+
+Optional `GetDispositionPayload.direction` (field 8) uses `Direction`:
+UNSPECIFIED (0), REQUEST (1), RESPONSE (2). CFN always assigns the existing CE
+`EvaluateRequest.direction` field 6. Omission, explicit zero and unknown values
+(including negatives) become UNSPECIFIED. The existing CE field is a proto3
+scalar: zero may be omitted on the wire and still means UNSPECIFIED to receivers.
+CFN never infers direction from protocol, identifiers, action class or content.
+
+For A calling B, source=A and destination=B for both phases: REQUEST is A's
+request; RESPONSE is B's reply to that request. A new call initiated by B uses
+source=B, destination=A and REQUEST. MCP tool replies likewise keep the calling
+agent as source and MCP server as destination. CFN does not swap identifiers.
+The Proxy classifies the intercepted operation; an independent notification or
+callback is not automatically RESPONSE because its sender was the callee.
+
+CFN's own audit stores `direction: "request"` or `"response"`; unknown/unspecified
+direction omits this field. Mapping happens before validation and Management
+lookup so known direction survives failure audits. Historical rows are unchanged.
+This branch transports metadata; policy coverage filtering is separate work.
+
+Proxy `AuditRecord.direction` (optional field 30) uses the same enum, but is
+producer evidence. CFN stores its original value and presence, including explicit
+zero or future unknown enum numbers, without normalization or inference from
+observation variants. Its stored JSON uses original enum names (or numeric
+unknown values), as with other Proxy enum fields. Legacy records without it
+remain omitted under JSON encoding and identical retries remain equivalent;
+changing direction under the same producer ID is a conflicting retry.
+Retry comparison also recognizes direction previously retained as unknown wire
+data by an older CFN schema, without rewriting the stored historical JSON.
+
+### Destination aliases
+
 Optional `destination_id` is field 7 on GetDispositionPayload and field 29 on
 AuditRecord. Deprecated `destination_agent_id` keeps its existing field numbers.
 CFN accepts either nonempty name, accepts equal aliases and rejects conflicting

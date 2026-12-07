@@ -47,6 +47,7 @@ type DispositionInformation struct {
 	TraceID            string             `json:"trace_id"`
 	SpanID             string             `json:"span_id"`
 	Protocol           string             `json:"protocol,omitempty"`
+	Direction          string             `json:"direction,omitempty"`
 	CEName             string             `json:"ce_name,omitempty"`
 	CEVersion          string             `json:"ce_version,omitempty"`
 	CEInvoked          bool               `json:"ce_invoked"`

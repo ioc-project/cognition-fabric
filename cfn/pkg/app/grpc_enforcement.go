@@ -70,6 +70,7 @@ func (s *enforcementServer) GetDisposition(ctx context.Context, req *enforcement
 	payload := req.GetPayload()
 	effectiveDestination, destinationErr := destination.Resolve(payload.GetDestinationId(), payload.GetDestinationAgentId())
 	ceProtocol, protocolName := mapInteractionProtocol(payload.GetProtocol())
+	ceDirection, directionName := mapInteractionDirection(payload.GetDirection())
 	info := audit.DispositionInformation{
 		Action:             audit.DispositionAction,
 		MASID:              payload.GetMasId(),
@@ -79,6 +80,7 @@ func (s *enforcementServer) GetDisposition(ctx context.Context, req *enforcement
 		TraceID:            payload.GetTraceId(),
 		SpanID:             payload.GetSpanId(),
 		Protocol:           protocolName,
+		Direction:          directionName,
 		FailureCategory:    audit.FailureInvalidRequest,
 	}
 	var selectedCEID string
@@ -231,6 +233,7 @@ func (s *enforcementServer) GetDisposition(ctx context.Context, req *enforcement
 		WorkspaceId:        workspaceID,
 		Extra:              req.Extra,
 		Protocol:           ceProtocol,
+		Direction:          ceDirection,
 	}
 
 	// Call CASA CE Evaluate RPC
@@ -259,6 +262,19 @@ func (s *enforcementServer) GetDisposition(ctx context.Context, req *enforcement
 		Action: action,
 		Modify: modify,
 	}, nil
+}
+
+// mapInteractionDirection never guesses a request/reply phase. Unknown enum
+// values follow the same compatibility behavior as an omitted classification.
+func mapInteractionDirection(direction enforcementv1.Direction) (cev1.Direction, string) {
+	switch direction {
+	case enforcementv1.Direction_DIRECTION_REQUEST:
+		return cev1.Direction_DIRECTION_REQUEST, "request"
+	case enforcementv1.Direction_DIRECTION_RESPONSE:
+		return cev1.Direction_DIRECTION_RESPONSE, "response"
+	default:
+		return cev1.Direction_DIRECTION_UNSPECIFIED, ""
+	}
 }
 
 // mapInteractionProtocol keeps the two public contracts independent and assigns

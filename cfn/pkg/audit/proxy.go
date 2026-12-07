@@ -111,6 +111,20 @@ func DecodeProxyInformation(raw []byte) (*api.AuditRecord, error) {
 		return nil, err
 	}
 	visitMessages(record.ProtoReflect(), "", func(path string, m protoreflect.Message) { m.SetUnknown(unknown[path]) })
+	if len(unknown) != 0 {
+		// A field retained as unknown by an older receiver may now be known.
+		// Decode the complete wire value with the current schema so identical
+		// retries compare equally across upgrades; future fields stay unknown.
+		wire, err := proto.Marshal(record)
+		if err != nil {
+			return nil, err
+		}
+		current := new(api.AuditRecord)
+		if err := proto.Unmarshal(wire, current); err != nil {
+			return nil, err
+		}
+		return current, nil
+	}
 	return record, nil
 }
 

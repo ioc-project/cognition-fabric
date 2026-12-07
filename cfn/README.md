@@ -191,7 +191,8 @@ grpcurl -plaintext -d '{
     "destination_id": "agent-2",
     "trace_id": "11111111111111111111111111111111",
     "span_id": "2222222222222222",
-    "protocol": "INTERACTION_PROTOCOL_A2A"
+    "protocol": "INTERACTION_PROTOCOL_A2A",
+    "direction": "DIRECTION_REQUEST"
   }
 }' localhost:9003 ioc.cf.enforcement.v1.Enforcement/GetDisposition
 ```
@@ -205,6 +206,12 @@ request and its own audit. Known explicit protocols take precedence. Unknown,
 ambiguous or unavailable classifications stay unspecified; no additional
 Management lookup or request rejection is introduced. Proxy audit evidence is
 stored without reclassifying its protocol.
+
+Optional `direction` is UNSPECIFIED (0), REQUEST (1) or RESPONSE (2). CFN always
+assigns the CE direction, mapping omission/zero/unknown values to UNSPECIFIED
+without inference. Responses keep the initiating caller/callee IDs; CFN does
+not swap them. CFN audit includes known direction as `request`/`response`;
+optional Proxy audit direction retains the original producer value and presence.
 
 **Regenerating gRPC code:**
 

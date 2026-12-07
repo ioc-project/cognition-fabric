@@ -4,9 +4,14 @@ Every interface crossing the CF boundary lives here, grouped by audience.
 The api/ Go module is versioned independently with api/vX.Y.Z tags; its current
 version metadata is 1.0.0. The Go module path is
 `github.com/ioc-project/cognition-fabric/api`. Existing protobuf packages and
-wire contracts are unchanged. Local CFN and Demo CE builds use the API module in
+field numbers are preserved. Local CFN and Demo CE builds use the API module in
 this checkout. See [component releases](../docs/releases.md) for version metadata
 and tagging.
+
+Enforcement `GetDispositionPayload.direction` is optional (field 8). CFN always
+assigns the existing CE `EvaluateRequest.direction` field 6, using UNSPECIFIED for
+omitted or unknown values. Optional Proxy `AuditRecord.direction` (field 30) is
+retained as producer evidence. See [direction semantics and compatibility](enforcement/docs/proxy-audit-ingestion.md#direction).
 
 | Contract | Implementer | Caller | Stability and audience |
 | --- | --- | --- | --- |

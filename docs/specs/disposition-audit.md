@@ -31,6 +31,7 @@ CFN-only enum. No Proxy ingestion endpoint or Proxy event writer is included.
 | `mas_id`, `source_agent_id` | Existing request identifiers. |
 | `destination_id`, `destination_agent_id` | Effective destination and its deprecated alias; both stored on valid requests. |
 | `protocol` | Effective `llm`, `a2a` or `mcp`: known explicit value, or A2A/MCP inferred for an omitted/zero value from MAS destination inventory; omitted when unresolved or an unknown nonzero enum. |
+| `direction` | Caller-supplied `request` or `response`, mapped to the same CE direction; omitted for absent/zero/unknown values. Never inferred. Initialized before validation so known direction survives failure audits. |
 | `trace_id`, `span_id` | Original request correlation, subject to the capture bounds below. |
 | `ce_name`, `ce_version` | Optional snapshots from the selected CE's existing Management association. |
 | `ce_invoked` | True immediately before attempting Evaluate, false for connection and other earlier failures. |

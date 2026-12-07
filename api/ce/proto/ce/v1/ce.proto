@@ -47,7 +47,8 @@ enum ActionClass {
   ACTION_CLASS_AGENT_RESPONSE = 3;   // Agent response
 }
 
-// Direction of the action being inspected
+// Request/reply phase of the caller/callee interaction. Source/destination
+// identify the initiating caller/callee for both phases; responses do not swap IDs.
 enum Direction {
   DIRECTION_UNSPECIFIED = 0;
   DIRECTION_REQUEST = 1;   // Request direction (before callee sees it)
@@ -133,7 +134,9 @@ message EvaluateRequest {
 
   // Action classification
   ActionClass action_class = 5;       // Type of action being evaluated
-  Direction direction = 6;            // REQUEST or RESPONSE direction
+  // CFN always assigns this field. Omitted/zero/unknown caller direction becomes
+  // UNSPECIFIED; CFN never infers it. Proto3 may omit the zero value on the wire.
+  Direction direction = 6;
 
   // Context for semantic checks
   string original_intent = 7;         // The input that opened the thread

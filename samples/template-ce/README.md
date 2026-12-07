@@ -63,12 +63,16 @@ Authorization decision for an in-scope MAS action.
   or the MAS UUID when unset or blank.
 - `protocol` - optional UNSPECIFIED, LLM, A2A or MCP metadata; configured decisions remain unchanged.
 - `action_class` - MCP_TOOL_CALL, A2A_DELEGATION, AGENT_RESPONSE
-- `direction` - REQUEST, RESPONSE
+- `direction` - UNSPECIFIED, REQUEST or RESPONSE. CFN always assigns the value;
+  an omitted or unknown caller classification becomes UNSPECIFIED. Source and
+  destination keep the initiating caller/callee IDs on both phases.
 
-The `[Evaluate] Received request` log includes `application_id` and `protocol`
+The `[Evaluate] Received request` log includes `application_id`, `direction` and `protocol`
 alongside the MAS, source/destination and trace/span IDs for correlation with
 SCOPE. Protocol is logged as its enum name (for example,
-`protocol=INTERACTION_PROTOCOL_MCP`); unknown enum values are logged numerically.
+`protocol=INTERACTION_PROTOCOL_MCP`); direction is likewise logged as
+`direction=DIRECTION_REQUEST`, `DIRECTION_RESPONSE` or `DIRECTION_UNSPECIFIED`.
+Future unknown protocol/direction enum values are logged numerically.
 
 **Response:** `EvaluateResponse`
 - `outcome` - ALLOW, DENY, MODIFY

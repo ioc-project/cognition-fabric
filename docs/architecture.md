@@ -120,6 +120,12 @@ ambiguous destinations leave it unspecified; unknown nonzero enum values also
 stay unspecified. This uses the existing Management fetch. CFN sends and audits
 the same effective protocol; separately submitted Proxy evidence is unchanged.
 
+Optional caller direction classifies a request or its reply. CFN always assigns
+the existing CE direction field; missing, zero and unknown values become
+UNSPECIFIED without inference. Source/destination remain the initiating
+caller/callee for either phase. CFN audits known request/response direction;
+optional Proxy audit direction is retained as producer evidence without rewriting.
+
 Each CE registers a type. `CASA` is the enforcement type, and `DETECTIVE` is the
 investigation and analysis type. CFN resolves the assigned workspace and fetches
 current MAS/CE state. It selects the first eligible `CASA` CE in the association

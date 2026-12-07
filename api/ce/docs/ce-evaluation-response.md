@@ -113,6 +113,16 @@ storage and historical records.
 
 ## Request metadata
 
+CFN always assigns the existing `direction` (field 6): DIRECTION_UNSPECIFIED (0),
+DIRECTION_REQUEST (1) or DIRECTION_RESPONSE (2), from the optional incoming
+GetDisposition direction. Omitted, zero and unknown caller values become
+UNSPECIFIED. This existing proto3 scalar may omit zero in serialization; the CE
+still reads UNSPECIFIED. Direction is not inferred and identifiers are not swapped:
+source/destination identify the initiating caller/callee on requests and replies.
+For A calling B, RESPONSE refers to B's reply to A, with source=A/destination=B.
+An independent B-to-A call is a new REQUEST. Template CE logs the received enum
+beside correlation IDs. See the [direction contract](../../enforcement/docs/proxy-audit-ingestion.md#direction).
+
 CFN supplies `protocol` (field 19): UNSPECIFIED (0), LLM (1), A2A (2) or MCP (3).
 A known explicit caller value takes precedence. For omitted/zero caller values,
 CFN infers A2A or MCP from the effective destination's exact runtime-agent or MCP

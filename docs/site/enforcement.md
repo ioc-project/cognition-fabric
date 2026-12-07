@@ -40,6 +40,14 @@ Proxy-submitted audit records retain their original protocol. CFN forwards both
 equal destination names to the CE and rejects conflicting aliases. See the
 [request metadata contract](https://github.com/ioc-project/cognition-fabric/blob/main/api/enforcement/docs/proxy-audit-ingestion.md#protocol-and-destination-metadata).
 
+Optional `direction` is UNSPECIFIED (0), REQUEST (1) or RESPONSE (2). CFN always
+assigns the corresponding CE direction; missing, zero and unknown values become
+UNSPECIFIED. It never infers direction. Source/destination remain the initiating
+caller/callee for both phases: A's call to B and B's reply both identify A/B,
+with different direction values. An independently initiated B-to-A call is a new
+request. CFN's audit records known direction as `request`/`response` and otherwise
+omits it. Template CE logs direction next to the request's correlation IDs.
+
 ## Record the result
 
 The Proxy can submit finalized evidence through the separate
@@ -48,6 +56,9 @@ The Proxy can submit finalized evidence through the separate
 protocol and route. For final mediation, `returned_disposition`,
 `applied_outcome`, and `upstream_invocation` capture the decision and what
 happened when the Proxy applied it.
+
+Optional Proxy audit `direction` retains the producer's original enum and
+presence; CFN does not infer it or rewrite historical records.
 
 CFN returns the `audit_record_id` after storing the record. An identical retry
 returns the same acknowledgment without creating another row. CFN rejects

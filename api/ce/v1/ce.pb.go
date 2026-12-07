@@ -139,7 +139,8 @@ func (ActionClass) EnumDescriptor() ([]byte, []int) {
 	return file_ce_proto_ce_v1_ce_proto_rawDescGZIP(), []int{1}
 }
 
-// Direction of the action being inspected
+// Request/reply phase of the caller/callee interaction. Source/destination
+// identify the initiating caller/callee for both phases; responses do not swap IDs.
 type Direction int32
 
 const (
@@ -640,7 +641,9 @@ type EvaluateRequest struct {
 	SpanId             string `protobuf:"bytes,18,opt,name=span_id,json=spanId,proto3" json:"span_id,omitempty"`                                      // Span ID for the specific operation within the trace
 	// Action classification
 	ActionClass ActionClass `protobuf:"varint,5,opt,name=action_class,json=actionClass,proto3,enum=ioc.ce.v1.ActionClass" json:"action_class,omitempty"` // Type of action being evaluated
-	Direction   Direction   `protobuf:"varint,6,opt,name=direction,proto3,enum=ioc.ce.v1.Direction" json:"direction,omitempty"`                          // REQUEST or RESPONSE direction
+	// CFN always assigns this field. Omitted/zero/unknown caller direction becomes
+	// UNSPECIFIED; CFN never infers it. Proto3 may omit the zero value on the wire.
+	Direction Direction `protobuf:"varint,6,opt,name=direction,proto3,enum=ioc.ce.v1.Direction" json:"direction,omitempty"`
 	// Context for semantic checks
 	OriginalIntent string   `protobuf:"bytes,7,opt,name=original_intent,json=originalIntent,proto3" json:"original_intent,omitempty"` // The input that opened the thread
 	TaskIntent     string   `protobuf:"bytes,8,opt,name=task_intent,json=taskIntent,proto3" json:"task_intent,omitempty"`             // Extracted task from the conversation

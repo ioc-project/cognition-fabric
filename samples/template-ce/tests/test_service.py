@@ -100,6 +100,20 @@ class TestEvaluateRPC:
         response = stub.Evaluate(make_request())
         assert response.timestamp != ""
 
+    @pytest.mark.parametrize("direction,expected", [
+        (ce_pb2.DIRECTION_UNSPECIFIED, "DIRECTION_UNSPECIFIED"),
+        (ce_pb2.DIRECTION_REQUEST, "DIRECTION_REQUEST"),
+        (ce_pb2.DIRECTION_RESPONSE, "DIRECTION_RESPONSE"),
+        (99, "99"),
+    ])
+    def test_logs_received_direction(self, stub, caplog, direction, expected):
+        request = make_request(direction=direction)
+        with caplog.at_level(logging.INFO, logger="service"):
+            response = stub.Evaluate(request, timeout=5)
+        assert response.outcome == ce_pb2.DECISION_ALLOW
+        assert f"direction={expected} " in caplog.text
+        assert f"trace_id={request.trace_id}" in caplog.text
+
     def test_mcp_tool_call(self, stub):
         """Test Evaluate with MCP_TOOL_CALL."""
         response = stub.Evaluate(make_request(
