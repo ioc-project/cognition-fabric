@@ -38,7 +38,7 @@ pull policy during startup.
 
 Set `DEPLOY_ENFORCEMENT=envoy` in root `.env` to start the Envoy overlay with
 `task deploy:up`. Complete the [Envoy setup](enforcement/envoy/README.md) first.
-Use `shadi` for the SHADi overlay or leave the value empty for the base stack.
+Leave the value empty for the base stack.
 Override the setting for one run with `DEPLOY_ENFORCEMENT= task deploy:up`.
 To change the CE or enforcement flavor, run `task deploy:down` before bringing
 the deployment back up with the new selection.
@@ -108,8 +108,7 @@ Compose. Proxy components also accept full `image@sha256:...` references:
   `CF_TEMPLATE_CE_TAG`. The registry defaults to `ghcr.io/ioc-project`.
   The database stays pinned to `0.2.0`, and CF application tags default to `latest`.
 - Enforcement Proxy services use `PROXY_REGISTRY`, which defaults to
-  `ghcr.io/ioc-project`. The packages are `ioc-sidecar`, `ioc-wasm`, and
-  `ioc-shadi-verifier`, with tags defaulting to `latest`.
+  `ghcr.io/ioc-project`. The packages are `ioc-sidecar` and `ioc-wasm`, with tags defaulting to `latest`.
   See [Proxy image overrides](enforcement/README.md#proxy-images).
 - SCOPE images: `SCOPE_REGISTRY` defaults to `ghcr.io/ioc-project/container-images`.
   `norm` uses `scope-norm-worker` with `SCOPE_IMG_TAG`.
@@ -198,15 +197,9 @@ Verify the CE is online in Management and associate it with the intended MAS.
 
 ### Enforcement (optional)
 
-[`enforcement/`](enforcement/) holds two optional flavors, `envoy` (Envoy with the
-Go sidecar and Wasm filters) and `shadi` (the sender-authorization verifier), each
-with a Compose overlay and example configs. Enable either overlay explicitly.
-Follow the selected [setup guide](enforcement/README.md), then set
-`DEPLOY_ENFORCEMENT=envoy` or `DEPLOY_ENFORCEMENT=shadi` and run `task deploy:up`.
-For direct Make, use `make -C deploy up enforcement=envoy` or
-`make -C deploy up enforcement=shadi`. Both adapters use CFN directly for
-decisions and audits. Their default examples start unprovisioned and reject
-protected traffic. Attaching/activating a MAS is a
+Follow the [Envoy setup guide](enforcement/README.md), then run
+`DEPLOY_ENFORCEMENT=envoy task deploy:up` or `make -C deploy up enforcement=envoy`.
+Envoy calls CFN for decisions and audits. Its example starts unprovisioned and rejects protected traffic. Attaching/activating a MAS is a
 developer workflow. For native NOA A2A, follow the
 [onboarding and Task setup](../dev/README.md#noa-onboarding-and-proxy-mode).
 

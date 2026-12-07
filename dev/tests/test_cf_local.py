@@ -516,8 +516,8 @@ class LocalLauncherTests(unittest.TestCase):
             ("empty", "DEPLOY_PULL=\n", {}, [["pull"], ["up"]], True),
             ("envoy", "DEPLOY_PULL=true\nDEPLOY_ENFORCEMENT=envoy\n", {},
              [["pull", "enforcement=envoy"], ["up", "enforcement=envoy"]], True),
-            ("shell opt-out", "DEPLOY_PULL=true\nDEPLOY_ENFORCEMENT=shadi\n",
-             {"DEPLOY_PULL": "false"}, [["up", "enforcement=shadi"]], True),
+            ("shell opt-out", "DEPLOY_PULL=true\nDEPLOY_ENFORCEMENT=envoy\n",
+             {"DEPLOY_PULL": "false"}, [["up", "enforcement=envoy"]], True),
             ("dotenv opt-out", "DEPLOY_PULL=false\n", {}, [["up"]], True),
             ("invalid", "DEPLOY_PULL=never\n", {}, [], False),
             ("pull failure", "", {"MOCK_PULL_EXIT": "7"}, [["pull"]], False),
@@ -599,7 +599,7 @@ class ImageComposeTests(unittest.TestCase):
                    if key in os.environ}
             command = ["docker", "compose", "--env-file", str(root / ".env"),
                        "-f", str(deployment / "docker-compose.yml")]
-            for flavor in (None, "envoy", "shadi", "local"):
+            for flavor in (None, "envoy", "local"):
                 with self.subTest(flavor=flavor):
                     args = list(command)
                     if flavor == "local":
@@ -627,8 +627,7 @@ class ImageComposeTests(unittest.TestCase):
                     self.assertEqual(services["ioc-scale-db"]["image"],
                                      "ghcr.io/ioc-project/ioc-scale-db:0.2.0")
                     for name in ("ioc-scale-enforcement-proxy-sidecar-installer",
-                                 "ioc-scale-enforcement-proxy-wasm-installer",
-                                 "ioc-scale-enforcement-proxy-shadi-verifier"):
+                                 "ioc-scale-enforcement-proxy-wasm-installer"):
                         if name in services:
                             self.assertTrue(services[name]["image"].startswith("ghcr.io/ioc-project/"))
                     api = services["ioc-analytics-api"]
@@ -691,36 +690,30 @@ class ImageComposeTests(unittest.TestCase):
                 "ioc-scale-cfn-svc": "ioc-scale-cfn-svc:latest",
                 "ioc-scale-cf-demo-ce": "ioc-scale-cf-demo-ce/demo-ce:latest",
             }
-            for flavor in ("envoy", "shadi"):
-                overlay = deployment / "enforcement" / flavor / "compose.yaml"
-                overlay.parent.mkdir(parents=True)
-                shutil.copyfile(ROOT_DIR / "deploy/enforcement" / flavor / "compose.yaml", overlay)
-                for overrides, cf_registry, proxy_registry in cases:
-                    with self.subTest(flavor=flavor, overrides=overrides):
-                        result = subprocess.run(
-                            ["docker", "compose", "--env-file", str(envfile),
-                             "-f", str(deployment / "docker-compose.yml"), "-f", str(overlay),
-                             "config", "--format", "json"],
-                            env=base_env | overrides, capture_output=True, text=True,
-                        )
-                        self.assertEqual(result.returncode, 0, result.stderr)
-                        services = json.loads(result.stdout)["services"]
-                        for name, suffix in cf_images.items():
-                            self.assertEqual(services[name]["image"], f"{cf_registry}/{suffix}")
-                        if flavor == "envoy":
-                            proxy_images = {
-                                "ioc-scale-enforcement-proxy-sidecar-installer": "ioc-sidecar",
-                                "ioc-scale-enforcement-proxy-wasm-installer": "ioc-wasm",
-                            }
-                        else:
-                            proxy_images = {
-                                "ioc-scale-enforcement-proxy-shadi-verifier": "ioc-shadi-verifier",
-                            }
-                        for name, repository in proxy_images.items():
-                            self.assertEqual(services[name]["image"],
-                                             f"{proxy_registry}/{repository}:latest")
-                        self.assertTrue(services["ioc-analytics-api"]["image"].startswith(
-                            "ghcr.io/ioc-project/container-images/"))
+            overlay = deployment / "enforcement" / "envoy" / "compose.yaml"
+            overlay.parent.mkdir(parents=True)
+            shutil.copyfile(ROOT_DIR / "deploy/enforcement" / "envoy" / "compose.yaml", overlay)
+            for overrides, cf_registry, proxy_registry in cases:
+                with self.subTest(overrides=overrides):
+                    result = subprocess.run(
+                        ["docker", "compose", "--env-file", str(envfile),
+                         "-f", str(deployment / "docker-compose.yml"), "-f", str(overlay),
+                         "config", "--format", "json"],
+                        env=base_env | overrides, capture_output=True, text=True,
+                    )
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                    services = json.loads(result.stdout)["services"]
+                    for name, suffix in cf_images.items():
+                        self.assertEqual(services[name]["image"], f"{cf_registry}/{suffix}")
+                    proxy_images = {
+                        "ioc-scale-enforcement-proxy-sidecar-installer": "ioc-sidecar",
+                        "ioc-scale-enforcement-proxy-wasm-installer": "ioc-wasm",
+                    }
+                    for name, repository in proxy_images.items():
+                        self.assertEqual(services[name]["image"],
+                                         f"{proxy_registry}/{repository}:latest")
+                    self.assertTrue(services["ioc-analytics-api"]["image"].startswith(
+                        "ghcr.io/ioc-project/container-images/"))
 
     def test_scope_image_defaults_and_overrides(self):
         with tempfile.TemporaryDirectory() as temporary:
