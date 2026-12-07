@@ -339,7 +339,7 @@ func (ContextSufficiency) EnumDescriptor() ([]byte, []int) {
 	return file_ce_proto_ce_v1_ce_proto_rawDescGZIP(), []int{5}
 }
 
-// InteractionProtocol is metadata independent of action_class and destination ID.
+// InteractionProtocol classifies the interaction separately from action_class.
 type InteractionProtocol int32
 
 const (
@@ -657,7 +657,9 @@ type EvaluateRequest struct {
 	LlmSelectedTools []string `protobuf:"bytes,16,rep,name=llm_selected_tools,json=llmSelectedTools,proto3" json:"llm_selected_tools,omitempty"` // Tools the LLM actually selected
 	// Additional metadata
 	Extra map[string]string `protobuf:"bytes,17,rep,name=extra,proto3" json:"extra,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"` // Additional headers/metadata
-	// Optional classification forwarded by CFN. Legacy callers omit this field.
+	// CFN forwards a known explicit classification, or infers A2A/MCP for an
+	// omitted/zero caller value from the MAS destination inventory. An unresolved
+	// destination or unknown nonzero caller value remains unspecified.
 	Protocol InteractionProtocol `protobuf:"varint,19,opt,name=protocol,proto3,enum=ioc.ce.v1.InteractionProtocol" json:"protocol,omitempty"`
 	// Agent, model endpoint or MCP server identity. Nonempty aliases must agree.
 	// CFN populates both names for compatibility with older CE binaries.

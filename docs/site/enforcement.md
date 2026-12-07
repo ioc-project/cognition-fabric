@@ -30,9 +30,15 @@ response contains `action` and `modify`.
 CFN returns a gRPC error when no CE is eligible or an evaluation fails.
 Message injection is planned.
 
-Optional `protocol` is UNSPECIFIED (0), LLM (1), A2A (2) or MCP (3); omitted and
-unknown values are unspecified. CFN forwards both equal destination names to the
-CE and rejects conflicting aliases. See the [request metadata contract](https://github.com/ioc-project/cognition-fabric/blob/main/api/enforcement/docs/proxy-audit-ingestion.md#protocol-and-destination-metadata).
+Optional `protocol` is UNSPECIFIED (0), LLM (1), A2A (2) or MCP (3). Known explicit
+values take precedence. When omitted/zero, CFN uses the already-fetched MAS
+inventory: an exact destination match to an agent's runtime `agent_id` infers A2A;
+a match to an MCP server's `id` infers MCP. Missing/malformed inventories,
+unmatched or ambiguous IDs, and unknown nonzero enum values remain unspecified.
+CFN uses the same resolved protocol for the CE request and its own audit;
+Proxy-submitted audit records retain their original protocol. CFN forwards both
+equal destination names to the CE and rejects conflicting aliases. See the
+[request metadata contract](https://github.com/ioc-project/cognition-fabric/blob/main/api/enforcement/docs/proxy-audit-ingestion.md#protocol-and-destination-metadata).
 
 ## Record the result
 

@@ -35,7 +35,7 @@ message GetDispositionRequest {
   GetDispositionPayload payload = 2;
 }
 
-// InteractionProtocol classifies the interaction independently of its destination ID.
+// InteractionProtocol classifies the interaction separately from action semantics.
 enum InteractionProtocol {
   INTERACTION_PROTOCOL_UNSPECIFIED = 0;
   INTERACTION_PROTOCOL_LLM = 1;
@@ -55,8 +55,10 @@ message GetDispositionPayload {
   string trace_id = 4;
   // Span ID for identifying the specific operation within the trace
   string span_id = 5;
-  // Optional interaction classification. Omission/zero preserves legacy behavior.
-  // CFN treats unknown values as unspecified; it never infers a protocol from an ID.
+  // Optional interaction classification. Known explicit values take precedence.
+  // On omission/zero, CFN infers A2A or MCP from an exact, unambiguous destination
+  // match in the MAS's complete agent/MCP inventories. Otherwise it stays unspecified.
+  // Unknown nonzero values become unspecified and are not inferred.
   InteractionProtocol protocol = 6;
   // Agent, model endpoint or MCP server identity. Falls back to the legacy alias.
   // Nonempty aliases must agree; at least one destination is required.

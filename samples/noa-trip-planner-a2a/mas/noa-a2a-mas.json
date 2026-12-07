@@ -18,10 +18,6 @@
     {
       "agent_id": "concierge_agent",
       "name": "Concierge agent"
-    },
-    {
-      "agent_id": "noa-llm",
-      "name": "Model gateway"
     }
   ],
   "mcp_servers": [

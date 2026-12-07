@@ -113,9 +113,15 @@ storage and historical records.
 
 ## Request metadata
 
-CFN forwards optional `protocol` (field 19): UNSPECIFIED (0), LLM (1), A2A (2)
-or MCP (3). Omitted and unknown values become UNSPECIFIED; no protocol is inferred
-from identifiers or `action_class`. Sample policies do not use this metadata.
+CFN supplies `protocol` (field 19): UNSPECIFIED (0), LLM (1), A2A (2) or MCP (3).
+A known explicit caller value takes precedence. For omitted/zero caller values,
+CFN infers A2A or MCP from the effective destination's exact runtime-agent or MCP
+server ID match in the fetched MAS inventory. Missing/malformed inventory,
+unmatched or ambiguous IDs, and unknown nonzero enum values remain UNSPECIFIED.
+CFN records the same effective classification in its own disposition audit.
+There is no inference from UUID formatting, display names, `action_class` or
+message direction. See the [complete resolution rules](../../enforcement/docs/proxy-audit-ingestion.md#protocol-and-destination-metadata).
+Sample policies do not use this metadata.
 Optional `destination_id` (20) identifies an agent, model endpoint or MCP server.
 CFN resolves it against deprecated `destination_agent_id` (3), requires a nonempty
 destination and rejects conflicting nonempty aliases with INVALID_ARGUMENT.

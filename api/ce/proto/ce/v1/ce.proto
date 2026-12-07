@@ -114,7 +114,7 @@ message CheckResult {
 // Evaluate RPC
 // =============================================================================
 
-// InteractionProtocol is metadata independent of action_class and destination ID.
+// InteractionProtocol classifies the interaction separately from action_class.
 enum InteractionProtocol {
   INTERACTION_PROTOCOL_UNSPECIFIED = 0;
   INTERACTION_PROTOCOL_LLM = 1;
@@ -155,7 +155,9 @@ message EvaluateRequest {
 
   // Additional metadata
   map<string, string> extra = 17;     // Additional headers/metadata
-  // Optional classification forwarded by CFN. Legacy callers omit this field.
+  // CFN forwards a known explicit classification, or infers A2A/MCP for an
+  // omitted/zero caller value from the MAS destination inventory. An unresolved
+  // destination or unknown nonzero caller value remains unspecified.
   InteractionProtocol protocol = 19;
   // Agent, model endpoint or MCP server identity. Nonempty aliases must agree.
   // CFN populates both names for compatibility with older CE binaries.

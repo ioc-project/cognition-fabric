@@ -113,6 +113,13 @@ standard TLS certificate verification.
 The caller sends `mas_id`, source/destination agent IDs, `trace_id`, `span_id` and
 optional string metadata in `extra`.
 
+Known explicit protocol values are preserved. For omitted/zero protocol, CFN
+uses the fetched MAS inventory to infer A2A from a destination runtime-agent ID
+or MCP from an MCP server ID. Missing/malformed inventory and unmatched or
+ambiguous destinations leave it unspecified; unknown nonzero enum values also
+stay unspecified. This uses the existing Management fetch. CFN sends and audits
+the same effective protocol; separately submitted Proxy evidence is unchanged.
+
 Each CE registers a type. `CASA` is the enforcement type, and `DETECTIVE` is the
 investigation and analysis type. CFN resolves the assigned workspace and fetches
 current MAS/CE state. It selects the first eligible `CASA` CE in the association

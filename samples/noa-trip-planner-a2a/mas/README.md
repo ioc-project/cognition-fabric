@@ -39,17 +39,25 @@ preserves the value; clearing it restores the UUID fallback for CE requests.
 
 Copy the MAS ID into `NOA_MAS_ID` and the ID of the declared MCP server
 (`mcp_servers[0].id`) into `NOA_MCP_SERVER_ID` in the monorepo root `.env`.
-The declaration includes the four networked agents, the model gateway
-destination, and tools bound to the MCP server. The provided topology describes
-the delegation, return, and tool relationships. The Proxy controller uses the
-canonical IDs to generate routes when you run `task run:full-mas`.
+The declaration includes the four networked agents and tools bound to the MCP
+server. The provided topology describes the delegation, return, and tool
+relationships. The Proxy controller uses the canonical IDs to generate routes
+when you run `task run:full-mas`.
 
 The agent IDs are `moderator`, `schedule_agent`, `itinerary_agent`, and
 `concierge_agent`, matching the application's roles. Compose service names such
-as `noa-schedule-agent` still identify the workloads. The model gateway destination
-remains `noa-llm`.
+as `noa-schedule-agent` still identify the workloads. The launcher separately maps
+the model gateway to the external destination ID `noa-llm`; it is not a MAS agent
+or a provided topology node. With protocol omitted, CF leaves this destination's
+protocol unspecified.
 
-For an existing installation, run `task noa:down` before applying this ID change.
+Editing the sample JSON does not update an existing MAS. If it still contains
+the former `{"agent_id": "noa-llm", "name": "Model gateway"}` agent entry, remove
+that entry from the existing MAS's agent list through the Management UI or API,
+preserving all other MAS data. Keep the Proxy's external destination mapping.
+
+For installations that still use Compose service names as agent IDs, run
+`task noa:down` before renaming them to the agent IDs above.
 Edit the existing MAS in JSON mode, updating agent IDs and all topology references
 together while retaining unrelated configuration and CE associations. Keep the
 MCP server name `NOA tools` to preserve its UUID, and keep `NOA_MAS_ID` and

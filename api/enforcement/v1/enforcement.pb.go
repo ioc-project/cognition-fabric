@@ -26,7 +26,7 @@ const (
 	_ = protoimpl.EnforceVersion(protoimpl.MaxVersion - 20)
 )
 
-// InteractionProtocol classifies the interaction independently of its destination ID.
+// InteractionProtocol classifies the interaction separately from action semantics.
 type InteractionProtocol int32
 
 const (
@@ -371,8 +371,10 @@ type GetDispositionPayload struct {
 	TraceId string `protobuf:"bytes,4,opt,name=trace_id,json=traceId,proto3" json:"trace_id,omitempty"`
 	// Span ID for identifying the specific operation within the trace
 	SpanId string `protobuf:"bytes,5,opt,name=span_id,json=spanId,proto3" json:"span_id,omitempty"`
-	// Optional interaction classification. Omission/zero preserves legacy behavior.
-	// CFN treats unknown values as unspecified; it never infers a protocol from an ID.
+	// Optional interaction classification. Known explicit values take precedence.
+	// On omission/zero, CFN infers A2A or MCP from an exact, unambiguous destination
+	// match in the MAS's complete agent/MCP inventories. Otherwise it stays unspecified.
+	// Unknown nonzero values become unspecified and are not inferred.
 	Protocol InteractionProtocol `protobuf:"varint,6,opt,name=protocol,proto3,enum=ioc.cf.enforcement.v1.InteractionProtocol" json:"protocol,omitempty"`
 	// Agent, model endpoint or MCP server identity. Falls back to the legacy alias.
 	// Nonempty aliases must agree; at least one destination is required.

@@ -30,7 +30,7 @@ CFN-only enum. No Proxy ingestion endpoint or Proxy event writer is included.
 | `action` | Always `get_disposition`, naming the operation being audited. |
 | `mas_id`, `source_agent_id` | Existing request identifiers. |
 | `destination_id`, `destination_agent_id` | Effective destination and its deprecated alias; both stored on valid requests. |
-| `protocol` | Optional `llm`, `a2a` or `mcp`; omitted for unspecified or unknown request values. |
+| `protocol` | Effective `llm`, `a2a` or `mcp`: known explicit value, or A2A/MCP inferred for an omitted/zero value from MAS destination inventory; omitted when unresolved or an unknown nonzero enum. |
 | `trace_id`, `span_id` | Original request correlation, subject to the capture bounds below. |
 | `ce_name`, `ce_version` | Optional snapshots from the selected CE's existing Management association. |
 | `ce_invoked` | True immediately before attempting Evaluate, false for connection and other earlier failures. |
@@ -316,3 +316,9 @@ remain unavailable, with no fabricated results or inferred producer at read time
 CFN records both destination names after resolution; rejection audits retain
 conflicting inputs. Stored records and read-time JSON are unchanged. See the
 [request metadata rules](../../api/enforcement/docs/proxy-audit-ingestion.md#protocol-and-destination-metadata).
+Protocol inference runs after the live MAS lookup and before CE eligibility
+checks, so even a later CE-not-invoked failure retains the inferred protocol.
+Before a successful lookup, only an explicit known protocol can be captured.
+The recorded effective classification matches the CE request when one is sent.
+Proxy records keep their producer-supplied protocol; historical rows are never
+reclassified using today's inventory.

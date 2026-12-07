@@ -190,10 +190,26 @@ not establish real Proxy delivery or actual forwarding.
 ## Protocol and destination metadata
 
 `GetDispositionPayload.protocol` (field 6) is UNSPECIFIED (0), LLM (1), A2A (2)
-or MCP (3). CFN forwards known values to the CE and records `llm`/`a2a`/`mcp` in
-its disposition audit; omitted, zero and unknown values are unspecified and omit
-the audit classification. Proxy `AuditRecord.protocol` remains a producer-defined
-string, including historical values such as `http`; CFN does not rewrite it.
+or MCP (3). CFN preserves known explicit values. On omission/zero, it uses the
+already-fetched MAS inventory to classify the effective destination: an exact
+match to `agents[].agent_id` only means A2A; a match to `mcp_servers[].id` only
+means MCP. Both inventories must be complete arrays (empty arrays are valid).
+Missing, null or malformed inventories, no match, or a match in both inventories
+leave the protocol unspecified without failing the request. Classification uses
+runtime agent IDs, not `cf_agent_id`, names, UUID formatting or a literal `llm`
+convention. It does not infer message direction or change identifier bytes.
+
+Unknown nonzero enum values, including negative values, remain unspecified and
+are not inferred. CFN sends the effective protocol to the CE and records the same
+`llm`/`a2a`/`mcp` classification in its own disposition audit. Inference occurs
+after a successful MAS lookup and before CE eligibility checks, so later failures
+retain the classification; earlier failures can record only a known explicit
+protocol. Unspecified classifications omit the audit field. No additional
+Management request is made for inference.
+
+Proxy `AuditRecord.protocol` remains a producer-defined string, including
+historical values such as `http`; CFN does not rewrite or reclassify it during
+`AppendAuditRecord`, replay, or audit reads.
 
 Optional `destination_id` is field 7 on GetDispositionPayload and field 29 on
 AuditRecord. Deprecated `destination_agent_id` keeps its existing field numbers.

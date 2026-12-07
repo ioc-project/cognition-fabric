@@ -127,7 +127,9 @@ class NativeNoaTests(unittest.TestCase):
         })
         declaration = json.loads((ROOT / "samples/noa-trip-planner-a2a/mas/noa-a2a-mas.json").read_text())
         self.assertEqual({a["agent_id"] for a in declaration["agents"]},
-                         set(bindings.values()) | {"noa-llm"})
+                         set(bindings.values()))
+        self.assertEqual(document["external_destinations"],
+                         [{"setting": "AI_GATEWAY_BASE_URL", "agent_id": "noa-llm"}])
         self.assertEqual(len(declaration["mcp_servers"]), 1)
         with self.assertRaisesRegex(ValueError, "MCP server ID"):
             NOA.identity(self.settings | {"NOA_MCP_SERVER_ID": ""}, "example", self.root)
@@ -138,7 +140,7 @@ class NativeNoaTests(unittest.TestCase):
         self.assertEqual(len(declaration["topologies"]), 1)
         graph = declaration["topologies"][0]
         self.assertEqual((graph["source"], graph["completeness"]), ("provided", "partial"))
-        agents = {a["agent_id"] for a in declaration["agents"]} - {"noa-llm"}
+        agents = {a["agent_id"] for a in declaration["agents"]}
         nodes = {node["id"]: node for node in graph["nodes"]}
         self.assertEqual(len(nodes), len(graph["nodes"]))
         self.assertEqual({key for key, node in nodes.items() if node["type"] == "agent"}, agents)

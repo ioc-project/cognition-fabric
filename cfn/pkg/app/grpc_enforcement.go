@@ -129,6 +129,22 @@ func (s *enforcementServer) GetDisposition(ctx context.Context, req *enforcement
 	log.Debugf("fetched MAS from management plane: mas_id=%s workspace_id=%s mas_name=%s",
 		mas.ID, workspaceID, mas.Name)
 
+	// Infer only an omitted/zero protocol; explicit and unknown enum values keep
+	// their existing handling. Use this same result for the CE and our own audit.
+	if payload.GetProtocol() == enforcementv1.InteractionProtocol_INTERACTION_PROTOCOL_UNSPECIFIED {
+		kind, err := mas.ClassifyDestination(effectiveDestination)
+		if err != nil {
+			log.Warnf("protocol inference unavailable: mas_id=%s error=%v", mas.ID, err)
+		} else {
+			switch kind {
+			case mgmt.DestinationAgent:
+				ceProtocol, info.Protocol = mapInteractionProtocol(enforcementv1.InteractionProtocol_INTERACTION_PROTOCOL_A2A)
+			case mgmt.DestinationMCPServer:
+				ceProtocol, info.Protocol = mapInteractionProtocol(enforcementv1.InteractionProtocol_INTERACTION_PROTOCOL_MCP)
+			}
+		}
+	}
+
 	// Find CASA CEs for this MAS
 	casaCEs := mas.FindCASACEs()
 	if len(casaCEs) == 0 {

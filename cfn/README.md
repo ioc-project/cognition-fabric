@@ -199,6 +199,12 @@ grpcurl -plaintext -d '{
 Optional protocol and destination metadata are described in the existing
 [Enforcement contract](../api/enforcement/docs/proxy-audit-ingestion.md#protocol-and-destination-metadata)
 and [CE request notes](../api/ce/docs/ce-evaluation-response.md#request-metadata).
+For omitted/zero protocol, CFN infers A2A or MCP from an exact destination match
+in the already-fetched MAS agent/MCP inventories and uses that value in the CE
+request and its own audit. Known explicit protocols take precedence. Unknown,
+ambiguous or unavailable classifications stay unspecified; no additional
+Management lookup or request rejection is introduced. Proxy audit evidence is
+stored without reclassifying its protocol.
 
 **Regenerating gRPC code:**
 

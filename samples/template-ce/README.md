@@ -65,8 +65,10 @@ Authorization decision for an in-scope MAS action.
 - `action_class` - MCP_TOOL_CALL, A2A_DELEGATION, AGENT_RESPONSE
 - `direction` - REQUEST, RESPONSE
 
-The `[Evaluate] Received request` log includes `application_id` alongside the
-MAS, source/destination and trace/span IDs for correlation with SCOPE.
+The `[Evaluate] Received request` log includes `application_id` and `protocol`
+alongside the MAS, source/destination and trace/span IDs for correlation with
+SCOPE. Protocol is logged as its enum name (for example,
+`protocol=INTERACTION_PROTOCOL_MCP`); unknown enum values are logged numerically.
 
 **Response:** `EvaluateResponse`
 - `outcome` - ALLOW, DENY, MODIFY
