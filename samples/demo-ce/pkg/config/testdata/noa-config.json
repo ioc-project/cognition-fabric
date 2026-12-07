@@ -1,17 +1,6 @@
 {
   "rules": [
     {
-      "id": "NOA_INGRESS",
-      "effect": "ALLOW",
-      "reason": "The demo caller may reach the NOA planner entry point through SHADi",
-      "sources": [
-        "noa-caller"
-      ],
-      "destinations": [
-        "noa-planner"
-      ]
-    },
-    {
       "id": "NOA_APPROVED_DELEGATION",
       "effect": "ALLOW",
       "reason": "Moderator may delegate travel planning to registered NOA agents",

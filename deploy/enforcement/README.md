@@ -1,13 +1,12 @@
 # Enforcement (optional)
 
-The deployment Task supports two optional Proxy flavors. It starts CF and
+The deployment Task supports an optional Envoy proxy. It starts CF and
 SCOPE with the [selected CE](../README.md#quick-start), which defaults to
 Template CE.
 
 | Flavor | Components | Configuration guide |
 | --- | --- | --- |
 | Envoy | Envoy, Go/Wasm installers and a diagnostic Nginx upstream | [Envoy setup](envoy/README.md) |
-| SHADi | Private mTLS sender verifier; hosts/SLIM remain external | [SHADi setup](shadi/README.md) |
 
 Run from the monorepo root after the platform prerequisites in
 [`deploy/README.md`](../README.md). Follow the selected guide to prepare private
@@ -17,10 +16,8 @@ inputs before starting:
 DEPLOY_ENFORCEMENT=envoy task deploy:up
 ```
 
-Use `DEPLOY_ENFORCEMENT=shadi` for the other flavor. You can also set
-`DEPLOY_ENFORCEMENT` in root `.env` and run `task deploy:up`, or leave it empty
-for the base stack. Run `task deploy:down` before switching flavors, even when
-the other flavor only has stopped installers. Shutdown preserves volumes.
+Set `DEPLOY_ENFORCEMENT` in root `.env` and run `task deploy:up`, or leave it empty
+for the base stack. Shutdown preserves volumes.
 
 ### Inspect and manage the flavor
 
@@ -32,8 +29,8 @@ task deploy:logs SERVICE=ioc-scale-enforcement-proxy-envoy
 task deploy:down
 ```
 
-Use `DEPLOY_ENFORCEMENT=shadi` for SHADi. `status`, `logs` and `down` cover both
-flavors and CE profiles. For custom environment files, use the
+`status`, `logs` and `down` cover the Envoy overlay and both CE profiles.
+For custom environment files, use the
 [direct script](../README.md#direct-script-for-advanced-configuration) and its
 `STACK_*` inputs. Its default CE is Demo CE, which needs a prepared policy.
 
@@ -41,7 +38,7 @@ flavors and CE profiles. For custom environment files, use the
 inputs without starting containers and prepares the ignored bootstrap files
 for Envoy.
 
-Both adapters call CFN directly for decisions and audit delivery.
+Envoy calls CFN directly for decisions and audit delivery.
 
 This is component deployment. MAS attachment, identities, routes and controller
 activation belong to the MAS developer. Default examples are unprovisioned and
@@ -51,14 +48,13 @@ starts its own Envoy and enrolls its MAS with the Proxy controller.
 ## Proxy images
 
 The maintained source is [ioc-project/enforcement-proxy](https://github.com/ioc-project/enforcement-proxy).
-The `PROXY_REGISTRY` setting defaults to `ghcr.io/ioc-project`. All three Proxy
+The `PROXY_REGISTRY` setting defaults to `ghcr.io/ioc-project`. Both Proxy
 image tags default to `latest`.
 
 | Component | Package | Tag override | Full-reference override |
 | --- | --- | --- | --- |
 | Sidecar | `ioc-sidecar` | `ENFORCEMENT_SIDECAR_TAG` | `ENFORCEMENT_SIDECAR_IMAGE` |
 | Wasm | `ioc-wasm` | `ENFORCEMENT_WASM_TAG` | `ENFORCEMENT_WASM_IMAGE` |
-| SHADi | `ioc-shadi-verifier` | `ENFORCEMENT_SHADI_TAG` | `ENFORCEMENT_SHADI_IMAGE` |
 
 A full reference takes precedence over `PROXY_REGISTRY` and the component's tag.
 Settings in root `.env` override the defaults.
@@ -74,7 +70,6 @@ settings to fill with recorded digests in root `.env`:
 ```dotenv
 ENFORCEMENT_SIDECAR_IMAGE=ghcr.io/ioc-project/ioc-sidecar@sha256:<recorded-sidecar-digest>
 ENFORCEMENT_WASM_IMAGE=ghcr.io/ioc-project/ioc-wasm@sha256:<recorded-wasm-digest>
-ENFORCEMENT_SHADI_IMAGE=ghcr.io/ioc-project/ioc-shadi-verifier@sha256:<recorded-shadi-digest>
 ```
 
 To select different images, run `task deploy:down`, select the images
@@ -96,14 +91,13 @@ All host ports below bind to `127.0.0.1`.
 | `ioc-scale-enforcement-proxy-upstream` | none; diagnostic echo only |
 | `ioc-scale-enforcement-proxy-sidecar-installer` | none; exits successfully after install |
 | `ioc-scale-enforcement-proxy-wasm-installer` | none; exits successfully after install |
-| `ioc-scale-enforcement-proxy-shadi-verifier` | 9013 |
 
 | Variable | Default | Purpose |
 | --- | --- | --- |
 | `CF_ENFORCEMENT_ADDRESS` | `ioc-scale-cfn-svc:9003` | CFN decision/audit endpoint |
 | `CF_ENFORCEMENT_ALLOW_PLAINTEXT` | `true` | Explicit local plaintext transport |
-| `CF_ENFORCEMENT_TIMEOUT` | `2s` | CF call deadline; SHADi requires below 4s |
-| `ENFORCEMENT_FAILURE_POSTURE` | `fail_closed` | SHADi requires this value |
+| `CF_ENFORCEMENT_TIMEOUT` | `2s` | CF call deadline |
+| `ENFORCEMENT_FAILURE_POSTURE` | `fail_closed` | Behavior when CFN is unavailable |
 | `AUDIT_QUEUE_CAPACITY` | `256` | Bounded adapter audit delivery queue |
 | `AUDIT_RPC_TIMEOUT` | `2s` | Audit delivery RPC deadline |
 | `MAX_MEDIATED_BODY_BYTES` | `1048576` | Mediated body limit |

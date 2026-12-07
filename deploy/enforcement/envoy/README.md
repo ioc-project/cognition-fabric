@@ -32,8 +32,6 @@ images for all components.
    DEPLOY_ENFORCEMENT=envoy task deploy:up
    ```
 
-   Switching flavors requires `task deploy:down` first.
-
 4. Inspect the component and stop it when finished:
 
    ```bash
@@ -50,8 +48,8 @@ images for all components.
 For a custom environment file or direct Go Demo CE startup, follow the
 [direct script setup](../../README.md#direct-script-for-advanced-configuration).
 Set `STACK_ENFORCEMENT=envoy` for each configuration/startup action.
-Stop the existing flavor before switching. Use the same settings with the
-script's `down` action to stop it; volumes are preserved.
+Use the same settings with the script's `down` action to stop it; volumes are
+preserved.
 
 ## Configuration and preparation
 

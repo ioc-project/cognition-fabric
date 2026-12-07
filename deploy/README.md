@@ -53,7 +53,7 @@ pull policy during startup.
 
 Set `DEPLOY_ENFORCEMENT=envoy` in root `.env` to start the Envoy overlay with
 `task deploy:up`. Complete the [Envoy setup](enforcement/envoy/README.md) first.
-Use `shadi` for the SHADi overlay or leave the value empty for the base stack.
+Leave the value empty for the base stack.
 Override the setting for one run with `DEPLOY_ENFORCEMENT= task deploy:up`.
 `DEPLOY_*` selectors must be set in root `.env` or as shell environment
 variables, including the one-run prefix form shown above.
@@ -78,8 +78,8 @@ task deploy:down                           # stop the stack, preserving volumes
 ```
 
 `up` waits up to 180 seconds by default (`STACK_WAIT_TIMEOUT`) and names pending
-services on timeout. `down`, `status` and `logs` cover both CE profiles and both
-enforcement flavors.
+services on timeout. `down`, `status` and `logs` cover both CE profiles and the
+Envoy overlay.
 
 Stop development `run:*`/`run:*:image` tasks and use `task infra:down` before
 switching to the published deployment. Startup refuses development-owned CF
@@ -104,8 +104,8 @@ bash deploy/scripts/run-stack.sh --help
 ```
 
 The direct script defaults to Go Demo CE; prepare its [policy](#demo-ce) first.
-Set `STACK_CE=template|demo|none` to select a CE, `STACK_ENFORCEMENT=envoy|shadi`
-for an optional flavor, and `STACK_SERVICE=<name>` for filtered `logs`. It does
+Set `STACK_CE=template|demo|none` to select a CE, `STACK_ENFORCEMENT=envoy`
+for the optional overlay, and `STACK_SERVICE=<name>` for filtered `logs`. It does
 not load `DEPLOY_*` selectors or automatically pull before `up`; use the script's
 `pull` action explicitly. It uses the same readiness and ownership checks.
 
@@ -139,8 +139,7 @@ Compose. Proxy components also accept full `image@sha256:...` references:
   `CF_TEMPLATE_CE_TAG`. The registry defaults to `ghcr.io/ioc-project`.
   The database stays pinned to `0.2.0`, and CF application tags default to `latest`.
 - Enforcement Proxy services use `PROXY_REGISTRY`, which defaults to
-  `ghcr.io/ioc-project`. The packages are `ioc-sidecar`, `ioc-wasm`, and
-  `ioc-shadi-verifier`, with tags defaulting to `latest`.
+  `ghcr.io/ioc-project`. The packages are `ioc-sidecar` and `ioc-wasm`, with tags defaulting to `latest`.
   See [Proxy image overrides](enforcement/README.md#proxy-images).
 - SCOPE images: `SCOPE_REGISTRY` defaults to `ghcr.io/ioc-project/container-images`.
   `norm` uses `scope-norm-worker` with `SCOPE_IMG_TAG`.
@@ -228,15 +227,11 @@ Verify the CE is online in Management and associate it with the intended MAS.
 
 ### Enforcement (optional)
 
-[`enforcement/`](enforcement/) holds two optional flavors, `envoy` (Envoy with the
-Go sidecar and Wasm filters) and `shadi` (the sender-authorization verifier), each
-with a Compose overlay and example configs. Enable either overlay explicitly.
-Follow the selected [setup guide](enforcement/README.md), then set
-`DEPLOY_ENFORCEMENT=envoy` or `DEPLOY_ENFORCEMENT=shadi` and run `task deploy:up`.
-The [direct script](#direct-script-for-advanced-configuration) accepts the same
-flavors through `STACK_ENFORCEMENT`. Both adapters use CFN directly for
-decisions and audits. Their default examples start unprovisioned and reject
-protected traffic. Attaching/activating a MAS is a
+Follow the [Envoy setup guide](enforcement/README.md), then run
+`DEPLOY_ENFORCEMENT=envoy task deploy:up`. The
+[direct script](#direct-script-for-advanced-configuration) accepts
+`STACK_ENFORCEMENT=envoy`. Envoy calls CFN for decisions and audits. Its example
+starts unprovisioned and rejects protected traffic. Attaching/activating a MAS is a
 developer workflow. For native NOA A2A, follow the
 [onboarding and Task setup](../dev/README.md#noa-onboarding-and-proxy-mode).
 

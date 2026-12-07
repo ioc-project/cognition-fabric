@@ -272,8 +272,8 @@ tasks:
               *) printf '%s\n' 'DEPLOY_CE must be template, demo, or none' >&2; exit 2 ;;
             esac
             case "$STACK_ENFORCEMENT" in
-              ""|envoy|shadi) ;;
-              *) printf '%s\n' 'DEPLOY_ENFORCEMENT must be empty, envoy, or shadi' >&2; exit 2 ;;
+              ""|envoy) ;;
+              *) printf '%s\n' 'DEPLOY_ENFORCEMENT must be empty or envoy' >&2; exit 2 ;;
             esac
             ;;
           logs) export STACK_SERVICE={{.SERVICE | default "" | shellQuote}} ;;
