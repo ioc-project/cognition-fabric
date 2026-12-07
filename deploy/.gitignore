@@ -58,7 +58,6 @@ desktop.ini
 *.orig
 
 # ---------------------------------------------------------------------------
-# Enforcement flavors: operator-owned config, certificates and keys
+# Operator-owned Envoy configuration
 # ---------------------------------------------------------------------------
 enforcement/envoy/sidecar-spec.yaml
-enforcement/shadi/config/

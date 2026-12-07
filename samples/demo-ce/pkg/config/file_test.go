@@ -10,9 +10,7 @@ import (
 	"testing"
 )
 
-// The NOA demo config is shared by both adapters, so every route either adapter governs must
-// be explicitly allowed and nothing else may be.
-func TestNOAConfigCoversBothAdaptersAndOnlyTheirRoutes(t *testing.T) {
+func TestNOAConfigAllowsOnlyDeclaredRoutes(t *testing.T) {
 	file, err := os.Open("testdata/noa-config.json")
 	if err != nil {
 		t.Fatal(err)
@@ -28,10 +26,9 @@ func TestNOAConfigCoversBothAdaptersAndOnlyTheirRoutes(t *testing.T) {
 		{"envoy delegation", "noa-moderator", "noa-schedule-agent", "ALLOW"},
 		{"envoy tools", "noa-itinerary-agent", "noa-mcp", "ALLOW"},
 		{"envoy model", "noa-concierge-agent", "noa-llm", "ALLOW"},
-		{"shadi ingress", "noa-caller", "noa-planner", "ALLOW"},
-		{"shadi delegation", "noa-moderator", "noa-concierge-agent", "ALLOW"},
-		{"caller cannot reach a specialist", "noa-caller", "noa-schedule-agent", "DENY"},
-		{"unknown route", "noa-moderator", "noa-planner", "DENY"},
+		{"policy delegation", "noa-moderator", "noa-concierge-agent", "ALLOW"},
+		{"specialist cannot delegate to a peer", "noa-itinerary-agent", "noa-schedule-agent", "DENY"},
+		{"model gateway cannot call the concierge agent", "noa-llm", "noa-concierge-agent", "DENY"},
 	} {
 		got := p.Decide(tc.source, tc.destination)
 		if got.Effect != tc.effect {

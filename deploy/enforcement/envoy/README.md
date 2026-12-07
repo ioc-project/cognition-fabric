@@ -49,7 +49,6 @@ images for all components.
 
 Prepare the [Demo CE policy](../../README.md#demo-ce) and follow the
 [direct Make environment setup](../../README.md#direct-make-alternative).
-Run `make -C deploy down` first if switching from the SHADi flavor.
 
 ```bash
 make -C deploy doctor enforcement=envoy
