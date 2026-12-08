@@ -194,8 +194,10 @@ or MCP (3). CFN preserves known explicit values. On omission/zero, it uses the
 already-fetched MAS inventory to classify the effective destination: an exact
 match to `agents[].agent_id` only means A2A; a match to `mcp_servers[].id` only
 means MCP. Both inventories must be complete arrays (empty arrays are valid).
-Missing, null or malformed inventories, no match, or a match in both inventories
-leave the protocol unspecified without failing the request. Classification uses
+No match or a match in both inventories leaves the protocol unspecified.
+Upgraded CFN validates the opt-in policy context before inference: missing, null
+or malformed inventories fail with `POLICY_CONTEXT_INVALID` before CE invocation,
+including for explicit protocols and LLM requests. Classification uses
 runtime agent IDs, not `cf_agent_id`, names, UUID formatting or a literal `llm`
 convention. It does not infer message direction or change identifier bytes.
 

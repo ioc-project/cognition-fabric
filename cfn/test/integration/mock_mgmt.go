@@ -406,12 +406,15 @@ func (m *mockMgmt) handleGetMAS(w http.ResponseWriter, r *http.Request) {
 		m.writeJSON(w, http.StatusNotFound, map[string]any{"error": "MAS not found"})
 		return
 	}
-	m.writeJSON(w, http.StatusOK, map[string]any{
-		"id":                ids.masID,
-		"workspace_id":      ids.workspaceID,
-		"name":              fixtureMASName,
-		"cognition_engines": engines,
-	})
+	response := map[string]any{
+		"id": ids.masID, "workspace_id": ids.workspaceID, "name": fixtureMASName, "cognition_engines": engines,
+	}
+	if r.URL.Query().Get("include_policy_context") == "true" {
+		response["agents"] = []any{map[string]any{"agent_id": "agent-src"}, map[string]any{"agent_id": "agent-dst"}}
+		response["mcp_servers"] = []any{}
+		response["policy_context"] = map[string]any{"schema_version": "1", "mas_id": ids.masID, "policies": []any{}, "groups": []any{}, "assignments": []any{}}
+	}
+	m.writeJSON(w, http.StatusOK, response)
 }
 
 func (m *mockMgmt) writeJSON(w http.ResponseWriter, status int, body any) {

@@ -126,12 +126,15 @@ beside correlation IDs. See the [direction contract](../../enforcement/docs/prox
 CFN supplies `protocol` (field 19): UNSPECIFIED (0), LLM (1), A2A (2) or MCP (3).
 A known explicit caller value takes precedence. For omitted/zero caller values,
 CFN infers A2A or MCP from the effective destination's exact runtime-agent or MCP
-server ID match in the fetched MAS inventory. Missing/malformed inventory,
-unmatched or ambiguous IDs, and unknown nonzero enum values remain UNSPECIFIED.
+server ID match in the fetched MAS inventory. Unmatched or ambiguous IDs and
+unknown nonzero enum values remain UNSPECIFIED. Upgraded CFN first validates the
+opt-in policy context; missing, null or malformed inventories fail with
+`POLICY_CONTEXT_INVALID` before inference and CE invocation, for every protocol.
 CFN records the same effective classification in its own disposition audit.
 There is no inference from UUID formatting, display names, `action_class` or
 message direction. See the [complete resolution rules](../../enforcement/docs/proxy-audit-ingestion.md#protocol-and-destination-metadata).
-Sample policies do not use this metadata.
+Bundled CE-owned demo rules do not use this metadata; CFN uses it to select
+Management policy assignments.
 Optional `destination_id` (20) identifies an agent, model endpoint or MCP server.
 CFN resolves it against deprecated `destination_agent_id` (3), requires a nonempty
 destination and rejects conflicting nonempty aliases with INVALID_ARGUMENT.
@@ -150,3 +153,9 @@ Management's live MAS record, without a new Proxy request field. It is also
 available in the expanded MAS read (`?metadata=true`) when configured; the
 default legacy read is unchanged. Older CFNs may omit this wire field and older
 CEs may ignore it. CEs choose how to use it for evidence queries.
+
+Upgraded CFN always sends the presence-bearing `policy_selection` message (field
+22), including on empty selections. It contains complete REST policy objects and
+matched assignments/exceptions, with `matched`, `none` or `protocol_unresolved`
+status. Legacy absence is distinct from an authoritative empty selection. See
+[policy selection, limits and upgrade semantics](policy-selection.md).

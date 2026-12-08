@@ -20,6 +20,7 @@ import (
 	"github.com/ioc-project/cognition-fabric/cfn/pkg/client/casa"
 	"github.com/ioc-project/cognition-fabric/cfn/pkg/client/database"
 	"github.com/ioc-project/cognition-fabric/cfn/pkg/client/mgmt"
+	"github.com/ioc-project/cognition-fabric/cfn/pkg/policy"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/proto"
@@ -131,6 +132,15 @@ func (s *enforcementServer) GetDisposition(ctx context.Context, req *enforcement
 	log.Debugf("fetched MAS from management plane: mas_id=%s workspace_id=%s mas_name=%s",
 		mas.ID, workspaceID, mas.Name)
 
+	info.FailureCategory = audit.FailurePolicyContext
+	if mas.ID != req.Payload.MasId || mas.WorkspaceID != workspaceID {
+		return nil, status.Error(codes.Internal, "management MAS identity mismatch")
+	}
+	policySnapshot, err := policy.Decode(req.Payload.MasId, mas.PolicyContext, mas.Agents, mas.MCPServers)
+	if err != nil {
+		return nil, status.Error(codes.Internal, "management policy context is missing, incompatible or invalid")
+	}
+
 	// Infer only an omitted/zero protocol; explicit and unknown enum values keep
 	// their existing handling. Use this same result for the CE and our own audit.
 	if payload.GetProtocol() == enforcementv1.InteractionProtocol_INTERACTION_PROTOCOL_UNSPECIFIED {
@@ -205,18 +215,6 @@ func (s *enforcementServer) GetDisposition(ctx context.Context, req *enforcement
 	info.FailureCategory = audit.FailureCEConnection
 	log.Infof("calling CASA CE: ce_id=%s enforcing_url=%s enforcing_endpoint=%s", casaCE.CEID, casaCE.EnforcingURL, casaCE.EnforcingEndpoint)
 
-	// Create CASA CE gRPC client
-	// EnforcingURL is the gRPC address (e.g., "casa-ce:50051")
-	// EnforcingEndpoint is the gRPC service name (e.g., "ioc.ce.v1.CognitionEngine") - reserved for future use
-	casaClient := casa.New(casaCE.EnforcingURL, casaCE.EnforcingEndpoint, 30*time.Second)
-
-	// Connect to CASA CE
-	if err := casaClient.Connect(ctx); err != nil {
-		log.Errorf("failed to connect to CASA CE: ce_id=%s error=%v", casaCE.CEID, err)
-		return nil, status.Errorf(codes.Unavailable, "failed to connect to CASA CE: %v", err)
-	}
-	defer casaClient.Close()
-
 	// Build Evaluate request
 	applicationID := req.Payload.MasId
 	if mas.ApplicationID != nil && strings.TrimSpace(*mas.ApplicationID) != "" {
@@ -234,7 +232,33 @@ func (s *enforcementServer) GetDisposition(ctx context.Context, req *enforcement
 		Extra:              req.Extra,
 		Protocol:           ceProtocol,
 		Direction:          ceDirection,
+		PolicySelection:    policySnapshot.Select(ceProtocol, ceDirection, req.Payload.SourceAgentId, effectiveDestination),
 	}
+
+	info.FailureCategory = audit.FailurePolicyPreparation
+	if proto.Size(casaReq) > policy.MaxRequestBytes {
+		return nil, status.Error(codes.ResourceExhausted, "prepared CE request exceeds size limit")
+	}
+	// Preflight serialization before marking CE_INVOKED. Size alone does not
+	// detect invalid text in other request metadata.
+	if _, err := proto.Marshal(casaReq); err != nil {
+		return nil, status.Error(codes.Internal, "could not serialize prepared CE request")
+	}
+	if err := info.CapturePolicySelection(casaReq.PolicySelection, policySnapshot.AssignmentScope); err != nil {
+		return nil, status.Error(codes.Internal, "could not prepare policy selection audit")
+	}
+	info.FailureCategory = audit.FailureCEConnection
+	// Create CASA CE gRPC client
+	// EnforcingURL is the gRPC address (e.g., "casa-ce:50051")
+	// EnforcingEndpoint is the gRPC service name (e.g., "ioc.ce.v1.CognitionEngine") - reserved for future use
+	casaClient := casa.New(casaCE.EnforcingURL, casaCE.EnforcingEndpoint, 30*time.Second)
+
+	// Connect to CASA CE
+	if err := casaClient.Connect(ctx); err != nil {
+		log.Errorf("failed to connect to CASA CE: ce_id=%s error=%v", casaCE.CEID, err)
+		return nil, status.Errorf(codes.Unavailable, "failed to connect to CASA CE: %v", err)
+	}
+	defer casaClient.Close()
 
 	// Call CASA CE Evaluate RPC
 	info.CEInvoked = true

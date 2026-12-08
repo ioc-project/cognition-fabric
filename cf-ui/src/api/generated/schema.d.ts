@@ -556,6 +556,9 @@ export interface paths {
          *     - **workspace_id**: UUID of the workspace
          *     - **mas_id**: UUID of the multi-agentic system
          *
+         *     Set **include_policy_context=true** for a coherent, versioned enforcement snapshot.
+         *     Default reads omit policy context.
+         *
          *     Returns detailed MAS information
          */
         get: operations["get_multi_agentic_system_api_workspaces__workspace_id__multi_agentic_systems__mas_id__get"];
@@ -2280,6 +2283,8 @@ export interface components {
             } | null;
             /** Cognition Engines */
             cognition_engines?: components["schemas"]["MasCognitionEngineItem"][] | null;
+            /** @description Opt-in coherent enforcement snapshot (include_policy_context=true); omitted by default. */
+            policy_context?: components["schemas"]["PolicyContextRead"] | null;
             /**
              * Created At
              * Format: date-time
@@ -2539,6 +2544,26 @@ export interface components {
             enabled: boolean;
             /** Exception To Assignment Id */
             exception_to_assignment_id?: string | null;
+        };
+        /**
+         * PolicyContextRead
+         * @description Versioned enforcement snapshot; definitions retain their exact REST shape.
+         */
+        PolicyContextRead: {
+            /**
+             * Schema Version
+             * @default 1
+             * @constant
+             */
+            schema_version: "1";
+            /** Mas Id */
+            mas_id: string;
+            /** Policies */
+            policies: components["schemas"]["PolicyRead"][];
+            /** Groups */
+            groups: components["schemas"]["AgentPolicyGroupRead"][];
+            /** Assignments */
+            assignments: components["schemas"]["PolicyAssignmentRead"][];
         };
         /** PolicyErrorDetail */
         PolicyErrorDetail: {
@@ -3573,7 +3598,9 @@ export interface operations {
     };
     get_multi_agentic_system_api_workspaces__workspace_id__multi_agentic_systems__mas_id__get: {
         parameters: {
-            query?: never;
+            query?: {
+                include_policy_context?: boolean;
+            };
             header?: never;
             path: {
                 workspace_id: string;

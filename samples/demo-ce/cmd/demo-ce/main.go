@@ -30,6 +30,13 @@ import (
 	"google.golang.org/grpc/reflection"
 )
 
+// Match CFN's prepared EvaluateRequest bound, including selected policies.
+const maxGRPCReceiveBytes = 4 << 20
+
+func newGRPCServer() *grpc.Server {
+	return grpc.NewServer(grpc.MaxRecvMsgSize(maxGRPCReceiveBytes))
+}
+
 func env(key, fallback string) string {
 	if v := os.Getenv(key); v != "" {
 		return v
@@ -107,7 +114,7 @@ func run() error {
 	if err != nil {
 		return err
 	}
-	g := grpc.NewServer(grpc.MaxRecvMsgSize(65536))
+	g := newGRPCServer()
 	cev1.RegisterCognitionEngineServer(g, server)
 	reflection.Register(g)
 	failures := make(chan error, 2)

@@ -26,6 +26,7 @@ from server.schemas.policy import (
     AgentPolicyGroupRead,
     MAX_ASSIGNMENTS,
     MAX_GROUPS,
+    PolicyContextRead,
     PolicyAssignmentList,
     PolicyAssignmentRead,
     PolicyList,
@@ -468,3 +469,55 @@ class PolicyService:
 
 
 policy_service = PolicyService()
+
+
+def enforcement_context(session, mas_id):
+    """Use the caller's MAS read transaction; never lock or open another session."""
+    assignments = (
+        session.query(PolicyAssignment).filter(PolicyAssignment.mas_id == mas_id).order_by(PolicyAssignment.id).all()
+    )
+    policy_ids = {row.policy_id for row in assignments}
+    policies = (
+        session.query(Policy).filter(Policy.id.in_(policy_ids), Policy.deleted_at.is_(None)).order_by(Policy.id).all()
+    )
+    group_ids = {
+        group_id
+        for row in assignments
+        for group_id in (row.source_group_id, row.destination_group_id)
+        if group_id is not None
+    }
+    groups = (
+        session.query(AgentPolicyGroup)
+        .filter(AgentPolicyGroup.mas_id == mas_id, AgentPolicyGroup.id.in_(group_ids))
+        .order_by(AgentPolicyGroup.id)
+        .all()
+    )
+    if {row.id for row in policies} != policy_ids or {row.id for row in groups} != group_ids:
+        raise HTTPException(500, "Invalid policy context references")
+    members = {row.id: [] for row in groups}
+    member_rows = (
+        session.query(AgentPolicyGroupMember.group_id, Agent.agent_id)
+        .join(Agent, Agent.cf_agent_id == AgentPolicyGroupMember.cf_agent_id)
+        .filter(
+            AgentPolicyGroupMember.mas_id == mas_id,
+            Agent.mas_id == mas_id,
+            AgentPolicyGroupMember.group_id.in_(group_ids),
+        )
+        .order_by(AgentPolicyGroupMember.group_id, Agent.agent_id)
+        .all()
+    )
+    for group_id, agent_id in member_rows:
+        members[group_id].append(agent_id)
+    agents = assignment_agents(session, mas_id, assignments)
+    return PolicyContextRead(
+        mas_id=mas_id,
+        policies=[policy_read(row) for row in policies],
+        groups=[
+            AgentPolicyGroupRead(
+                **{key: getattr(row, key) for key in AgentPolicyGroupRead.model_fields if key != "members"},
+                members=members[row.id],
+            )
+            for row in groups
+        ],
+        assignments=[assignment_read(row, agents) for row in assignments],
+    )

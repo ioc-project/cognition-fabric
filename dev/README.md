@@ -67,8 +67,10 @@ Policy-management builds add migration `policy_management_0012` after
 the existing migration preflight. Use the same build lineage when switching
 source/images; never stamp or reset a database to bypass an older build's
 unknown-revision check. The [policy REST guide](../api/mgmt/docs/POLICIES.md)
-provides seed/API checks. Saving policy configuration does not yet attach it to
-CE requests or add policy web UI controls.
+provides seed/API checks. CFN reads fresh policy context for every enforcement
+request and sends the selected policies to CEs. Upgrade Management before CFN;
+a missing context is an operational error. CEs need the new contract to evaluate
+these policies; Template CE logs receipt only. Policy UI controls remain deferred.
 
 Prepare dependencies once, with compatible Python/Node versions selected:
 

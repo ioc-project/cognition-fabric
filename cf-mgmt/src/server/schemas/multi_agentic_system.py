@@ -5,6 +5,7 @@
 from pydantic import BaseModel, Field, ConfigDict, model_validator
 from server.utils.timestamps import UtcDateTime
 
+from server.schemas.policy import PolicyContextRead
 from server.schemas.cognition_engine import CEConnection
 from server.schemas.mas_metadata import (
     AgentDescription,
@@ -236,6 +237,11 @@ class MultiAgenticSystem(MetadataRead):
     mcp_servers: Optional[List[MCPServerDetail]] = Field(None, description="List of MCP servers in the system")
     config: Optional[Dict[str, Any]] = None
     cognition_engines: Optional[List[MasCognitionEngineItem]] = None
+    policy_context: Optional[PolicyContextRead] = Field(
+        None,
+        exclude_if=lambda value: value is None,
+        description="Opt-in coherent enforcement snapshot (include_policy_context=true); omitted by default.",
+    )
     created_at: UtcDateTime
     updated_at: Optional[UtcDateTime] = None
     created_by: Optional[str] = None

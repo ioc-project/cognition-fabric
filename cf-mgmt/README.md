@@ -6,8 +6,8 @@ IoC CFN Management Backend Service - FastAPI backend for workspaces, users, API 
 
 The [policy management REST guide](../api/mgmt/docs/POLICIES.md) documents the
 CF-wide catalogue and MAS agent groups, assignments and scoped exceptions.
-Apply migration `policy_management_0012` before using these APIs. This release
-stores configuration; policy UI and runtime CE policy delivery are follow-up work.
+Apply migration `policy_management_0012` before using these APIs. CFN consumes current configuration through an opt-in coherent MAS snapshot and
+attaches selected policies to CE requests. Policy UI is follow-up work.
 
 ## Prerequisites
 

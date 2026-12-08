@@ -22,7 +22,7 @@ retained as producer evidence. See [direction semantics and compatibility](enfor
 | [GetDisposition/AppendAuditRecord gRPC](enforcement/proto/enforcement/v1/enforcement.proto) | CFN | Enforcement Proxy; direct-enforcement MAS runtimes | External v1 wire contract |
 | [Management REST](mgmt/openapi/openapi.json) | cf-mgmt | cf-ui, CFN, CI and local tooling | Internal for now; onboarding/management may become external later |
 | [MAS onboarding declaration](mgmt/docs/MAS_METADATA.md) | cf-mgmt | cf-ui, CI and local tooling | Internal for now |
-| [Policy configuration REST](mgmt/docs/POLICIES.md) | cf-mgmt | Management clients | Global catalogue and MAS scopes; configuration only, no CE delivery yet |
+| [Policy configuration REST](mgmt/docs/POLICIES.md) | cf-mgmt | Management clients | Global catalogue, MAS scopes and opt-in enforcement context |
 
 Management endpoints `/api/cognition-fabric-nodes/register`,
 `/api/cognition-fabric-nodes/{id}`, `/api/cognition-fabric-nodes/{id}/heartbeat`, and
@@ -53,3 +53,9 @@ Template CE `tests/fixtures/legacy-ce.protoset`, and Demo CE
 `internal/engine/testdata/legacy-ce.protoset` are frozen compatibility evidence.
 Never regenerate or modify them when refreshing current bindings. Their old
 source paths and module options are intentional provenance.
+
+CE `EvaluateRequest.policy_selection` (field 22) carries authoritative selected
+assignments, complete REST policy objects and matched exceptions. It is always
+present from upgraded CFN, including empty selections. See the
+[policy selection contract](ce/docs/policy-selection.md) for filtering, bounds,
+audit, legacy absence and the Management-before-CFN upgrade order.

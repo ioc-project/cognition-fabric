@@ -5,8 +5,9 @@ Start CF and SCOPE from published images, onboard an example multi-agent system
 Management UI.
 
 The [policy configuration APIs](../policies.md) have a separate standalone setup
-and REST walkthrough. Policy web UI and runtime CE delivery are follow-up work;
-creating policy assignments does not yet change this example's enforcement.
+and REST walkthrough. Policy UI is follow-up work. CFN attaches selected policies to CE requests,
+but Template CE logs receipt only and Demo CE uses separate CE-owned rules.
+Use a CE implementing the selection contract for content evaluation.
 
 ## Prerequisites
 

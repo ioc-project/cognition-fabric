@@ -1,15 +1,15 @@
 # Policy management REST contract
 
 Management stores a CF-wide policy catalogue and MAS-owned agent groups,
-assignments and scoped exceptions. This delivery provides configuration APIs.
-It does not yet add policy-management screens, select policies during
-GetDisposition, attach policies to CE Evaluate requests or evaluate their
-content. Existing Demo CE rules remain separate CE-owned configuration.
+assignments and scoped exceptions through REST. CFN selects applicable assignments
+and attaches their complete policy definitions to CE Evaluate requests. Policy
+screens are deferred; content evaluation belongs to the CE. Existing Demo CE
+rules remain separate CE-owned configuration.
 
 Policy-only CRUD updates resource metadata without changing the MAS `updated_at`,
 CFN configuration or lifecycle notifications. Policy configuration is not
-announced later when unrelated workspace configuration regenerates. Runtime
-delivery and any associated freshness behavior belong to the later lookup phase.
+announced later when unrelated workspace configuration regenerates. Each enforcement request reads current policy configuration in the existing MAS
+snapshot, without a cache or dependence on MAS timestamps.
 
 ## Start from a fresh clone
 
@@ -80,7 +80,7 @@ Copy the returned `id` into `CF_POLICY_ID` for subsequent examples. The complete
 read representation contains `id`, `schema_version`, `name`, `description`,
 `effect`, `extensions`, `readonly`, `created_at`, `updated_at`, `created_by` and
 `updated_by`. CF timestamps are UTC RFC 3339 strings ending in `Z`. This is also
-the policy object intended for the later CE transport; there is no second,
+the policy object used in CE transport; there is no second,
 simplified policy body. `effect` describes content intent for the CE, not a
 decision made by Management.
 
@@ -194,10 +194,10 @@ Coverage is `any` (default), `request` or `response`; aliases such as `both` or
 `delegation` and lists are rejected. Enabled is a JSON boolean, default true.
 For A calling B, source=A/destination=B for both request and response. Response
 coverage describes B's reply to A's invocation; a new B-to-A invocation has
-source=B/destination=A. The later matcher will apply only any-coverage roots and
+source=B/destination=A. CFN applies only any-coverage roots and
 exceptions when the Proxy supplies no usable direction. Request/response-scoped
-assignments and exceptions, including denies, will not apply in that case.
-This delivery validates the configuration but does not yet perform matching.
+assignments and exceptions, including denies, do not apply in that case.
+CFN applies this scope on every enforcement request; see the runtime context section below.
 
 For an exception, create another assignment referencing the root's ID in
 `exception_to_assignment_id`. For example, create a second allow definition
@@ -263,8 +263,9 @@ With a disposable development setup, verify catalogue create/read/replace/delete
 read-only default protection, group membership and direct/group/any/MCP
 assignments, all coverage choices, compatible exceptions, rejected group changes
 that broaden a child beyond its parent, dependency errors and inventory rollback.
-Inspect HTTP bodies with `curl -i` for the expected 4xx cases. There is no CE
-receipt or selection-audit acceptance requirement for this configuration phase.
+Inspect HTTP bodies with `curl -i` for the expected 4xx cases. For runtime acceptance, additionally verify CE receipt and the matching audit
+identifiers/status, unknown-direction exclusions, live policy edits, empty and
+unresolved envelopes, and pre-invocation failures for incompatible context.
 
 The [Management test instructions](../../../cf-mgmt/README.md#standalone-management-with-public-postgresql)
 provide isolated test settings; `tests/conftest.py` drops/recreates tables.
@@ -279,3 +280,14 @@ From the repository root, schema consumers also need
 [documented Node/dependency setup](../../../cf-ui/README.md).
 The API generation commands are documented in the
 [Management documentation index](../../../cf-mgmt/docs/README.md).
+
+## Runtime context and CE delivery
+
+`GET` the MAS with `?include_policy_context=true` to include the versioned,
+coherent enforcement snapshot. Default responses omit `policy_context`. Context
+contains all this MAS's assignments and only their referenced definitions and
+groups, using the same REST read shapes. CFN requests it on every enforcement
+read and filters by protocol, typed endpoints and direction, then attaches the
+complete selected definitions and matching exceptions to EvaluateRequest.
+See [matching, presence, audit, limits and upgrade semantics](../../ce/docs/policy-selection.md).
+Policy UI controls remain separate work; no additional migration is needed.

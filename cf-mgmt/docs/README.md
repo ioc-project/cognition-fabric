@@ -18,7 +18,8 @@ covers schema authoring and automatic migration application at startup.
 
 The [policy management contract](../../api/mgmt/docs/POLICIES.md) covers the global
 catalogue, MAS agent groups, assignments/exceptions, errors and standalone examples.
-These APIs store configuration; policy UI and runtime CE delivery are follow-up work.
+CFN reads the opt-in policy context on each enforcement request. Policy UI is
+follow-up work; see the policy contract for filtering, freshness and upgrade behavior.
 After schema generation, regenerate the UI companion from the repository root
 with `npm --prefix cf-ui run generate:api`; it uses the committed OpenAPI file,
 not a running service. Install the [UI dependencies](../../cf-ui/README.md) first.

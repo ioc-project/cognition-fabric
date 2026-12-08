@@ -1021,7 +1021,7 @@
           "multi-agentic-systems"
         ],
         "summary": "Get Multi Agentic System",
-        "description": "Get a specific Multi-Agentic System by ID\n\n- **workspace_id**: UUID of the workspace\n- **mas_id**: UUID of the multi-agentic system\n\nReturns detailed MAS information",
+        "description": "Get a specific Multi-Agentic System by ID\n\n- **workspace_id**: UUID of the workspace\n- **mas_id**: UUID of the multi-agentic system\n\nSet **include_policy_context=true** for a coherent, versioned enforcement snapshot.\nDefault reads omit policy context.\n\nReturns detailed MAS information",
         "operationId": "get_multi_agentic_system_api_workspaces__workspace_id__multi_agentic_systems__mas_id__get",
         "security": [
           {
@@ -1045,6 +1045,16 @@
             "schema": {
               "type": "string",
               "title": "Mas Id"
+            }
+          },
+          {
+            "name": "include_policy_context",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "default": false,
+              "title": "Include Policy Context"
             }
           }
         ],
@@ -6248,6 +6258,17 @@
             ],
             "title": "Cognition Engines"
           },
+          "policy_context": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PolicyContextRead"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Opt-in coherent enforcement snapshot (include_policy_context=true); omitted by default."
+          },
           "created_at": {
             "type": "string",
             "format": "date-time",
@@ -7010,6 +7031,53 @@
           "destination"
         ],
         "title": "PolicyAssignmentWrite"
+      },
+      "PolicyContextRead": {
+        "properties": {
+          "schema_version": {
+            "type": "string",
+            "const": "1",
+            "title": "Schema Version",
+            "default": "1"
+          },
+          "mas_id": {
+            "type": "string",
+            "title": "Mas Id"
+          },
+          "policies": {
+            "items": {
+              "$ref": "#/components/schemas/PolicyRead"
+            },
+            "type": "array",
+            "maxItems": 128,
+            "title": "Policies"
+          },
+          "groups": {
+            "items": {
+              "$ref": "#/components/schemas/AgentPolicyGroupRead"
+            },
+            "type": "array",
+            "maxItems": 128,
+            "title": "Groups"
+          },
+          "assignments": {
+            "items": {
+              "$ref": "#/components/schemas/PolicyAssignmentRead"
+            },
+            "type": "array",
+            "maxItems": 128,
+            "title": "Assignments"
+          }
+        },
+        "type": "object",
+        "required": [
+          "mas_id",
+          "policies",
+          "groups",
+          "assignments"
+        ],
+        "title": "PolicyContextRead",
+        "description": "Versioned enforcement snapshot; definitions retain their exact REST shape."
       },
       "PolicyErrorDetail": {
         "properties": {

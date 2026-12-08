@@ -577,3 +577,72 @@ def test_group_deletion_serializes_with_new_assignment(client, setup):
     finally:
         writer.close()
         event.remove(engine, "before_cursor_execute", observe)
+
+
+def test_opt_in_policy_context_is_scoped_complete_and_fresh(client, setup):
+    unrelated = expect(client.post("/api/policies", json=definition(name="Unassigned")), 201)
+    agents = group(client, setup, members=["a", "b"])
+    parent = assign(client, setup, source={"type": "group", "group_id": agents["id"]})
+    child = assign(
+        client,
+        setup,
+        source={"type": "agent", "agent_id": "a"},
+        exception_to_assignment_id=parent["id"],
+        coverage="response",
+    )
+    before = expect(client.get(setup["path"]))
+    assert "policy_context" not in before
+    result = expect(client.get(setup["path"], params={"include_policy_context": "true"}))
+    snapshot = result.pop("policy_context")
+    assert result == before
+    assert snapshot["schema_version"] == "1" and snapshot["mas_id"] == setup["mas"]
+    assert snapshot["policies"] == [setup["policy"]]
+    assert snapshot["groups"] == [agents]
+    assert {row["id"] for row in snapshot["assignments"]} == {parent["id"], child["id"]}
+    assert unrelated["id"] not in {row["id"] for row in snapshot["policies"]}
+    updated = expect(client.put("/api/policies/" + setup["policy"]["id"], json=definition(name="New name")))
+    next_snapshot = expect(client.get(setup["path"], params={"include_policy_context": "true"}))
+    assert next_snapshot["updated_at"] == before["updated_at"]
+    assert next_snapshot["policy_context"]["policies"] == [updated]
+    assert snapshot["policies"] == [setup["policy"]]  # Previous read is immutable.
+    expect(client.delete(setup["path"] + "/policy-assignments/" + child["id"]), 204)
+    expect(client.delete(setup["path"] + "/policy-assignments/" + parent["id"]), 204)
+    empty = expect(client.get(setup["path"], params={"include_policy_context": "true"}))["policy_context"]
+    assert empty == {"schema_version": "1", "mas_id": setup["mas"], "policies": [], "groups": [], "assignments": []}
+
+
+def test_policy_context_uses_existing_nonblocking_repeatable_read(client, setup):
+    """A definition commits between queries; current read stays coherent, next is fresh."""
+    from server.services.multi_agentic_system import multi_agentic_system_service
+
+    row = assign(client, setup)
+    started, release = Event(), Event()
+    session_factory = RelationalDB().get_session
+    probe = session_factory()
+    engine = probe.get_bind()
+    probe.close()
+
+    def pause_after_assignment_read(conn, cursor, statement, parameters, context, executemany):
+        if "policy_assignment" in statement and statement.lstrip().upper().startswith("SELECT"):
+            started.set()
+            assert release.wait(5), "writer did not finish without waiting for the reader"
+
+    event.listen(engine, "after_cursor_execute", pause_after_assignment_read)
+    try:
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            future = pool.submit(multi_agentic_system_service.get, setup["ws"], setup["mas"], True)
+            assert started.wait(5)
+            try:
+                updated = policy_service.save_policy(
+                    PolicyWrite(**definition(name="Concurrent")), USER["id"], setup["policy"]["id"]
+                )
+            finally:
+                release.set()
+            snapshot = future.result(timeout=5).policy_context.model_dump(mode="json")
+        assert snapshot["policies"][0]["name"] == setup["policy"]["name"]
+        assert snapshot["assignments"][0]["id"] == row["id"]
+    finally:
+        release.set()
+        event.remove(engine, "after_cursor_execute", pause_after_assignment_read)
+    next_read = multi_agentic_system_service.get(setup["ws"], setup["mas"], True)
+    assert next_read.policy_context.policies[0].name == updated.name

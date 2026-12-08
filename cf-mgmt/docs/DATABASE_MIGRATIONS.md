@@ -420,9 +420,11 @@ without changing existing identities or inventory content.
 The migration seeds two stable-ID, read-only deny definitions: Credentials and
 Personal customer data. It creates no assignments or groups. Later startup
 upgrades do not duplicate or overwrite definitions. Management alone stores
-and manages this configuration; CFN lookup and CE policy delivery are follow-up
-work. The [policy REST guide](../../api/mgmt/docs/POLICIES.md) documents exact
-IDs, validation, dependency cleanup and API examples.
+and manages this configuration. CFN reads versioned policy context from the
+existing MAS GET and attaches selected policies to CE requests; this runtime
+path requires no additional migration. Policy UI remains follow-up work. The
+[policy REST guide](../../api/mgmt/docs/POLICIES.md) documents exact IDs, validation,
+dependency cleanup and API examples.
 
 Use the [standalone setup](../README.md#standalone-management-with-public-postgresql)
 for a fresh public PostgreSQL environment, or the normal source/image migration

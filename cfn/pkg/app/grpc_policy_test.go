@@ -1,0 +1,177 @@
+// Copyright 2026 Cisco Systems, Inc. and its affiliates
+//
+// SPDX-License-Identifier: Apache-2.0
+
+package app
+
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	cev1 "github.com/ioc-project/cognition-fabric/api/ce/v1"
+	enforcementv1 "github.com/ioc-project/cognition-fabric/api/enforcement/v1"
+	"github.com/ioc-project/cognition-fabric/cfn/pkg/audit"
+	"github.com/ioc-project/cognition-fabric/cfn/pkg/client/database"
+	"github.com/ioc-project/cognition-fabric/cfn/pkg/policy"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
+	"google.golang.org/protobuf/proto"
+)
+
+func TestGetDispositionPolicyDeliveryFreshnessAndAudit(t *testing.T) {
+	const definitionID = "11111111-1111-4111-8111-111111111111"
+	const rootID = "22222222-2222-4222-8222-222222222222"
+	const childID = "33333333-3333-4333-8333-333333333333"
+	const groupID = "44444444-4444-4444-8444-444444444444"
+	address, ce, stop := startMockCASACE(t, &cev1.EvaluateResponse{Outcome: cev1.Decision_DECISION_ALLOW}, nil)
+	defer stop()
+	definition := map[string]any{"id": definitionID, "schema_version": "1", "name": "PII", "description": "Protect data", "effect": "deny", "readonly": false, "extensions": map[string]any{"opaque": []any{true, 1.5, "☃", nil}}, "created_at": "2026-12-08T00:00:00Z", "updated_at": "2026-12-08T00:00:00Z", "created_by": "admin", "updated_by": "admin"}
+	root := map[string]any{"id": rootID, "mas_id": "mas-123", "policy_id": definitionID, "protocol": "a2a", "coverage": "any", "enabled": true, "source": map[string]any{"type": "group", "group_id": groupID}, "destination": map[string]any{"type": "agent", "agent_id": "b"}}
+	child := map[string]any{"id": childID, "mas_id": "mas-123", "policy_id": definitionID, "protocol": "a2a", "coverage": "response", "enabled": true, "exception_to_assignment_id": rootID, "source": map[string]any{"type": "agent", "agent_id": "a"}, "destination": map[string]any{"type": "agent", "agent_id": "b"}}
+	group := map[string]any{"name": "Travel team", "id": groupID, "mas_id": "mas-123", "members": []string{"a"}}
+	contextDoc := map[string]any{"schema_version": "1", "mas_id": "mas-123", "policies": []any{definition}, "groups": []any{group}, "assignments": []any{child, root}}
+	mas := map[string]any{"id": "mas-123", "workspace_id": "ws-test-123", "updated_at": "2026-12-08T00:00:00Z", "agents": []any{map[string]any{"agent_id": "a"}, map[string]any{"agent_id": "b"}}, "mcp_servers": []any{}, "policy_context": contextDoc, "cognition_engines": []any{map[string]any{"ce_id": "ce", "ce_type": "CASA", "enabled": true, "status": "online", "enforcing_url": address}}}
+	var body atomic.Pointer[[]byte]
+	publish := func() {
+		t.Helper()
+		b, err := json.Marshal(mas)
+		if err != nil {
+			t.Fatal(err)
+		}
+		body.Store(&b)
+	}
+	publish()
+	var calls atomic.Int32
+	queries := make(chan string, 20)
+	management := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls.Add(1)
+		queries <- r.URL.RawQuery
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write(*body.Load())
+	}))
+	defer management.Close()
+	restore := restoreRoutingGlobals()
+	defer restore()
+	MgmtURL = management.URL
+	seedParsedConfigFromMAS(mas)
+	invoke := func(protocol enforcementv1.InteractionProtocol, direction enforcementv1.Direction, extra map[string]string, want codes.Code) *cev1.EvaluateRequest {
+		t.Helper()
+		ce.lastReq.Store(nil)
+		store := database.NewMockDatabase()
+		server := newEnforcementServer(store)
+		req := &enforcementv1.GetDispositionRequest{Payload: &enforcementv1.GetDispositionPayload{MasId: "mas-123", SourceAgentId: "a", DestinationId: proto.String("b"), TraceId: "trace", SpanId: "span", Protocol: protocol, Direction: direction.Enum()}, Extra: extra}
+		before := proto.Clone(req)
+		previous := calls.Load()
+		_, err := server.GetDisposition(context.Background(), req)
+		if status.Code(err) != want {
+			t.Fatalf("GetDisposition error=%v want=%v", err, want)
+		}
+		if !proto.Equal(before, req) {
+			t.Fatal("mutated proxy request")
+		}
+		if calls.Load() != previous+1 || <-queries != "include_policy_context=true" {
+			t.Fatal("expected exactly one opt-in Management read")
+		}
+		if !server.WaitTimeout(time.Second) {
+			t.Fatal("audit did not finish")
+		}
+		events, err := store.ListAuditEvents(context.Background(), "", "", 0, 10)
+		if err != nil || len(events.Data) != 1 {
+			t.Fatalf("audit: %v %v", events, err)
+		}
+		var info audit.DispositionInformation
+		if err := json.Unmarshal(events.Data[0].AuditInformation, &info); err != nil {
+			t.Fatal(err)
+		}
+		received := ce.lastReq.Load()
+		if want != codes.OK {
+			if received != nil || info.CEInvoked || events.Data[0].AuditType != audit.AuditTypeCENotInvoked || info.FailureCategory == "" {
+				t.Fatalf("operational failure was delivered/unaudited: %+v", info)
+			}
+			return nil
+		}
+		if received == nil || received.PolicySelection == nil || info.PolicySelection == nil || !info.CEInvoked || events.Data[0].AuditType != audit.AuditTypeCEInvoked {
+			t.Fatalf("missing delivery/audit: %v %+v", received, info)
+		}
+		actualJSON, _ := json.Marshal(info.PolicySelection)
+		if info.PolicySelection.Status != received.PolicySelection.Status || len(info.PolicySelection.Policies) != len(received.PolicySelection.Policies) {
+			t.Fatal("audit and CE selection differ")
+		}
+		if received.PolicySelection.Status == "matched" {
+			rootAudit := info.PolicySelection.Policies[0]
+			if rootAudit.AssignmentID != rootID || rootAudit.PolicyID != definitionID || rootAudit.Protocol != "a2a" || rootAudit.Coverage != "any" || rootAudit.Source != (policy.SelectorSnapshot{Type: "group", GroupID: groupID, GroupName: group["name"].(string)}) || rootAudit.Destination != (policy.SelectorSnapshot{Type: "agent", AgentID: "b"}) {
+				t.Fatalf("wrong filtering snapshot: %+v", rootAudit)
+			}
+			if len(rootAudit.Exceptions) != len(received.PolicySelection.Policies[0].Exceptions) {
+				t.Fatal("audit exceptions differ from CE")
+			}
+			for _, childAudit := range rootAudit.Exceptions {
+				if childAudit.AssignmentID != childID || childAudit.PolicyID != definitionID || childAudit.Protocol != "a2a" || childAudit.Coverage != "response" || childAudit.Source != (policy.SelectorSnapshot{Type: "agent", AgentID: "a"}) || childAudit.Destination != (policy.SelectorSnapshot{Type: "agent", AgentID: "b"}) {
+					t.Fatalf("wrong exception scope: %+v", childAudit)
+				}
+			}
+		}
+		if strings.Contains(string(actualJSON), "opaque") || strings.Contains(string(actualJSON), "Protect data") {
+			t.Fatal("audit leaks definition contents")
+		}
+		return received
+	}
+	for _, direction := range []enforcementv1.Direction{0, 1, 2} {
+		received := invoke(0, direction, nil, codes.OK)
+		if received.Protocol != cev1.InteractionProtocol_INTERACTION_PROTOCOL_A2A || received.SourceAgentId != "a" || received.GetDestinationId() != "b" || len(received.PolicySelection.Policies) != 1 {
+			t.Fatal(received)
+		}
+		exceptions := 0
+		if direction == 2 {
+			exceptions = 1
+		}
+		if len(received.PolicySelection.Policies[0].Exceptions) != exceptions {
+			t.Fatal(received)
+		}
+	}
+	// The next request must capture the edited name; immutable scope ownership
+	// is checked directly by policy and audit snapshot tests.
+	group["name"] = "Renamed travel team"
+	publish()
+	invoke(2, 1, nil, codes.OK)
+	definition["name"] = "Updated immediately"
+	publish()
+	received := invoke(2, 1, nil, codes.OK)
+	if received.PolicySelection.Policies[0].Policy.Fields["name"].GetStringValue() != "Updated immediately" {
+		t.Fatal(received)
+	}
+	// Group/assignment edits take effect with the same MAS updated_at. Remove the
+	// child too so the edited root retains valid exception containment.
+	group["members"] = []string{}
+	contextDoc["assignments"] = []any{root}
+	publish()
+	if received := invoke(2, 1, nil, codes.OK); received.PolicySelection.Status != "none" {
+		t.Fatal(received)
+	}
+	if received := invoke(1, 1, nil, codes.OK); received.PolicySelection.Status != "none" {
+		t.Fatal(received)
+	}
+	if received := invoke(99, 1, nil, codes.OK); received.PolicySelection.Status != "protocol_unresolved" {
+		t.Fatal(received)
+	}
+	// No context is an incompatible Management version, even for LLM/unknown.
+	delete(mas, "policy_context")
+	publish()
+	for _, protocol := range []enforcementv1.InteractionProtocol{0, 1, 2, 3, 99} {
+		invoke(protocol, 0, nil, codes.Internal)
+	}
+	contextDoc["schema_version"] = "2"
+	mas["policy_context"] = contextDoc
+	publish()
+	invoke(1, 0, nil, codes.Internal)
+	contextDoc["schema_version"] = "1"
+	publish()
+	invoke(2, 0, map[string]string{"invalid_text": string([]byte{0xff})}, codes.Internal)
+	invoke(2, 0, map[string]string{"too_large": strings.Repeat("x", policy.MaxRequestBytes)}, codes.ResourceExhausted)
+}

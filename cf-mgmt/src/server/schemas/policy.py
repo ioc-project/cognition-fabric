@@ -200,6 +200,16 @@ class PolicyAssignmentList(BaseModel):
     total: int
 
 
+class PolicyContextRead(BaseModel):
+    """Versioned enforcement snapshot; definitions retain their exact REST shape."""
+
+    schema_version: Literal["1"] = "1"
+    mas_id: str
+    policies: list[PolicyRead] = Field(max_length=MAX_ASSIGNMENTS)
+    groups: list[AgentPolicyGroupRead] = Field(max_length=MAX_GROUPS)
+    assignments: list[PolicyAssignmentRead] = Field(max_length=MAX_ASSIGNMENTS)
+
+
 class PolicyErrorDetail(BaseModel):
     code: Literal[
         "invalid_policy_scope",

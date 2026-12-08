@@ -262,3 +262,16 @@ Unless required by applicable law or agreed to in writing, software distributed 
 ## Third-Party Notices
 
 This project uses third-party open source components. See [THIRD-PARTY-NOTICES](../THIRD-PARTY-NOTICES) for copyright and license information.
+
+## Runtime policy selection
+
+Enforcement opts into policy context on its existing Management MAS read. CFN
+validates that snapshot, filters REST-managed assignments by effective protocol,
+direction and exact typed MAS endpoints, then sends a presence-bearing policy
+selection with complete policy objects and matching exceptions. CFN audit stores
+selected IDs, status and the assignment filtering scope, including group names
+at selection time. Policy definitions and group membership lists are excluded. Upgrade Management before this CFN; missing
+or invalid context is an operational failure even for LLM/unknown protocols.
+[Selection semantics, limits and CE adoption](../api/ce/docs/policy-selection.md)
+cover empty/unresolved selections and legacy CE compatibility. Policy web UI is
+deferred; content evaluation remains CE-owned.

@@ -74,8 +74,15 @@ belong to the CFN serving the MAS's workspace.
 The [policy configuration API](../api/mgmt/docs/POLICIES.md) owns a CF-wide
 catalogue and MAS-owned agent groups, assignments and scoped exceptions in
 Management PostgreSQL. Read-only defaults are migration-seeded; groups retain
-immutable CF agent references. This configuration phase does not change CE
-requests or CFN enforcement selection. Content evaluation remains CE-owned.
+immutable CF agent references. Each enforcement MAS fetch opts into a versioned
+policy context in the same read-only repeatable-read transaction. CFN validates
+it, filters assignments by effective protocol, direction and exact typed MAS
+endpoints, and attaches a presence-bearing `EvaluateRequest.policy_selection`.
+Only matching exceptions accompany enabled matching roots. CF-owned audit keeps
+the selected identifiers, status and filtering scope from that request's
+snapshot, including historical group names and the assignment coverage. Content evaluation remains
+CE-owned; [selection and upgrade semantics](../api/ce/docs/policy-selection.md)
+describe empty, unresolved and legacy-absent envelopes.
 
 CF assigns the canonical MAS ID during onboarding. Enforcement callers use that ID, and
 CFN uses it to resolve the workspace. An optional MAS `application_id` records
@@ -121,9 +128,11 @@ optional string metadata in `extra`.
 
 Known explicit protocol values are preserved. For omitted/zero protocol, CFN
 uses the fetched MAS inventory to infer A2A from a destination runtime-agent ID
-or MCP from an MCP server ID. Missing/malformed inventory and unmatched or
-ambiguous destinations leave it unspecified; unknown nonzero enum values also
-stay unspecified. This uses the existing Management fetch. CFN sends and audits
+or MCP from an MCP server ID. Unmatched or ambiguous destinations and unknown
+nonzero enum values stay unspecified. Before inference, upgraded CFN validates
+the opt-in policy context: missing, null or malformed inventories produce
+`POLICY_CONTEXT_INVALID` before CE invocation, including for explicit protocols
+and LLM requests. This uses the existing Management fetch. CFN sends and audits
 the same effective protocol; separately submitted Proxy evidence is unchanged.
 
 Optional caller direction classifies a request or its reply. CFN always assigns

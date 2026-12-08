@@ -30,7 +30,7 @@ from server.database.relational_db.models.mcp_tool import MCPTool as MCPToolMode
 from server.database.relational_db.db import RelationalDB
 from server.services.workspace import workspace_service
 from server.utils import generate_uuid
-from server.services.policy import guard_inventory_removal, delete_mas_policy_configuration
+from server.services.policy import enforcement_context, guard_inventory_removal, delete_mas_policy_configuration
 from server.services.mas_metadata import (
     apply_metadata,
     capture_native_snapshots,
@@ -624,7 +624,7 @@ class MultiAgenticSystemService:
                 detail=f"Failed to retrieve multi-agentic systems: {str(e)}",
             )
 
-    def get(self, workspace_id: str, mas_id: str) -> MultiAgenticSystemSchema:
+    def get(self, workspace_id: str, mas_id: str, include_policy_context: bool = False) -> MultiAgenticSystemSchema:
         try:
             db = RelationalDB()
             session = db.get_session()
@@ -683,7 +683,16 @@ class MultiAgenticSystemService:
 
                 mcp_servers = self._fetch_mcp_servers_for_mas(session, mas_id)
 
-                return self._enrich_mas(mas, agents, mcp_servers, ce_associations)
+                result = self._enrich_mas(mas, agents, mcp_servers, ce_associations)
+                if include_policy_context:
+                    try:
+                        result.policy_context = enforcement_context(session, mas_id)
+                        if len(result.policy_context.model_dump_json().encode()) > 16 * 1024 * 1024:
+                            raise ValueError("Policy context exceeds size limit")
+                    except Exception:
+                        # Validation diagnostics can contain complete stored definitions.
+                        raise HTTPException(500, "Invalid or oversized policy context") from None
+                return result
 
             finally:
                 session.close()

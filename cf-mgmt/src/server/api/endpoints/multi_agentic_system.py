@@ -109,6 +109,7 @@ def query_multi_agentic_systems_by_identity(
 def get_multi_agentic_system(
     workspace_id: str,
     mas_id: str,
+    include_policy_context: bool = False,
     auth_user: dict = Depends(get_auth_user),
 ):
     """
@@ -117,11 +118,14 @@ def get_multi_agentic_system(
     - **workspace_id**: UUID of the workspace
     - **mas_id**: UUID of the multi-agentic system
 
+    Set **include_policy_context=true** for a coherent, versioned enforcement snapshot.
+    Default reads omit policy context.
+
     Returns detailed MAS information
     """
     check_workspace_exists(workspace_id)
     authz_service.require_permission(auth_user, "get", "multi_agentic_system")
-    return multi_agentic_system_service.get(workspace_id, mas_id)
+    return multi_agentic_system_service.get(workspace_id, mas_id, include_policy_context=include_policy_context)
 
 
 @router.put(

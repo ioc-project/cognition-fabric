@@ -6,8 +6,13 @@ When deploying a Management build with policy configuration APIs, its normal
 startup applies `policy_management_0012` after `mas_application_id_0011` before
 serving requests. Keep database/build lineages compatible; an older image may
 not recognize that revision. See the [policy setup and contract](../api/mgmt/docs/POLICIES.md)
-for migration-seeded defaults and REST verification. This configuration phase
-does not enable policy web UI controls or runtime CE policy delivery.
+for migration-seeded defaults and REST verification. Use a compatible Management
+build before upgrading CFN: enforcement now requires
+versioned policy context, even with no assignments. Upgrade CEs to consume
+`EvaluateRequest.policy_selection` for policy enforcement; old CEs can ignore
+the additive field, provided their receive limit supports the prepared payload
+(up to 4 MiB). Current Demo CE and Template CE accept that limit. Policy web UI
+controls remain deferred.
 
 ## Quick Start
 
