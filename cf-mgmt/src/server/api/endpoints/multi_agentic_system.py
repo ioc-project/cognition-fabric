@@ -5,6 +5,7 @@
 from fastapi import APIRouter, Depends, HTTPException, status
 
 from server.authn.auth import get_auth_user
+from server.schemas.policy import PolicyAPIError
 from server.authz.authz_service import authz_service
 from server.schemas.cognition_engine import CognitionEngineAssociateResponse
 from server.schemas.multi_agentic_system import (
@@ -126,6 +127,7 @@ def get_multi_agentic_system(
 @router.put(
     "/{workspace_id}/multi-agentic-systems/{mas_id}",
     response_model=MultiAgenticSystem,
+    responses={422: {"model": PolicyAPIError, "description": "Validation or dangling inventory references"}},
 )
 def update_multi_agentic_system(
     workspace_id: str,

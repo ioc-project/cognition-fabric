@@ -2,6 +2,13 @@
 
 Deployment configurations for the IOC Scale - Cognition Fabric (CF) stack.
 
+When deploying a Management build with policy configuration APIs, its normal
+startup applies `policy_management_0012` after `mas_application_id_0011` before
+serving requests. Keep database/build lineages compatible; an older image may
+not recognize that revision. See the [policy setup and contract](../api/mgmt/docs/POLICIES.md)
+for migration-seeded defaults and REST verification. This configuration phase
+does not enable policy web UI controls or runtime CE policy delivery.
+
 ## Quick Start
 
 Run these commands from the monorepo root. Install Make, Docker with Compose

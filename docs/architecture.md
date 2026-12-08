@@ -71,6 +71,12 @@ Management is authoritative for resource definitions and associations. CE/MAS
 associations determine which engines may be selected. An associated CE must
 belong to the CFN serving the MAS's workspace.
 
+The [policy configuration API](../api/mgmt/docs/POLICIES.md) owns a CF-wide
+catalogue and MAS-owned agent groups, assignments and scoped exceptions in
+Management PostgreSQL. Read-only defaults are migration-seeded; groups retain
+immutable CF agent references. This configuration phase does not change CE
+requests or CFN enforcement selection. Content evaluation remains CE-owned.
+
 CF assigns the canonical MAS ID during onboarding. Enforcement callers use that ID, and
 CFN uses it to resolve the workspace. An optional MAS `application_id` records
 the Observe/SCOPE application identifier separately. CFN passes it to CE Evaluate,

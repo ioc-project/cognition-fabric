@@ -4,6 +4,10 @@ Start CF and SCOPE from published images, onboard an example multi-agent system
 (MAS) called NOA A2A Trip Planner, and follow a mediated interaction in the
 Management UI.
 
+The [policy configuration APIs](../policies.md) have a separate standalone setup
+and REST walkthrough. Policy web UI and runtime CE delivery are follow-up work;
+creating policy assignments does not yet change this example's enforcement.
+
 ## Prerequisites
 
 - Docker with Compose 2.24.4 or newer. The NOA sample uses the Proxy's Envoy

@@ -12,6 +12,7 @@ from server.api.endpoints.cognition_fabric_node import router as cognition_fabri
 from server.api.endpoints.multi_agentic_system import router as multi_agentic_system_router
 from server.api.endpoints.workspaces import router as workspaces_router
 from server.diagnostics import router as diagnostics_router
+from server.api.endpoints.policy import router as policy_router
 
 api_router = APIRouter()
 
@@ -21,6 +22,7 @@ api_router.include_router(workspaces_router, prefix="/workspaces", tags=["worksp
 api_router.include_router(multi_agentic_system_router, prefix="/workspaces", tags=["multi-agentic-systems"])
 api_router.include_router(cognition_engine_router, prefix="", tags=["cognition-engines"])
 api_router.include_router(audit_cfn_events_router, prefix="/audit-events", tags=["audit-events"])
+api_router.include_router(policy_router, tags=["policies"])
 
 api_router.include_router(
     diagnostics_router, prefix="/internal/diagnostics", tags=["diagnostics"], include_in_schema=False

@@ -407,3 +407,33 @@ The optional value stores the application's existing Observe/SCOPE identifier.
 CFN fills CE Evaluate `application_id` from it, falling back to the MAS UUID
 when unset or blank. No agent or MCP telemetry columns are added. Downgrading
 this revision removes only the application ID column and its values.
+
+## Policy configuration (`policy_management_0012`)
+
+This revision follows `mas_application_id_0011`. It adds the CF-wide `policy`
+catalogue and MAS-owned `agent_policy_group`, `agent_policy_group_member` and
+`policy_assignment` tables. Composite references keep membership, selectors and
+exception parents within one MAS. New composite uniqueness constraints on
+`agent(mas_id, cf_agent_id)` and `mcp_server(mas_id, id)` support these references
+without changing existing identities or inventory content.
+
+The migration seeds two stable-ID, read-only deny definitions: Credentials and
+Personal customer data. It creates no assignments or groups. Later startup
+upgrades do not duplicate or overwrite definitions. Management alone stores
+and manages this configuration; CFN lookup and CE policy delivery are follow-up
+work. The [policy REST guide](../../api/mgmt/docs/POLICIES.md) documents exact
+IDs, validation, dependency cleanup and API examples.
+
+Use the [standalone setup](../README.md#standalone-management-with-public-postgresql)
+for a fresh public PostgreSQL environment, or the normal source/image migration
+entrypoint for an existing compatible database. From `cf-mgmt/`, with the
+intended connection settings, `uv run --locked alembic upgrade head` applies the
+revision and `uv run --locked alembic current` reports it. Do not execute those
+commands against an unintended database or stamp history to bypass a mismatch.
+Upgrade the schema before running code that queries these tables.
+
+An explicit downgrade to `mas_application_id_0011` drops all policy definitions,
+groups, memberships and assignments, then removes only the two new composite
+uniqueness constraints. It preserves inventory, MAS and workspace data. Back up
+policy configuration and stop incompatible writers before choosing that
+destructive maintenance operation; it is never an automatic rollback/fallback.

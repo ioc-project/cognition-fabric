@@ -30,6 +30,7 @@ from server.database.relational_db.models.mcp_tool import MCPTool as MCPToolMode
 from server.database.relational_db.db import RelationalDB
 from server.services.workspace import workspace_service
 from server.utils import generate_uuid
+from server.services.policy import guard_inventory_removal, delete_mas_policy_configuration
 from server.services.mas_metadata import (
     apply_metadata,
     capture_native_snapshots,
@@ -203,6 +204,7 @@ class MultiAgenticSystemService:
         existing_map = {row.agent_id: row for row in existing_rows}
 
         incoming_ids = {agent_cfg.agent_id for agent_cfg in incoming_agents}
+        guard_inventory_removal(session, mas_id, agent_ids=incoming_ids)
         removed_rows = [row for agent_id, row in existing_map.items() if agent_id not in incoming_ids]
         for row in removed_rows:
             session.delete(row)
@@ -305,6 +307,7 @@ class MultiAgenticSystemService:
         now = utc_now()
 
         self._validate_mcp_server_names(incoming_servers)
+        guard_inventory_removal(session, mas_id, mcp_names={server.name for server in incoming_servers})
 
         existing_rows = session.query(MCPServerModel).filter(MCPServerModel.mas_id == mas_id).all()
         existing_map = {row.name: row for row in existing_rows}
@@ -706,6 +709,14 @@ class MultiAgenticSystemService:
                 previous_native = (
                     capture_native_snapshots(session, mas_id) if "tools" in mas_data.model_fields_set else None
                 )
+                guard_inventory_removal(
+                    session,
+                    mas_id,
+                    agent_ids={agent.agent_id for agent in mas_data.agents} if mas_data.agents is not None else None,
+                    mcp_names=(
+                        {server.name for server in mas_data.mcp_servers} if mas_data.mcp_servers is not None else None
+                    ),
+                )
 
                 if mas_data.name is not None:
                     existing = (
@@ -932,6 +943,7 @@ class MultiAgenticSystemService:
 
             try:
                 mas = lock_mas(session, mas_id, workspace_id)
+                delete_mas_policy_configuration(session, mas_id)
 
                 now = utc_now()
 

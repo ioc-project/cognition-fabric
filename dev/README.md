@@ -62,6 +62,14 @@ For Management alone using public PostgreSQL, follow the
 [standalone setup](../cf-mgmt/README.md#standalone-management-with-public-postgresql).
 It does not require SCOPE images, a root `.env`, or gateway credentials.
 
+Policy-management builds add migration `policy_management_0012` after
+`mas_application_id_0011`. Normal Management source startup applies it through
+the existing migration preflight. Use the same build lineage when switching
+source/images; never stamp or reset a database to bypass an older build's
+unknown-revision check. The [policy REST guide](../api/mgmt/docs/POLICIES.md)
+provides seed/API checks. Saving policy configuration does not yet attach it to
+CE requests or add policy web UI controls.
+
 Prepare dependencies once, with compatible Python/Node versions selected:
 
 ```bash

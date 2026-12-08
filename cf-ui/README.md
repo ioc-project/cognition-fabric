@@ -178,3 +178,7 @@ See the [CFN metadata contract](../docs/discussions/0006-mas-onboarding-metadata
 and [NOA pasteable declaration](../samples/noa-trip-planner-a2a/mas/README.md).
 
 Generate Management API types with `npm run generate:api`; `npm run check:api` compares without rewriting files. Both consume the committed [canonical schema](../api/mgmt/openapi/openapi.json), so no running Management service is needed. `CFN_UI_API_BASE_URL` continues to configure application requests and image builds.
+
+Generated types include the [policy configuration APIs](../api/mgmt/docs/POLICIES.md).
+Policy catalogue/group/assignment screens are follow-up work; generated API
+types alone do not add those controls or enable CE policy delivery.

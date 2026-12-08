@@ -4,6 +4,11 @@
 
 IoC CFN Management Backend Service - FastAPI backend for workspaces, users, API keys, Cognitive Fabric Nodes, and Multi-Agentic Systems
 
+The [policy management REST guide](../api/mgmt/docs/POLICIES.md) documents the
+CF-wide catalogue and MAS agent groups, assignments and scoped exceptions.
+Apply migration `policy_management_0012` before using these APIs. This release
+stores configuration; policy UI and runtime CE policy delivery are follow-up work.
+
 ## Prerequisites
 
 - [uv](https://docs.astral.sh/uv/getting-started/installation/), tested with **0.13.7**.
@@ -11,7 +16,13 @@ IoC CFN Management Backend Service - FastAPI backend for workspaces, users, API 
   Follow the installer's PATH instructions, then check `uv --version`.
 - Python 3.11 or newer (below Python 4); uv provisions the default **3.11.x**
   interpreter using this component's `.python-version`. System Python is independent.
-- Docker for the standalone PostgreSQL setup below.
+- [Docker Desktop](https://docs.docker.com/get-docker/) on macOS/Windows, or
+  [Docker Engine](https://docs.docker.com/engine/install/) on Linux, for the
+  standalone PostgreSQL setup below. Shared-stack flows require Docker Compose
+  **2.24.4+**, matching the [root workflow prerequisites](../dev/README.md#layout-and-prerequisites).
+  Verify with `docker version` and, for shared-stack flows, `docker compose version`.
+  On Windows, use [Docker Desktop's WSL2 backend/integration](https://docs.docker.com/desktop/features/wsl/)
+  and run the shell examples inside WSL2; Docker is not installed with uv.
 - Task for the shared stack and component task commands:
   - **macOS**: `brew install go-task`
   - **Linux**: `apt install task`, `dnf install go-task`, or `snap install task --classic`
@@ -278,6 +289,6 @@ not reconfigure the application's tracing SDK.
 
 Management API documentation is generated locally into
 [the canonical schema](../api/mgmt/openapi/openapi.json). Run
-`task generate-openapi-spec` or the nonmutating `task check-openapi-spec` from
-this folder. A running Management server serves interactive documentation at
+`uv run --locked python scripts/generate_openapi_spec.py`, adding `--check`
+for a nonmutating comparison, from this folder. A running Management server serves interactive documentation at
 `/api/docs` and `/redoc`.

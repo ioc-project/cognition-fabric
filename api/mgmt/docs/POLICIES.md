@@ -1,0 +1,281 @@
+# Policy management REST contract
+
+Management stores a CF-wide policy catalogue and MAS-owned agent groups,
+assignments and scoped exceptions. This delivery provides configuration APIs.
+It does not yet add policy-management screens, select policies during
+GetDisposition, attach policies to CE Evaluate requests or evaluate their
+content. Existing Demo CE rules remain separate CE-owned configuration.
+
+Policy-only CRUD updates resource metadata without changing the MAS `updated_at`,
+CFN configuration or lifecycle notifications. Policy configuration is not
+announced later when unrelated workspace configuration regenerates. Runtime
+delivery and any associated freshness behavior belong to the later lookup phase.
+
+## Start from a fresh clone
+
+Install [Git](https://git-scm.com/downloads) and
+[curl](https://curl.se/download.html), then clone the public repository:
+
+```bash
+git clone https://github.com/ioc-project/cognition-fabric.git
+cd cognition-fabric
+```
+
+Follow the complete [standalone Management setup](../../../cf-mgmt/README.md#standalone-management-with-public-postgresql)
+for uv 0.13.7, Python 3.11, Docker, locked dependencies, an isolated PostgreSQL 17
+database, migrations, service startup and `/health` readiness. It needs no CE,
+SCOPE credentials or running CFN. Those instructions explicitly disable dotenv
+overrides and provide the database environment values. For the full source stack,
+use the [local workflow](../../../dev/README.md) instead, including root `.env`
+creation and its prerequisite/platform instructions. Windows users can run the
+shell examples in WSL2 with [Docker Desktop integration](https://docs.docker.com/desktop/features/wsl/),
+following the public tool guides.
+
+Use a Management build containing migration `policy_management_0012`, following
+`mas_application_id_0011`. Apply the migration before starting that build against
+an existing database; normal source/image launchers perform the migration
+preflight and upgrade. Back up existing data before schema maintenance. Do not
+stamp an incompatible database or point destructive test fixtures at it.
+
+From another terminal, with the service running on its documented default port:
+
+```bash
+export CF_API=http://127.0.0.1:9000/api
+curl --fail http://127.0.0.1:9000/health
+curl --fail "$CF_API/policies"
+```
+
+The catalogue initially contains two unassigned, read-only deny definitions:
+
+| Policy | Stable ID |
+| --- | --- |
+| Credentials | `6ed85c24-a550-4dc0-b97a-d72122e41c01` |
+| Personal customer data | `6ed85c24-a550-4dc0-b97a-d72122e41c02` |
+
+Only the migration seeds these definitions. Restarting Management neither
+duplicates them nor overwrites deliberate maintenance changes. No sample MAS,
+group, assignment or exception is created by the migration.
+
+## Catalogue
+
+| Method and path | Behavior |
+| --- | --- |
+| `GET /api/policies` | List active global definitions |
+| `POST /api/policies` | Create a custom definition; returns 201 and its complete representation |
+| `GET /api/policies/{policy_id}` | Read a definition |
+| `PUT /api/policies/{policy_id}` | Replace all editable fields |
+| `DELETE /api/policies/{policy_id}` | Soft-delete an unreferenced custom definition; returns 204 |
+
+```bash
+curl --fail -H 'Content-Type: application/json' -X POST "$CF_API/policies" -d '{
+  "schema_version":"1",
+  "name":"Employee compensation",
+  "description":"Do not disclose individual employee compensation.",
+  "effect":"deny",
+  "extensions":{"example_category":"compensation"}
+}'
+```
+
+Copy the returned `id` into `CF_POLICY_ID` for subsequent examples. The complete
+read representation contains `id`, `schema_version`, `name`, `description`,
+`effect`, `extensions`, `readonly`, `created_at`, `updated_at`, `created_by` and
+`updated_by`. CF timestamps are UTC RFC 3339 strings ending in `Z`. This is also
+the policy object intended for the later CE transport; there is no second,
+simplified policy body. `effect` describes content intent for the CE, not a
+decision made by Management.
+
+Only the five fields in the request above are editable. `schema_version`
+defaults to `"1"`, `extensions` to `{}`; PUT also replaces omitted extensions
+with `{}`. Name, description and effect are required. POST always creates
+`readonly:false`. Supplying `readonly`, IDs, timestamps or creator/updater fields
+in POST/PUT returns 422, even when the supplied flag is false. A valid mutation
+of a read-only definition returns 409. It can still be assigned, including
+under a separate exception assignment. No API for locking/unlocking definitions
+is provided.
+
+Extensions preserve accepted JSON values without semantic interpretation.
+Numbers must be finite; integer values, including integral floats, must be
+within ±9,007,199,254,740,991. Keys and all stored text must contain valid Unicode
+scalar values without NUL. The full serialized read object is at most 16 KiB,
+with at most 2,048 JSON value nodes and depth 16. The same limits apply to input
+definitions; a write that would exceed the full read-object limit also returns
+422. Name is 1–255 characters and description at most 8,192. These bounds prepare
+for lossless JSON/Protobuf Struct transport; unsupported input is rejected rather
+than rounded, truncated or silently removed.
+
+Lists accept `limit=1..100` (default 100) and `offset>=0`, with deterministic ID
+ordering. Responses contain `policies` and `total`; paginate until all desired
+rows are read. Catalogue names need not be unique.
+
+## MAS configuration and agent groups
+
+Use an existing accessible workspace/MAS, or create a standalone example. The
+CFN registration below supplies configuration ownership; it does not start a
+CFN or establish a runtime enforcement path:
+
+```bash
+curl --fail -H 'Content-Type: application/json' -X POST "$CF_API/cognition-fabric-nodes/register" \
+  -d '{"name":"Policy example CFN","ip_address":"127.0.0.1","port":8080,"cfn_config":{}}'
+```
+
+Copy its `id` into `CF_CFN_ID`, then create a workspace:
+
+```bash
+export CF_CFN_ID=replace-with-returned-cfn-id
+curl --fail -H 'Content-Type: application/json' -X POST "$CF_API/workspaces/create" \
+  -d "{\"name\":\"Policy examples\",\"cfn_id\":\"$CF_CFN_ID\"}"
+export CF_WS_ID=replace-with-returned-workspace-id
+curl --fail -H 'Content-Type: application/json' -X POST \
+  "$CF_API/workspaces/$CF_WS_ID/multi-agentic-systems" -d '{
+    "name":"Policy example MAS",
+    "agents":[{"agent_id":"a"},{"agent_id":"b"}],
+    "mcp_servers":[{"name":"documents","tools":[]}]
+  }'
+export CF_MAS_ID=replace-with-returned-mas-id
+export CF_MAS_API="$CF_API/workspaces/$CF_WS_ID/multi-agentic-systems/$CF_MAS_ID"
+curl --fail "$CF_MAS_API"
+```
+
+Agent IDs below are the exact, case-sensitive MAS runtime `agent_id` values,
+not the CF-generated storage UUID. MCP selectors use the server's `id` from
+that final MAS GET, not a tool name, server name or URL.
+
+Agent group collection: `$CF_MAS_API/agent-policy-groups`. POST creates;
+GET lists as `{groups,total}`. GET/PUT/DELETE `/{group_id}` read, replace or
+delete one group. POST/PUT accept:
+
+```json
+{"name":"Researchers","description":"Reusable membership","members":["a","b"]}
+```
+
+All members must belong to this MAS. Duplicate members are rejected. Membership
+is stored using immutable CF agent UUID references and returned as sorted
+runtime IDs. An empty group is valid and matches no agents. Renaming a group or
+agent display name preserves its identity. Group names are unique within a MAS.
+A MAS supports up to 128 groups, each with up to 1,024 members; group description
+and name limits match those of definitions. A read also includes group `id`,
+`mas_id` and the four creation/update metadata fields. Lists use the same
+pagination as the catalogue. Unknown extra fields are rejected on writes.
+
+## Assignments and exceptions
+
+Assignment collection: `$CF_MAS_API/policy-assignments`. POST creates;
+GET lists as `{assignments,total}`. GET/PUT/DELETE `/{assignment_id}` read,
+replace or delete. A MAS supports 128 assignments including exceptions.
+An assignment directly selects one policy for a MAS scope; there is no separate
+MAS policy-activation list.
+
+```json
+{
+  "policy_id":"replace-with-CF_POLICY_ID",
+  "protocol":"a2a",
+  "source":{"type":"agent","agent_id":"a"},
+  "destination":{"type":"agent","agent_id":"b"},
+  "coverage":"any",
+  "enabled":true,
+  "exception_to_assignment_id":null
+}
+```
+
+Use real UUIDs in the placeholders. A direct agent assignment does not create
+a hidden group. To use several agents, reference a reusable group with
+`{"type":"group","group_id":"<group UUID>"}`. To select all registered
+same-type endpoints within this MAS, use `{"type":"any"}`. Arrays of agents
+or groups on assignments are not supported.
+
+Source permits agent/group/any. A2A destination permits agent/group/any; MCP
+destination permits any or
+`{"type":"mcp_server","mcp_server_id":"<server UUID>"}`. A group never contains
+MCP servers. Selectors reject conflicting/extra fields and references to other
+MAS records. To configure a whole MAS, create separate A2A and MCP assignments
+with any source/destination. There is no cross-protocol wildcard or LLM scope.
+
+Coverage is `any` (default), `request` or `response`; aliases such as `both` or
+`delegation` and lists are rejected. Enabled is a JSON boolean, default true.
+For A calling B, source=A/destination=B for both request and response. Response
+coverage describes B's reply to A's invocation; a new B-to-A invocation has
+source=B/destination=A. The later matcher will apply only any-coverage roots and
+exceptions when the Proxy supplies no usable direction. Request/response-scoped
+assignments and exceptions, including denies, will not apply in that case.
+This delivery validates the configuration but does not yet perform matching.
+
+For an exception, create another assignment referencing the root's ID in
+`exception_to_assignment_id`. For example, create a second allow definition
+describing aggregate compensation statistics, then assign it with source agent
+A, destination B and response coverage under the any-coverage root above.
+Exceptions can narrow allow or deny definitions. Other useful definition
+examples describe availability without absence reasons, personal contact data,
+or requests for employee data. These are authored descriptions for the CE, not
+special built-in CF categories or evaluation logic.
+
+Only one exception level is supported. Parent and child must have the same MAS
+and protocol. Any parent coverage contains all three values; request contains
+only request and response only response. Child endpoint sets must be contained
+in their parent's expanded scope. A child any requires parent any: a finite
+group is not treated as any even when it contains today's entire inventory.
+Group membership and assignment edits revalidate every affected exception
+atomically. Disabled dependencies remain protected. The read representation
+adds assignment `id`, `mas_id` and the four creation/update metadata fields.
+
+## Errors and integrity
+
+| HTTP | Meaning |
+| --- | --- |
+| 403 | Existing role rules deny the operation |
+| 404 | Resource absent, wrong MAS/workspace or workspace inaccessible |
+| 409 | Read-only definition (`readonly_policy`), referenced policy (`policy_in_use`), dependent assignment/group (`policy_configuration_in_use`) or database uniqueness/reference conflict (`policy_conflict`) |
+| 422 | Invalid shape/server-owned field, unsupported JSON, selectors or exception containment (`invalid_policy_scope`), or inventory deletion with policy references (`dangling_references`) |
+
+New policy/group/assignment route validation errors retain `type`, `loc` and
+`msg` diagnostics, without reflecting raw `input` or exception context. Display
+strings are bounded and safely encode invalid Unicode, so unsupported values
+return a serializable 422 response rather than an error while encoding the
+rejected input. Existing MAS metadata route validation behavior is unchanged.
+
+Group/assignment access checks existing workspace ownership and MAS membership;
+the catalogue is intentionally global. Admin roles can manage these resources;
+viewers can read and guests have no grants. Existing deployment authentication
+behavior is unchanged, including the built-in development administrator; this
+feature does not establish a new tenant isolation or authentication system.
+
+Agent removal/runtime-ID replacement and MCP removal/rename are checked before
+destructive inventory sync/flush. MCP inventory sync is name-based, so renaming
+a referenced server removes its old ID and is rejected. Errors have the form:
+
+```json
+{"detail":{"code":"dangling_references","message":"Remove or update the policy group/assignment references through their APIs first, then retry the inventory change. These references cannot be edited in the MAS payload.","references":[{"kind":"policy_assignment","assignment_id":"<UUID>","path":"source","agent_id":"a"}]}}
+```
+
+Remove/update group memberships and assignment references through their own APIs
+first, then retry the MAS inventory update. Topology/native binding references
+retain their existing same-MAS-payload cleanup rules. A failed operation rolls
+back all accompanying mutations. Deleting a MAS atomically removes its groups,
+members and assignments, including exceptions, while preserving global policies.
+
+Policy/group/base-assignment deletion rejects existing dependencies, including
+disabled assignments. Remove exception children before their parent. Shared
+policy/group changes affect all references; mutation transactions serialize
+same-MAS writes and protect policy reference creation against concurrent deletion.
+
+## Verification handoff
+
+With a disposable development setup, verify catalogue create/read/replace/delete,
+read-only default protection, group membership and direct/group/any/MCP
+assignments, all coverage choices, compatible exceptions, rejected group changes
+that broaden a child beyond its parent, dependency errors and inventory rollback.
+Inspect HTTP bodies with `curl -i` for the expected 4xx cases. There is no CE
+receipt or selection-audit acceptance requirement for this configuration phase.
+
+The [Management test instructions](../../../cf-mgmt/README.md#standalone-management-with-public-postgresql)
+provide isolated test settings; `tests/conftest.py` drops/recreates tables.
+After selecting that disposable database, proposed checks from `cf-mgmt/` are
+`uv run --locked pytest tests/test_policy_management.py tests/test_policy_migration.py -v`,
+then the full Management suite, `bash scripts/lint.sh --check` and
+`uv run --locked python scripts/generate_openapi_spec.py --check`.
+From the repository root, schema consumers also need
+`npm --prefix cf-ui run check:api`, `npm --prefix cf-ui test`,
+`npm --prefix cf-ui run lint:check`, `(cd cf-ui && npx tsc --noEmit)` and
+`npm --prefix cf-ui run build`, with the
+[documented Node/dependency setup](../../../cf-ui/README.md).
+The API generation commands are documented in the
+[Management documentation index](../../../cf-mgmt/docs/README.md).

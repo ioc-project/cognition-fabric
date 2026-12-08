@@ -4,6 +4,10 @@ The Enforcement API lets an Enforcement Proxy or a direct-enforcement MAS
 runtime ask a Cognition Fabric Node (CFN) whether an interaction should proceed.
 The caller applies the returned disposition.
 
+Management also exposes [policy configuration APIs](policies.md). They currently
+store catalogue definitions and MAS scopes; those policies are not yet selected
+or attached to CE requests by this enforcement path.
+
 ## Ask for a disposition
 
 1. The Proxy intercepts a configured interaction and calls CFN via gRPC
