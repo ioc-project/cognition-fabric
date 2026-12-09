@@ -60,6 +60,7 @@ func TestGetDispositionPolicyDeliveryFreshnessAndAudit(t *testing.T) {
 	defer restore()
 	MgmtURL = management.URL
 	seedParsedConfigFromMAS(mas)
+	var lastAudit audit.DispositionInformation
 	invoke := func(protocol enforcementv1.InteractionProtocol, direction enforcementv1.Direction, extra map[string]string, want codes.Code) *cev1.EvaluateRequest {
 		t.Helper()
 		ce.lastReq.Store(nil)
@@ -89,6 +90,7 @@ func TestGetDispositionPolicyDeliveryFreshnessAndAudit(t *testing.T) {
 		if err := json.Unmarshal(events.Data[0].AuditInformation, &info); err != nil {
 			t.Fatal(err)
 		}
+		lastAudit = info
 		received := ce.lastReq.Load()
 		if want != codes.OK {
 			if received != nil || info.CEInvoked || events.Data[0].AuditType != audit.AuditTypeCENotInvoked || info.FailureCategory == "" {
@@ -161,10 +163,28 @@ func TestGetDispositionPolicyDeliveryFreshnessAndAudit(t *testing.T) {
 		t.Fatal(received)
 	}
 	// No context is an incompatible Management version, even for LLM/unknown.
+	// Trusted inventory inference must still survive in the failure audit.
 	delete(mas, "policy_context")
 	publish()
-	for _, protocol := range []enforcementv1.InteractionProtocol{0, 1, 2, 3, 99} {
-		invoke(protocol, 0, nil, codes.Internal)
+	for _, tc := range []struct {
+		protocol  enforcementv1.InteractionProtocol
+		wantAudit string
+	}{{0, "a2a"}, {1, "llm"}, {2, "a2a"}, {3, "mcp"}, {99, ""}} {
+		invoke(tc.protocol, 0, nil, codes.Internal)
+		if lastAudit.FailureCategory != audit.FailurePolicyContext || lastAudit.Protocol != tc.wantAudit || lastAudit.PolicySelection != nil {
+			t.Fatalf("protocol=%v: incorrect policy-context failure audit: %+v", tc.protocol, lastAudit)
+		}
+	}
+	// A mismatched MAS identity must not supply inventory for inference.
+	for _, field := range []string{"id", "workspace_id"} {
+		original := mas[field]
+		mas[field] = "different-identity"
+		publish()
+		invoke(0, 0, nil, codes.Internal)
+		if lastAudit.FailureCategory != audit.FailurePolicyContext || lastAudit.Protocol != "" {
+			t.Fatalf("inferred protocol from mismatched %s: %+v", field, lastAudit)
+		}
+		mas[field] = original
 	}
 	contextDoc["schema_version"] = "2"
 	mas["policy_context"] = contextDoc

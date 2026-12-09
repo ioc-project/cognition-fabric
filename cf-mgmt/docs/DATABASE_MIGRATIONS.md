@@ -410,19 +410,19 @@ this revision removes only the application ID column and its values.
 
 ## Policy configuration (`policy_management_0012`)
 
-This revision follows `mas_application_id_0011`. It adds the CF-wide `policy`
-catalogue and MAS-owned `agent_policy_group`, `agent_policy_group_member` and
+This revision follows `mas_application_id_0011`. It creates the `policy`
+catalogue with nullable `workspace_id` ownership (NULL means global) and MAS-owned `agent_policy_group`, `agent_policy_group_member` and
 `policy_assignment` tables. Composite references keep membership, selectors and
 exception parents within one MAS. New composite uniqueness constraints on
 `agent(mas_id, cf_agent_id)` and `mcp_server(mas_id, id)` support these references
 without changing existing identities or inventory content.
 
-The migration seeds two stable-ID, read-only deny definitions: Credentials and
+The migration seeds two stable-ID, global (`workspace_id = NULL`), read-only deny definitions: Credentials and
 Personal customer data. It creates no assignments or groups. Later startup
 upgrades do not duplicate or overwrite definitions. Management alone stores
 and manages this configuration. CFN reads versioned policy context from the
 existing MAS GET and attaches selected policies to CE requests; this runtime
-path requires no additional migration. Policy UI remains follow-up work. The
+path requires no additional migration. Initial group onboarding and the policy UI reuse these tables without another migration. The
 [policy REST guide](../../api/mgmt/docs/POLICIES.md) documents exact IDs, validation,
 dependency cleanup and API examples.
 

@@ -94,6 +94,7 @@ class PolicyWrite(BaseModel):
 
 class PolicyRead(PolicyWrite):
     id: str
+    workspace_id: str | None = Field(json_schema_extra={"readOnly": True})
     readonly: bool = Field(json_schema_extra={"readOnly": True})
     created_at: UtcDateTime
     updated_at: UtcDateTime

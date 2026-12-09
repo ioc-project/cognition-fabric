@@ -4,8 +4,10 @@
 
 'use client';
 
-import React, {useId, useState} from 'react';
-import {ChevronDown, ChevronUp} from 'lucide-react';
+import React, {useEffect, useId, useRef, useState} from 'react';
+import {Check, Copy, ChevronDown, ChevronUp} from 'lucide-react';
+import {toast} from 'sonner';
+import {Button} from '@/components/ui/button';
 import {FormControl, FormItem, FormLabel, FormMessage} from '@/components/ui/form';
 import {JsonEditor} from '@/components/ui/json-editor';
 import {validateJSON, formatJson, cn} from '@/lib/utils';
@@ -23,6 +25,7 @@ interface CollapsibleJsonFieldProps {
   placeholder?: string;
   isEditMode: boolean;
   disabled?: boolean;
+  copyable?: boolean;
   field?: any;
 }
 
@@ -37,9 +40,18 @@ export function CollapsibleJsonField({
   placeholder,
   isEditMode,
   disabled,
+  copyable = false,
   field
 }: CollapsibleJsonFieldProps) {
   const contentId = useId();
+  const [copied, setCopied] = useState(false);
+  const copyTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => {
+    setCopied(false);
+    return () => {
+      if (copyTimer.current) clearTimeout(copyTimer.current);
+    };
+  }, [value]);
   const [internalExpanded, setInternalExpanded] = useState(defaultExpanded);
   const isControlled = controlledExpanded !== undefined;
   const isExpanded = isControlled ? controlledExpanded! : internalExpanded;
@@ -54,6 +66,18 @@ export function CollapsibleJsonField({
         // leave as-is if not valid JSON
       }
     }
+    const code = formatted || '{\n  "key": "value"\n}';
+    const copy = async () => {
+      try {
+        await navigator.clipboard.writeText(code);
+        if (copyTimer.current) clearTimeout(copyTimer.current);
+        setCopied(true);
+        copyTimer.current = setTimeout(() => setCopied(false), 2000);
+      } catch {
+        setCopied(false);
+        toast.error('Could not copy JSON');
+      }
+    };
 
     return (
       <div className="rounded-lg border border-border bg-card shadow-sm">
@@ -71,8 +95,26 @@ export function CollapsibleJsonField({
           <ChevronDown size={14} className={cn('text-muted-foreground transition-transform', !isExpanded && '-rotate-90')} />
         </button>
         {isExpanded && (
-          <div id={contentId} role="region" aria-label={label} className="border-t border-border bg-muted rounded-b-lg">
-            <SyntaxJson code={formatted || '{\n  "key": "value"\n}'} />
+          <div
+            id={contentId}
+            role="region"
+            aria-label={label}
+            className={cn('border-t border-border bg-muted rounded-b-lg', copyable && 'relative [&_pre]:pr-12')}
+          >
+            {copyable && (
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                onClick={() => void copy()}
+                className="absolute right-2 top-2 h-6 w-6 p-0"
+                aria-label={copied ? `${label} copied` : `Copy ${label}`}
+                title={copied ? 'Copied' : `Copy ${label}`}
+              >
+                {copied ? <Check className="h-4 w-4 text-green-500" aria-hidden="true" /> : <Copy className="h-4 w-4" aria-hidden="true" />}
+              </Button>
+            )}
+            <SyntaxJson code={code} />
           </div>
         )}
       </div>

@@ -64,12 +64,27 @@ exceptions outside their parent's scope are invalid configuration.
 {
   "schema_version": "1",
   "status": "matched",
-  "policies": [{
-    "assignment_id": "assignment UUID",
-    "coverage": "any",
-    "policy": {"schema_version": "1", "id": "policy UUID", "name": "PII", "description": "Protect personal data", "effect": "deny", "readonly": false, "extensions": {}, "created_at": "2026-12-08T00:00:00Z", "updated_at": "2026-12-08T00:00:00Z", "created_by": "admin", "updated_by": "admin"},
-    "exceptions": []
-  }]
+  "policies": [
+    {
+      "assignment_id": "assignment UUID",
+      "coverage": "any",
+      "policy": {
+        "schema_version": "1",
+        "id": "policy UUID",
+        "name": "PII",
+        "description": "Protect personal data",
+        "effect": "deny",
+        "readonly": false,
+        "extensions": {},
+        "created_at": "2026-12-08T00:00:00Z",
+        "updated_at": "2026-12-08T00:00:00Z",
+        "created_by": "admin",
+        "updated_by": "admin",
+        "workspace_id": "11111111-1111-4111-8111-111111111111"
+      },
+      "exceptions": []
+    }
+  ]
 }
 ```
 

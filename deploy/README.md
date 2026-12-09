@@ -11,8 +11,7 @@ build before upgrading CFN: enforcement now requires
 versioned policy context, even with no assignments. Upgrade CEs to consume
 `EvaluateRequest.policy_selection` for policy enforcement; old CEs can ignore
 the additive field, provided their receive limit supports the prepared payload
-(up to 4 MiB). Current Demo CE and Template CE accept that limit. Policy web UI
-controls remain deferred.
+(up to 4 MiB). Current Demo CE and Template CE accept that limit. The [policy UI](../cf-ui/README.md#policies) exposes workspace policies, global defaults and MAS assignments. Deploy compatible Management before UI builds that submit initial agent groups; older Management builds may ignore the new create field. Verify created groups through the group collection. No additional migration is needed for this UI/onboarding extension.
 
 ## Quick Start
 

@@ -899,11 +899,11 @@
             }
           },
           "422": {
-            "description": "Validation Error",
+            "description": "Validation or invalid onboarding group scope",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/PolicyAPIError"
                 }
               }
             }
@@ -1948,6 +1948,24 @@
               "default": 0,
               "title": "Offset"
             }
+          },
+          {
+            "name": "workspace_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 36
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Workspace Id"
+            }
           }
         ],
         "responses": {
@@ -2005,6 +2023,19 @@
         "security": [
           {
             "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "workspace_id",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 36,
+              "title": "Workspace Id"
+            }
           }
         ],
         "requestBody": {
@@ -2086,6 +2117,24 @@
               "format": "uuid",
               "title": "Policy Id"
             }
+          },
+          {
+            "name": "workspace_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 36
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Workspace Id"
+            }
           }
         ],
         "responses": {
@@ -2139,7 +2188,7 @@
           "policies"
         ],
         "summary": "Replace Policy",
-        "description": "Replace editable fields; id, readonly and audit metadata are server-owned.",
+        "description": "Replace editable fields; id, workspace_id, readonly and audit metadata are server-owned.",
         "operationId": "replace_policy_api_policies__policy_id__put",
         "security": [
           {
@@ -2155,6 +2204,17 @@
               "type": "string",
               "format": "uuid",
               "title": "Policy Id"
+            }
+          },
+          {
+            "name": "workspace_id",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 36,
+              "title": "Workspace Id"
             }
           }
         ],
@@ -2234,6 +2294,17 @@
               "type": "string",
               "format": "uuid",
               "title": "Policy Id"
+            }
+          },
+          {
+            "name": "workspace_id",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 36,
+              "title": "Workspace Id"
             }
           }
         ],
@@ -6431,6 +6502,15 @@
             "maxItems": 1,
             "title": "Topologies"
           },
+          "agent_policy_groups": {
+            "items": {
+              "$ref": "#/components/schemas/AgentPolicyGroupWrite"
+            },
+            "type": "array",
+            "maxItems": 128,
+            "title": "Agent Policy Groups",
+            "description": "Initial agent policy groups; members reference explicit agent_id values in this request. Create only."
+          },
           "name": {
             "type": "string",
             "maxLength": 255,
@@ -7177,6 +7257,18 @@
             "type": "string",
             "title": "Id"
           },
+          "workspace_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Workspace Id",
+            "readOnly": true
+          },
           "readonly": {
             "type": "boolean",
             "title": "Readonly",
@@ -7208,6 +7300,7 @@
           "description",
           "effect",
           "id",
+          "workspace_id",
           "readonly",
           "created_at",
           "updated_at",

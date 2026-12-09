@@ -57,7 +57,7 @@ def setup(client, created_workspace):
         201,
     )["id"]
     path = f"{base}/{mas_id}"
-    policy = expect(client.post("/api/policies", json=definition()), 201)
+    policy = expect(client.post("/api/policies", json=definition(), params={"workspace_id": created_workspace}), 201)
     return {"ws": created_workspace, "mas": mas_id, "base": base, "path": path, "policy": policy}
 
 
@@ -81,38 +81,69 @@ def group(client, setup, name="team", members=None):
     )
 
 
-def test_catalogue_lossless_json_crud_and_server_metadata(client):
+def test_catalogue_lossless_json_crud_and_server_metadata(created_workspace, client):
     extensions = {"array": [None, True, 1, 1.5, "café"], "safe": 9007199254740991, "opaque": {"scope": "sample"}}
-    row = expect(client.post("/api/policies", json=definition(extensions=extensions)), 201)
+    row = expect(
+        client.post(
+            "/api/policies", json=definition(extensions=extensions), params={"workspace_id": created_workspace}
+        ),
+        201,
+    )
     assert row["extensions"] == extensions and row["readonly"] is False
     assert row["created_at"].endswith("Z") and row["updated_at"].endswith("Z")
-    assert expect(client.get(f"/api/policies/{row['id']}")) == row
-    assert expect(client.get("/api/policies?limit=1"))["policies"] == [row]
-    updated = expect(client.put(f"/api/policies/{row['id']}", json=definition(name="Updated", effect="allow")))
+    assert expect(client.get(f"/api/policies/{row['id']}", params={"workspace_id": created_workspace})) == row
+    assert expect(client.get("/api/policies?limit=1", params={"workspace_id": created_workspace, "limit": 1}))[
+        "policies"
+    ] == [row]
+    updated = expect(
+        client.put(
+            f"/api/policies/{row['id']}",
+            json=definition(name="Updated", effect="allow"),
+            params={"workspace_id": created_workspace},
+        )
+    )
     assert updated["id"] == row["id"] and updated["created_at"] == row["created_at"]
     assert updated["extensions"] == {} and updated["effect"] == "allow"
-    expect(client.delete(f"/api/policies/{row['id']}"), 204)
-    expect(client.get(f"/api/policies/{row['id']}"), 404)
-    assert expect(client.get("/api/policies"))["total"] == 0
+    expect(client.delete(f"/api/policies/{row['id']}", params={"workspace_id": created_workspace}), 204)
+    expect(client.get(f"/api/policies/{row['id']}", params={"workspace_id": created_workspace}), 404)
+    assert expect(client.get("/api/policies", params={"workspace_id": created_workspace}))["total"] == 0
 
 
 @pytest.mark.parametrize(
-    "field,value", [("readonly", True), ("readonly", False), ("id", str(uuid4())), ("created_by", "other-user")]
+    "field,value",
+    [
+        ("readonly", True),
+        ("readonly", False),
+        ("workspace_id", None),
+        ("workspace_id", str(uuid4())),
+        ("id", str(uuid4())),
+        ("created_by", "other-user"),
+    ],
 )
-def test_server_owned_policy_fields_rejected(client, field, value):
-    expect(client.post("/api/policies", json=definition(**{field: value})), 422)
-    row = expect(client.post("/api/policies", json=definition()), 201)
-    expect(client.put(f"/api/policies/{row['id']}", json=definition(**{field: value})), 422)
+def test_server_owned_policy_fields_rejected(created_workspace, client, field, value):
+    expect(
+        client.post("/api/policies", json=definition(**{field: value}), params={"workspace_id": created_workspace}), 422
+    )
+    row = expect(client.post("/api/policies", json=definition(), params={"workspace_id": created_workspace}), 201)
+    expect(
+        client.put(
+            f"/api/policies/{row['id']}", json=definition(**{field: value}), params={"workspace_id": created_workspace}
+        ),
+        422,
+    )
 
 
-def test_readonly_definitions_still_assignable_and_mutations_rejected(client, setup):
+def test_readonly_definitions_still_assignable_and_mutations_rejected(created_workspace, client, setup):
     with RelationalDB().get_session() as session:
         session.query(Policy).filter_by(id=setup["policy"]["id"]).one().readonly = True
         session.commit()
     path = f"/api/policies/{setup['policy']['id']}"
-    assert expect(client.get(path))["readonly"]
-    assert expect(client.put(path, json=definition()), 409)["detail"]["code"] == "readonly_policy"
-    expect(client.delete(path), 409)
+    assert expect(client.get(path, params={"workspace_id": created_workspace}))["readonly"]
+    assert (
+        expect(client.put(path, json=definition(), params={"workspace_id": created_workspace}), 409)["detail"]["code"]
+        == "readonly_policy"
+    )
+    expect(client.delete(path, params={"workspace_id": created_workspace}), 409)
     assert assign(client, setup)["policy_id"] == setup["policy"]["id"]
 
 
@@ -158,16 +189,19 @@ def test_json_depth_and_core_strings_are_validated():
         definition(**{"unknown\ud800": "never reflect this input"}),
     ],
 )
-def test_invalid_json_values_return_serializable_422_without_input_reflection(client, body):
+def test_invalid_json_values_return_serializable_422_without_input_reflection(created_workspace, client, body):
     # Raw JSON exercises the HTTP error renderer; DTO-only tests miss this path.
     response = client.post(
-        "/api/policies", content=json.dumps(body, ensure_ascii=True), headers={"Content-Type": "application/json"}
+        "/api/policies",
+        content=json.dumps(body, ensure_ascii=True),
+        headers={"Content-Type": "application/json"},
+        params={"workspace_id": created_workspace},
     )
     details = expect(response, 422)["detail"]
     assert details and all(set(item) == {"loc", "msg", "type"} for item in details)
     response.content.decode("utf-8")
     assert "never reflect this input" not in response.text
-    assert expect(client.get("/api/policies"))["total"] == 0
+    assert expect(client.get("/api/policies", params={"workspace_id": created_workspace}))["total"] == 0
 
 
 def test_groups_store_cf_identity_and_direct_assignments_do_not_create_groups(client, setup):
@@ -254,7 +288,7 @@ def test_group_scope_revalidation_rolls_back_expansion_and_parent_shrink(client,
     )
 
 
-def test_no_nested_or_orphan_exceptions_and_dependency_deletion(client, setup):
+def test_no_nested_or_orphan_exceptions_and_dependency_deletion(created_workspace, client, setup):
     team = group(client, setup, members=["a"])
     parent = assign(client, setup, source={"type": "group", "group_id": team["id"]}, enabled=False)
     child = assign(
@@ -268,7 +302,7 @@ def test_no_nested_or_orphan_exceptions_and_dependency_deletion(client, setup):
     )
     expect(client.delete(f"{collection}/{parent['id']}"), 409)
     expect(client.delete(setup["path"] + f"/agent-policy-groups/{team['id']}"), 409)
-    expect(client.delete(f"/api/policies/{setup['policy']['id']}"), 409)
+    expect(client.delete(f"/api/policies/{setup['policy']['id']}", params={"workspace_id": created_workspace}), 409)
     expect(client.delete(f"{collection}/{child['id']}"), 204)
     expect(client.delete(f"{collection}/{parent['id']}"), 204)
     expect(client.delete(setup["path"] + f"/agent-policy-groups/{team['id']}"), 204)
@@ -288,7 +322,7 @@ def test_inventory_agent_removal_preflight_and_rollback(client, setup, reference
     assert expect(client.get(setup["path"])) == before
 
 
-def test_mcp_uuid_assignment_rename_guard_and_mas_deletion(client, setup):
+def test_mcp_uuid_assignment_rename_guard_and_mas_deletion(created_workspace, client, setup):
     before = expect(client.get(setup["path"]))
     server_id = before["mcp_servers"][0]["id"]
     row = assign(
@@ -310,10 +344,10 @@ def test_mcp_uuid_assignment_rename_guard_and_mas_deletion(client, setup):
     with RelationalDB().get_session() as session:
         assert session.query(PolicyAssignment).filter_by(mas_id=setup["mas"]).count() == 0
         assert session.query(AgentPolicyGroupMember).filter_by(mas_id=setup["mas"]).count() == 0
-    expect(client.get(f"/api/policies/{setup['policy']['id']}"))
+    expect(client.get(f"/api/policies/{setup['policy']['id']}", params={"workspace_id": created_workspace}))
 
 
-def test_wrong_mas_references_and_global_catalogue(client, setup):
+def test_wrong_mas_references_and_shared_workspace_catalogue(client, setup):
     other_id = expect(client.post(setup["base"], json={"name": "Other MAS", "agents": [{"agent_id": "a"}]}), 201)["id"]
     other = {**setup, "path": setup["base"] + "/" + other_id, "mas": other_id}
     team = group(client, setup, members=["a"])
@@ -327,7 +361,7 @@ def test_wrong_mas_references_and_global_catalogue(client, setup):
         ),
         422,
     )
-    # Same global definition is reusable; each MAS still resolves its own agent identities.
+    # The same workspace definition is reusable; each MAS still resolves its own agent identities.
     other_assignment = assign(client, other)
     assert other_assignment["policy_id"] == setup["policy"]["id"]
     with RelationalDB().get_session() as session:
@@ -355,27 +389,50 @@ def test_policy_rbac(role, actions):
             assert authz_service.check_permission({"id": "test", "role": role}, action, resource) == (action in actions)
 
 
-def test_workspace_ownership_and_endpoint_permission_checks(client, setup):
+def test_workspace_ownership_and_endpoint_permission_checks(created_workspace, client, setup):
     try:
         app.dependency_overrides[get_auth_user] = lambda: {**USER, "role": "viewer"}
         expect(client.get(setup["path"] + "/policy-assignments"))
-        expect(client.post("/api/policies", json=definition()), 403)
+        expect(client.post("/api/policies", json=definition(), params={"workspace_id": created_workspace}), 403)
         app.dependency_overrides[get_auth_user] = lambda: {"id": str(uuid4()), "role": "admin"}
         expect(client.get(setup["path"] + "/policy-assignments"), 404)
-        expect(client.get("/api/policies"))
+        expect(client.get("/api/policies", params={"workspace_id": created_workspace}), 404)
     finally:
         app.dependency_overrides.pop(get_auth_user, None)
 
 
-def test_catalogue_shared_across_workspaces_and_unknown_members_rejected(client, setup):
+def test_workspace_catalogue_rejects_cross_workspace_assignments(client, setup):
     cfn_id = expect(client.get(f"/api/workspaces/{setup['ws']}"))["cfn_id"]
     ws = expect(client.post("/api/workspaces/create", json={"name": "Second workspace", "cfn_id": cfn_id}), 201)["id"]
     base = f"/api/workspaces/{ws}/multi-agentic-systems"
     mas = expect(client.post(base, json={"name": "Second workspace MAS"}), 201)["id"]
     other = {**setup, "ws": ws, "mas": mas, "path": f"{base}/{mas}"}
-    assert assign(client, other)["policy_id"] == setup["policy"]["id"]
+    expect(client.post(other["path"] + "/policy-assignments", json=assignment(other)), 422)
     expect(client.post(other["path"] + "/agent-policy-groups", json={"name": "Invalid", "members": ["a"]}), 422)
     expect(client.post(setup["path"] + "/agent-policy-groups", json={"name": "Invalid", "members": ["a", "a"]}), 422)
+    foreign_policy = expect(client.post("/api/policies", params={"workspace_id": ws}, json=definition()), 201)
+    row = assign(
+        client,
+        setup,
+        source={"type": "agent", "agent_id": "a"},
+        destination={"type": "agent", "agent_id": "b"},
+        coverage="response",
+        enabled=False,
+    )
+    collection = setup["path"] + "/policy-assignments"
+    before_assignments = expect(client.get(collection))
+    before_mas = expect(client.get(setup["path"]))
+    rejected = expect(
+        client.put(
+            f"{collection}/{row['id']}",
+            json=assignment(setup, policy_id=foreign_policy["id"], coverage="request", enabled=True),
+        ),
+        422,
+    )
+    assert rejected["detail"]["code"] == "invalid_policy_scope"
+    assert expect(client.get(f"{collection}/{row['id']}")) == row
+    assert expect(client.get(collection)) == before_assignments
+    assert expect(client.get(setup["path"])) == before_mas
 
 
 def test_protocol_mismatch_reparenting_and_assignment_replace(client, setup):
@@ -398,7 +455,7 @@ def test_protocol_mismatch_reparenting_and_assignment_replace(client, setup):
     assert updated["exception_to_assignment_id"] is None and not updated["enabled"]
 
 
-def test_policy_configuration_keeps_mas_freshness_and_published_config_unchanged(client, setup):
+def test_policy_configuration_keeps_mas_freshness_and_published_config_unchanged(created_workspace, client, setup):
     other_id = expect(client.post(setup["base"], json={"name": "Unrelated config writer"}), 201)["id"]
     cfn_id = expect(client.get(f"/api/workspaces/{setup['ws']}"))["cfn_id"]
 
@@ -421,7 +478,13 @@ def test_policy_configuration_keeps_mas_freshness_and_published_config_unchanged
     expect(client.put(setup["path"] + f"/policy-assignments/{root['id']}", json=assignment(setup, coverage="response")))
     expect(client.delete(setup["path"] + f"/policy-assignments/{root['id']}"), 204)
     expect(client.delete(setup["path"] + f"/agent-policy-groups/{team['id']}"), 204)
-    expect(client.put(f"/api/policies/{setup['policy']['id']}", json=definition(description="Edited definition")))
+    expect(
+        client.put(
+            f"/api/policies/{setup['policy']['id']}",
+            json=definition(description="Edited definition"),
+            params={"workspace_id": created_workspace},
+        )
+    )
     assert expect(client.get(setup["path"])) == before
     assert published_mas() == before_published
     # A later unrelated config regeneration must not publish a delayed policy-only change.
@@ -500,7 +563,7 @@ def test_other_mas_policy_writes_do_not_wait_for_independent_mas_lock(client, se
         writer.close()
 
 
-def test_policy_delete_waits_for_reference_creation_then_returns_conflict(client, setup):
+def test_policy_delete_waits_for_reference_creation_then_returns_conflict(created_workspace, client, setup):
     locked, resume, deleting = Event(), Event(), Event()
     engine = RelationalDB().engine
 
@@ -526,7 +589,7 @@ def test_policy_delete_waits_for_reference_creation_then_returns_conflict(client
             )
             try:
                 assert locked.wait(3)
-                removed = pool.submit(policy_service.delete_policy, setup["policy"]["id"])
+                removed = pool.submit(policy_service.delete_policy, setup["policy"]["id"], USER, setup["ws"])
                 assert deleting.wait(3)
                 assert not removed.done()
             finally:
@@ -535,7 +598,7 @@ def test_policy_delete_waits_for_reference_creation_then_returns_conflict(client
             with pytest.raises(HTTPException) as error:
                 removed.result(timeout=5)
             assert error.value.status_code == 409
-        expect(client.get(f"/api/policies/{setup['policy']['id']}"))
+        expect(client.get(f"/api/policies/{setup['policy']['id']}", params={"workspace_id": created_workspace}))
     finally:
         resume.set()
         event.remove(engine, "after_cursor_execute", after_query)
@@ -579,8 +642,11 @@ def test_group_deletion_serializes_with_new_assignment(client, setup):
         event.remove(engine, "before_cursor_execute", observe)
 
 
-def test_opt_in_policy_context_is_scoped_complete_and_fresh(client, setup):
-    unrelated = expect(client.post("/api/policies", json=definition(name="Unassigned")), 201)
+def test_opt_in_policy_context_is_scoped_complete_and_fresh(created_workspace, client, setup):
+    unrelated = expect(
+        client.post("/api/policies", json=definition(name="Unassigned"), params={"workspace_id": created_workspace}),
+        201,
+    )
     agents = group(client, setup, members=["a", "b"])
     parent = assign(client, setup, source={"type": "group", "group_id": agents["id"]})
     child = assign(
@@ -600,7 +666,13 @@ def test_opt_in_policy_context_is_scoped_complete_and_fresh(client, setup):
     assert snapshot["groups"] == [agents]
     assert {row["id"] for row in snapshot["assignments"]} == {parent["id"], child["id"]}
     assert unrelated["id"] not in {row["id"] for row in snapshot["policies"]}
-    updated = expect(client.put("/api/policies/" + setup["policy"]["id"], json=definition(name="New name")))
+    updated = expect(
+        client.put(
+            "/api/policies/" + setup["policy"]["id"],
+            json=definition(name="New name"),
+            params={"workspace_id": created_workspace},
+        )
+    )
     next_snapshot = expect(client.get(setup["path"], params={"include_policy_context": "true"}))
     assert next_snapshot["updated_at"] == before["updated_at"]
     assert next_snapshot["policy_context"]["policies"] == [updated]
@@ -634,7 +706,7 @@ def test_policy_context_uses_existing_nonblocking_repeatable_read(client, setup)
             assert started.wait(5)
             try:
                 updated = policy_service.save_policy(
-                    PolicyWrite(**definition(name="Concurrent")), USER["id"], setup["policy"]["id"]
+                    PolicyWrite(**definition(name="Concurrent")), USER, setup["ws"], setup["policy"]["id"]
                 )
             finally:
                 release.set()
@@ -646,3 +718,202 @@ def test_policy_context_uses_existing_nonblocking_repeatable_read(client, setup)
         event.remove(engine, "after_cursor_execute", pause_after_assignment_read)
     next_read = multi_agentic_system_service.get(setup["ws"], setup["mas"], True)
     assert next_read.policy_context.policies[0].name == updated.name
+
+
+def test_groups_created_atomically_during_mas_onboarding(client, created_workspace, monkeypatch):
+    from server.services.cognition_fabric_node import cognition_fabric_node_service
+
+    published = []
+    monkeypatch.setattr(
+        cognition_fabric_node_service,
+        "update_config_for_workspace",
+        lambda workspace_id: published.append(workspace_id),
+    )
+    base = f"/api/workspaces/{created_workspace}/multi-agentic-systems"
+    payload = {
+        "name": "Onboarded groups",
+        "agents": [{"agent_id": "a"}, {"agent_id": "b"}],
+        "agent_policy_groups": [
+            {"name": "Team", "members": ["a", "b"]},
+            {"name": "Empty", "members": []},
+        ],
+    }
+    mas_id = expect(client.post(base, json=payload), 201)["id"]
+    assert published == [created_workspace]
+    path = f"{base}/{mas_id}"
+    groups = expect(client.get(path + "/agent-policy-groups"))
+    assert groups["total"] == 2
+    team = next(row for row in groups["groups"] if row["name"] == "Team")
+    assert team["members"] == ["a", "b"] and team["created_by"] == USER["id"]
+    assert expect(client.get(path + "/policy-assignments"))["total"] == 0
+    before = expect(client.get(path))
+    assert "agent_policy_groups" not in before and "policy_context" not in before
+    expect(client.put(path, json={"agent_policy_groups": []}), 422)
+    expect(client.put(path, json={"agents": [{"agent_id": "a"}]}), 422)
+    assert expect(client.get(path)) == before
+    policy = expect(client.post("/api/policies", json=definition(), params={"workspace_id": created_workspace}), 201)
+    selected = {
+        "policy_id": policy["id"],
+        "protocol": "a2a",
+        "source": {"type": "group", "group_id": team["id"]},
+        "destination": {"type": "any"},
+    }
+    assert expect(client.post(path + "/policy-assignments", json=selected), 201)["source"]["group_id"] == team["id"]
+    assert published == [created_workspace]
+
+
+@pytest.mark.parametrize(
+    "groups",
+    [
+        None,
+        [{"name": "A"}, {"name": "A"}],
+        [{"name": "A", "members": ["a", "a"]}],
+        [{"name": "A", "id": str(uuid4())}],
+        [{"name": "A"}, {"name": "Missing", "members": ["not-in-this-mas"]}],
+        [{"name": "\ud800"}],
+        [{"name": str(i)} for i in range(129)],
+    ],
+)
+def test_invalid_onboarding_groups_leave_no_partial_mas(client, created_workspace, monkeypatch, groups):
+    from server.services.cognition_fabric_node import cognition_fabric_node_service
+
+    base = f"/api/workspaces/{created_workspace}/multi-agentic-systems"
+    before = expect(client.get(base))
+    published = []
+    monkeypatch.setattr(
+        cognition_fabric_node_service, "update_config_for_workspace", lambda *args: published.append(args)
+    )
+    payload = {"name": "Rejected grouped MAS", "agents": [{"agent_id": "a"}], "agent_policy_groups": groups}
+    # ensure_ascii keeps the malformed Unicode case representable on the wire.
+    response = client.post(
+        base, content=json.dumps(payload, ensure_ascii=True), headers={"Content-Type": "application/json"}
+    )
+    expect(response, 422)
+    assert expect(client.get(base)) == before
+    assert published == []
+    with RelationalDB().get_session() as session:
+        assert session.query(AgentPolicyGroup).count() == 0
+        assert session.query(AgentPolicyGroupMember).count() == 0
+
+
+def test_onboarding_cannot_bypass_group_workspace_ownership(client, created_workspace):
+    base = f"/api/workspaces/{created_workspace}/multi-agentic-systems"
+    before = expect(client.get(base))
+    try:
+        app.dependency_overrides[get_auth_user] = lambda: {"id": str(uuid4()), "role": "admin"}
+        expect(client.post(base, json={"name": "Not owner", "agent_policy_groups": [{"name": "Empty"}]}), 404)
+    finally:
+        app.dependency_overrides.pop(get_auth_user, None)
+    assert expect(client.get(base)) == before
+
+
+def test_onboarding_requires_group_create_permission(client, created_workspace, monkeypatch):
+    base = f"/api/workspaces/{created_workspace}/multi-agentic-systems"
+    before = expect(client.get(base))
+    original = authz_service.require_permission
+
+    def permission(user, action, resource, detail=None):
+        if action == "create" and resource == "agent_policy_group":
+            raise HTTPException(403, "Group creation denied")
+        return original(user, action, resource, detail)
+
+    monkeypatch.setattr(authz_service, "require_permission", permission)
+    expect(client.post(base, json={"name": "No group permission", "agent_policy_groups": [{"name": "Empty"}]}), 403)
+    assert expect(client.get(base)) == before
+
+
+def test_workspace_policy_visibility_globals_and_write_boundaries(client, setup):
+    cfn_id = expect(client.get(f"/api/workspaces/{setup['ws']}"))["cfn_id"]
+    other_ws = expect(client.post("/api/workspaces/create", json={"name": "Other policies", "cfn_id": cfn_id}), 201)[
+        "id"
+    ]
+    local = {"workspace_id": setup["ws"]}
+    other = {"workspace_id": other_ws}
+    own_id = setup["policy"]["id"]
+    other_policy = expect(client.post("/api/policies", params=other, json=definition(name="Other")), 201)
+    global_id = str(uuid4())
+    with RelationalDB().get_session() as session:
+        session.add(
+            Policy(
+                id=global_id,
+                workspace_id=None,
+                readonly=True,
+                created_by="migration",
+                updated_by="migration",
+                **definition(name="Global"),
+            )
+        )
+        session.commit()
+    assert setup["policy"]["workspace_id"] == setup["ws"]
+    assert {p["id"] for p in expect(client.get("/api/policies", params=local))["policies"]} == {own_id, global_id}
+    assert {p["id"] for p in expect(client.get("/api/policies", params=other))["policies"]} == {
+        other_policy["id"],
+        global_id,
+    }
+    assert {p["id"] for p in expect(client.get("/api/policies"))["policies"]} == {global_id}
+    assert expect(client.get(f"/api/policies/{global_id}"))["workspace_id"] is None
+    expect(client.get(f"/api/policies/{own_id}"), 404)
+    expect(client.get(f"/api/policies/{own_id}", params=other), 404)
+    expect(client.put(f"/api/policies/{own_id}", params=other, json=definition()), 404)
+    expect(client.delete(f"/api/policies/{own_id}", params=other), 404)
+    expect(client.post("/api/policies", json=definition()), 422)
+    expect(client.put(f"/api/policies/{own_id}", json=definition()), 422)
+    expect(client.delete(f"/api/policies/{own_id}"), 422)
+    expect(client.post("/api/policies", params=local, json=definition(workspace_id=None)), 422)
+    expect(client.put(f"/api/policies/{own_id}", params=local, json=definition(workspace_id=other_ws)), 422)
+    assert assign(client, setup, policy_id=global_id)["policy_id"] == global_id
+    expect(client.put(f"/api/policies/{global_id}", params=local, json=definition()), 409)
+    # Global scope and readonly are independent: user APIs never edit global rows.
+    with RelationalDB().get_session() as session:
+        session.query(Policy).filter_by(id=global_id).one().readonly = False
+        session.commit()
+    expect(client.put(f"/api/policies/{global_id}", params=other, json=definition()), 409)
+    expect(client.delete(f"/api/policies/{global_id}", params=other), 409)
+    other_mas = expect(client.post(f"/api/workspaces/{other_ws}/multi-agentic-systems", json={"name": "Other"}), 201)[
+        "id"
+    ]
+    other_setup = {
+        **setup,
+        "ws": other_ws,
+        "mas": other_mas,
+        "path": f"/api/workspaces/{other_ws}/multi-agentic-systems/{other_mas}",
+    }
+    expect(client.post(other_setup["path"] + "/policy-assignments", json=assignment(other_setup)), 422)
+    assert assign(client, other_setup, policy_id=global_id)["policy_id"] == global_id
+    try:
+        app.dependency_overrides[get_auth_user] = lambda: {"id": str(uuid4()), "role": "admin"}
+        expect(client.get("/api/policies", params=local), 404)
+        expect(client.get(f"/api/policies/{own_id}", params=local), 404)
+        expect(client.post("/api/policies", params=local, json=definition()), 404)
+        expect(client.put(f"/api/policies/{own_id}", params=local, json=definition()), 404)
+        expect(client.delete(f"/api/policies/{own_id}", params=local), 404)
+    finally:
+        app.dependency_overrides.pop(get_auth_user, None)
+
+
+def test_workspace_deletion_requires_removing_its_policies(client, created_workspace):
+    cfn_id = expect(client.get(f"/api/workspaces/{created_workspace}"))["cfn_id"]
+    workspace = expect(client.post("/api/workspaces/create", json={"name": "Policy ownership", "cfn_id": cfn_id}), 201)[
+        "id"
+    ]
+    params = {"workspace_id": workspace}
+    row = expect(client.post("/api/policies", params=params, json=definition()), 201)
+    response = client.delete(f"/api/workspaces/{workspace}")
+    assert response.status_code == 409 and "policies" in response.json()["detail"]
+    expect(client.delete(f"/api/policies/{row['id']}", params=params), 204)
+    response = client.delete(f"/api/workspaces/{workspace}")
+    assert response.status_code == 204, response.text
+
+
+def test_policy_context_rejects_cross_workspace_reference_corruption(client, setup):
+    assign(client, setup)
+    context = expect(client.get(setup["path"], params={"include_policy_context": "true"}))["policy_context"]
+    assert context["policies"][0]["workspace_id"] == setup["ws"]
+    cfn_id = expect(client.get(f"/api/workspaces/{setup['ws']}"))["cfn_id"]
+    other_ws = expect(client.post("/api/workspaces/create", json={"name": "Corruption check", "cfn_id": cfn_id}), 201)[
+        "id"
+    ]
+    with RelationalDB().get_session() as session:
+        session.query(Policy).filter_by(id=setup["policy"]["id"]).one().workspace_id = other_ws
+        session.commit()
+    expect(client.get(setup["path"], params={"include_policy_context": "true"}), 500)

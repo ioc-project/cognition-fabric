@@ -136,13 +136,9 @@ func (s *enforcementServer) GetDisposition(ctx context.Context, req *enforcement
 	if mas.ID != req.Payload.MasId || mas.WorkspaceID != workspaceID {
 		return nil, status.Error(codes.Internal, "management MAS identity mismatch")
 	}
-	policySnapshot, err := policy.Decode(req.Payload.MasId, mas.PolicyContext, mas.Agents, mas.MCPServers)
-	if err != nil {
-		return nil, status.Error(codes.Internal, "management policy context is missing, incompatible or invalid")
-	}
-
 	// Infer only an omitted/zero protocol; explicit and unknown enum values keep
-	// their existing handling. Use this same result for the CE and our own audit.
+	// their existing handling. Infer after validating MAS identity so subsequent
+	// policy-context failures retain trusted classification in our own audit.
 	if payload.GetProtocol() == enforcementv1.InteractionProtocol_INTERACTION_PROTOCOL_UNSPECIFIED {
 		kind, err := mas.ClassifyDestination(effectiveDestination)
 		if err != nil {
@@ -155,6 +151,10 @@ func (s *enforcementServer) GetDisposition(ctx context.Context, req *enforcement
 				ceProtocol, info.Protocol = mapInteractionProtocol(enforcementv1.InteractionProtocol_INTERACTION_PROTOCOL_MCP)
 			}
 		}
+	}
+	policySnapshot, err := policy.Decode(req.Payload.MasId, mas.PolicyContext, mas.Agents, mas.MCPServers)
+	if err != nil {
+		return nil, status.Error(codes.Internal, "management policy context is missing, incompatible or invalid")
 	}
 
 	// Find CASA CEs for this MAS

@@ -30,7 +30,13 @@ from server.database.relational_db.models.mcp_tool import MCPTool as MCPToolMode
 from server.database.relational_db.db import RelationalDB
 from server.services.workspace import workspace_service
 from server.utils import generate_uuid
-from server.services.policy import enforcement_context, guard_inventory_removal, delete_mas_policy_configuration
+from server.services.policy import (
+    enforcement_context,
+    guard_inventory_removal,
+    delete_mas_policy_configuration,
+    save_group_in_session,
+    scoped_mas,
+)
 from server.services.mas_metadata import (
     apply_metadata,
     capture_native_snapshots,
@@ -433,7 +439,11 @@ class MultiAgenticSystemService:
                 cognition_engine_service._patch_mas_config(session, mas, ce_id, override, validate_keys=False)
 
     def create(
-        self, workspace_id: str, mas_data: MultiAgenticSystemRequest, user_id: str = "system"
+        self,
+        workspace_id: str,
+        mas_data: MultiAgenticSystemRequest,
+        user_id: str = "system",
+        group_user: dict | None = None,
     ) -> MultiAgenticSystemResponse:
         if not workspace_service.exists(workspace_id):
             raise HTTPException(
@@ -478,6 +488,15 @@ class MultiAgenticSystemService:
                 self._save_mcp_servers(session, new_mas.id, mas_data.mcp_servers)
 
                 session.flush()
+                if mas_data.agent_policy_groups:
+                    from server.authz.authz_service import authz_service
+
+                    if group_user is None:
+                        raise HTTPException(403, "Agent policy group creation requires caller authorization")
+                    authz_service.require_permission(group_user, "create", "agent_policy_group")
+                    scoped_mas(session, workspace_id, new_mas.id, group_user, write=True)
+                    for group in mas_data.agent_policy_groups:
+                        save_group_in_session(session, new_mas.id, group, group_user["id"])
                 apply_metadata(session, new_mas, mas_data)
                 validate_final_state(session, new_mas)
                 self._sync_ce_membership(session, new_mas, mas_data, user_id, creating=True)

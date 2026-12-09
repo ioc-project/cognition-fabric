@@ -5,7 +5,7 @@
 from pydantic import BaseModel, Field, ConfigDict, model_validator
 from server.utils.timestamps import UtcDateTime
 
-from server.schemas.policy import PolicyContextRead
+from server.schemas.policy import AgentPolicyGroupWrite, MAX_GROUPS, PolicyContextRead
 from server.schemas.cognition_engine import CEConnection
 from server.schemas.mas_metadata import (
     AgentDescription,
@@ -109,6 +109,19 @@ class AgentDetail(BaseModel):
 class MultiAgenticSystemRequest(MetadataWrite):
     """Schema for creating a new Multi-Agentic System"""
 
+    agent_policy_groups: list[AgentPolicyGroupWrite] = Field(
+        default_factory=list,
+        max_length=MAX_GROUPS,
+        description="Initial agent policy groups; members reference explicit agent_id values in this request. Create only.",
+    )
+
+    @model_validator(mode="after")
+    def unique_group_names(self):
+        names = [group.name for group in self.agent_policy_groups]
+        if len(set(names)) != len(names):
+            raise ValueError("Agent policy group names must be unique within the MAS")
+        return self
+
     name: str = Field(
         ...,
         description="Unique name within the workspace for the multi-agentic system",
@@ -139,6 +152,13 @@ class MultiAgenticSystemRequest(MetadataWrite):
 
 class MultiAgenticSystemUpdate(MetadataWrite):
     """Schema for updating a Multi-Agentic System"""
+
+    @model_validator(mode="before")
+    @classmethod
+    def no_onboarding_groups(cls, value):
+        if isinstance(value, dict) and "agent_policy_groups" in value:
+            raise ValueError("agent_policy_groups is create-only; use the MAS group API to update groups")
+        return value
 
     name: Optional[str] = Field(
         None,

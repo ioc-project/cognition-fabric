@@ -2,7 +2,7 @@
 #
 # SPDX-License-Identifier: Apache-2.0
 
-"""Global policy catalogue and MAS-owned groups, assignments and scoped exceptions."""
+"""Workspace policies, global defaults and MAS-owned application scopes."""
 
 from alembic import op
 import sqlalchemy as sa
@@ -47,6 +47,7 @@ def upgrade():
     op.create_table(
         "policy",
         sa.Column("id", sa.String(36), primary_key=True),
+        sa.Column("workspace_id", sa.String(36), sa.ForeignKey("workspace.id", ondelete="RESTRICT"), nullable=True),
         sa.Column("schema_version", sa.String(16), nullable=False),
         sa.Column("name", sa.String(255), nullable=False),
         sa.Column("description", sa.Text(), nullable=False),
@@ -59,6 +60,7 @@ def upgrade():
         sa.CheckConstraint("schema_version = '1'", name="ck_policy_schema_version"),
     )
     op.create_index("idx_policy_deleted_at", "policy", ["deleted_at"])
+    op.create_index("idx_policy_workspace", "policy", ["workspace_id"])
     op.create_table(
         "agent_policy_group",
         sa.Column("id", sa.String(36), primary_key=True),

@@ -1,9 +1,8 @@
 # Policy management REST contract
 
-Management stores a CF-wide policy catalogue and MAS-owned agent groups,
+Management stores a workspace policy catalogue with global defaults and MAS-owned agent groups,
 assignments and scoped exceptions through REST. CFN selects applicable assignments
-and attaches their complete policy definitions to CE Evaluate requests. Policy
-screens are deferred; content evaluation belongs to the CE. Existing Demo CE
+and attaches their complete policy definitions to CE Evaluate requests. The [policy UI](../../../cf-ui/README.md#policies) manages the same resources; content evaluation belongs to the CE. Existing Demo CE
 rules remain separate CE-owned configuration.
 
 Policy-only CRUD updates resource metadata without changing the MAS `updated_at`,
@@ -60,14 +59,22 @@ group, assignment or exception is created by the migration.
 
 | Method and path | Behavior |
 | --- | --- |
-| `GET /api/policies` | List active global definitions |
-| `POST /api/policies` | Create a custom definition; returns 201 and its complete representation |
-| `GET /api/policies/{policy_id}` | Read a definition |
-| `PUT /api/policies/{policy_id}` | Replace all editable fields |
-| `DELETE /api/policies/{policy_id}` | Soft-delete an unreferenced custom definition; returns 204 |
+| `GET /api/policies` | List active global defaults; add `workspace_id` to include that workspace’s definitions |
+| `POST /api/policies?workspace_id={workspace_id}` | Create a workspace-owned custom definition; returns 201 and its complete representation |
+| `GET /api/policies/{policy_id}` | Read a global default; supply `workspace_id` for a workspace definition |
+| `PUT /api/policies/{policy_id}?workspace_id={workspace_id}` | Replace all editable fields |
+| `DELETE /api/policies/{policy_id}?workspace_id={workspace_id}` | Soft-delete an unreferenced custom definition; returns 204 |
+
+Use an accessible workspace and set `CF_WS_ID` to its ID. To create one, follow
+the [workspace setup](#mas-configuration-and-agent-groups) below, then return here.
+Reads include the selected workspace and globals; without `workspace_id`, reads
+return only globals. Creates, updates and deletes require this query parameter.
+The server sets ownership from this context; `workspace_id` is rejected in write
+bodies and cannot be changed through policy updates. User APIs never create or
+modify global policies, independently of the `readonly` flag.
 
 ```bash
-curl --fail -H 'Content-Type: application/json' -X POST "$CF_API/policies" -d '{
+curl --fail -H 'Content-Type: application/json' -X POST "$CF_API/policies?workspace_id=$CF_WS_ID" -d '{
   "schema_version":"1",
   "name":"Employee compensation",
   "description":"Do not disclose individual employee compensation.",
@@ -77,7 +84,7 @@ curl --fail -H 'Content-Type: application/json' -X POST "$CF_API/policies" -d '{
 ```
 
 Copy the returned `id` into `CF_POLICY_ID` for subsequent examples. The complete
-read representation contains `id`, `schema_version`, `name`, `description`,
+read representation contains `id`, nullable `workspace_id`, `schema_version`, `name`, `description`,
 `effect`, `extensions`, `readonly`, `created_at`, `updated_at`, `created_by` and
 `updated_by`. CF timestamps are UTC RFC 3339 strings ending in `Z`. This is also
 the policy object used in CE transport; there is no second,
@@ -129,7 +136,8 @@ curl --fail -H 'Content-Type: application/json' -X POST \
   "$CF_API/workspaces/$CF_WS_ID/multi-agentic-systems" -d '{
     "name":"Policy example MAS",
     "agents":[{"agent_id":"a"},{"agent_id":"b"}],
-    "mcp_servers":[{"name":"documents","tools":[]}]
+    "mcp_servers":[{"name":"documents","tools":[]}],
+    "agent_policy_groups":[{"name":"Onboarded agents","members":["a","b"]}]
   }'
 export CF_MAS_ID=replace-with-returned-mas-id
 export CF_MAS_API="$CF_API/workspaces/$CF_WS_ID/multi-agentic-systems/$CF_MAS_ID"
@@ -139,6 +147,24 @@ curl --fail "$CF_MAS_API"
 Agent IDs below are the exact, case-sensitive MAS runtime `agent_id` values,
 not the CF-generated storage UUID. MCP selectors use the server's `id` from
 that final MAS GET, not a tool name, server name or URL.
+
+Initial MAS POST optionally accepts `agent_policy_groups`, as the create example
+above shows. Entries use the same group write fields below. The list is limited
+to 128 groups with unique names; omission or `[]` creates none, and `null` is
+invalid. Members must reference explicit `agent_id` values declared in that same
+request; IDs generated for omitted agent IDs cannot be pre-referenced. Group IDs
+and metadata are server-generated. Invalid groups roll back the entire MAS create,
+including inventories and CE associations. Group creation requires the same
+permission and workspace ownership as the dedicated group API. Read their UUIDs
+with `GET "$CF_MAS_API/agent-policy-groups"`, then reference them in assignments.
+The minimal MAS create response and default MAS GET do not embed these groups.
+
+This field is create-only: supplying it on MAS PUT returns 422. Update/delete
+groups through their dedicated APIs. Policy definitions, assignments and exceptions
+are configured separately and are not imported by MAS onboarding. An onboarded
+group alone never assigns a policy. Use compatible Management/UI builds from this
+revision; the UI's create JSON accepts and preserves this field through Form/JSON
+switches. Confirm group readback when moving between source and image versions.
 
 Agent group collection: `$CF_MAS_API/agent-policy-groups`. POST creates;
 GET lists as `{groups,total}`. GET/PUT/DELETE `/{group_id}` read, replace or
@@ -230,10 +256,11 @@ New policy/group/assignment route validation errors retain `type`, `loc` and
 `msg` diagnostics, without reflecting raw `input` or exception context. Display
 strings are bounded and safely encode invalid Unicode, so unsupported values
 return a serializable 422 response rather than an error while encoding the
-rejected input. Existing MAS metadata route validation behavior is unchanged.
+rejected input. MAS route validation errors use the same safe diagnostics and
+also omit raw `input` and exception context.
 
 Group/assignment access checks existing workspace ownership and MAS membership;
-the catalogue is intentionally global. Admin roles can manage these resources;
+custom policy access uses the same workspace ownership check. Only defaults are global. Assignments may reference only globals or policies in their MAS’s workspace; guessed IDs from other workspaces are rejected. Workspaces with active custom policies cannot be deleted until those policies are removed. Admin roles can manage these resources;
 viewers can read and guests have no grants. Existing deployment authentication
 behavior is unchanged, including the built-in development administrator; this
 feature does not establish a new tenant isolation or authentication system.
@@ -250,7 +277,7 @@ Remove/update group memberships and assignment references through their own APIs
 first, then retry the MAS inventory update. Topology/native binding references
 retain their existing same-MAS-payload cleanup rules. A failed operation rolls
 back all accompanying mutations. Deleting a MAS atomically removes its groups,
-members and assignments, including exceptions, while preserving global policies.
+members and assignments, including exceptions, while preserving policy definitions.
 
 Policy/group/base-assignment deletion rejects existing dependencies, including
 disabled assignments. Remove exception children before their parent. Shared
@@ -290,4 +317,23 @@ groups, using the same REST read shapes. CFN requests it on every enforcement
 read and filters by protocol, typed endpoints and direction, then attaches the
 complete selected definitions and matching exceptions to EvaluateRequest.
 See [matching, presence, audit, limits and upgrade semantics](../../ce/docs/policy-selection.md).
-Policy UI controls remain separate work; no additional migration is needed.
+The policy UI and initial agent-group onboarding reuse the existing tables; no additional migration is needed.
+
+
+## Web UI and assignment JSON
+
+After following the [UI source setup](../../../cf-ui/README.md#setup), open
+**Policies** below **Cognition Engines** for workspace definition CRUD and global defaults. Defaults
+are read-only but remain assignable. On a MAS, open **Policies** between Cognition
+Engines and Topology. Assignments and scoped exceptions appear above reusable
+agent groups. Group/assignment dialogs save independently of MAS metadata.
+
+Assignment create/edit dialogs provide Form and JSON modes. Paste one
+`PolicyAssignmentWrite` object (as in the assignment example above), using the
+ID lookup/copy controls for the policy, groups, MCP servers and parent assignment.
+The page supplies workspace/MAS and the assignment URL; omit server IDs and audit
+metadata from the body. Direct agent selectors use runtime IDs. Both modes use
+the same POST/PUT and retain failed drafts. Edit starts with all existing editable
+fields; PUT replacement resets omitted coverage/enabled to defaults and an omitted
+or null parent to a root. Only submit deliberate changes. JSON arrays/bulk imports
+and policy definitions inside an assignment are not supported.

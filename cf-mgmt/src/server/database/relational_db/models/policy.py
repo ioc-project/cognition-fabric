@@ -2,7 +2,7 @@
 #
 # SPDX-License-Identifier: Apache-2.0
 
-"""Global policy definitions and relational, MAS-owned application scopes."""
+"""Workspace policy definitions, global defaults and MAS-owned application scopes."""
 
 from sqlalchemy import (
     Boolean,
@@ -27,6 +27,7 @@ class Policy(Base):
     __tablename__ = "policy"
 
     id = Column(String(36), primary_key=True, default=generate_uuid)
+    workspace_id = Column(String(36), ForeignKey("workspace.id", ondelete="RESTRICT"), nullable=True)
     schema_version = Column(String(16), nullable=False, default="1")
     name = Column(String(255), nullable=False)
     description = Column(Text, nullable=False)
@@ -43,6 +44,7 @@ class Policy(Base):
         CheckConstraint("effect IN ('allow', 'deny')", name="ck_policy_effect"),
         CheckConstraint("schema_version = '1'", name="ck_policy_schema_version"),
         Index("idx_policy_deleted_at", "deleted_at"),
+        Index("idx_policy_workspace", "workspace_id"),
     )
 
 

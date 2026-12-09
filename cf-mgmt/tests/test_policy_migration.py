@@ -22,13 +22,20 @@ def test_policy_upgrade_preserves_inventory_and_seeds_once(legacy_database):  # 
     with engine.begin() as connection:
         assert connection.scalar(sa.text("SELECT version_num FROM alembic_version")) == "policy_management_0012"
         seeds = (
-            connection.execute(sa.text("SELECT id, name, readonly, effect FROM policy ORDER BY id")).mappings().all()
+            connection.execute(sa.text("SELECT id, name, readonly, effect, workspace_id FROM policy ORDER BY id"))
+            .mappings()
+            .all()
         )
         assert [row["id"] for row in seeds] == [
             "6ed85c24-a550-4dc0-b97a-d72122e41c01",
             "6ed85c24-a550-4dc0-b97a-d72122e41c02",
         ]
-        assert all(row["readonly"] and row["effect"] == "deny" for row in seeds)
+        assert all(row["readonly"] and row["effect"] == "deny" and row["workspace_id"] is None for row in seeds)
+        assert next(c for c in sa.inspect(connection).get_columns("policy") if c["name"] == "workspace_id")["nullable"]
+        assert any(
+            fk["constrained_columns"] == ["workspace_id"] and fk["referred_table"] == "workspace"
+            for fk in sa.inspect(connection).get_foreign_keys("policy")
+        )
         assert connection.scalar(sa.text("SELECT count(*) FROM policy_assignment")) == 0
         assert connection.scalar(sa.text("SELECT count(*) FROM agent_policy_group")) == 0
         for name, old in before.items():

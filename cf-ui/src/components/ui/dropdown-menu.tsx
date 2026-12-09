@@ -97,8 +97,8 @@ DropdownMenuItem.displayName = DropdownMenuPrimitive.Item.displayName;
 
 const DropdownMenuCheckboxItem = React.forwardRef<
   React.ElementRef<typeof DropdownMenuPrimitive.CheckboxItem>,
-  React.ComponentPropsWithoutRef<typeof DropdownMenuPrimitive.CheckboxItem>
->(({className, children, checked, ...props}, ref) => (
+  React.ComponentPropsWithoutRef<typeof DropdownMenuPrimitive.CheckboxItem> & {boxed?: boolean}
+>(({className, children, checked, boxed = false, ...props}, ref) => (
   <DropdownMenuPrimitive.CheckboxItem
     ref={ref}
     className={cn(
@@ -108,10 +108,23 @@ const DropdownMenuCheckboxItem = React.forwardRef<
     checked={checked}
     {...props}
   >
-    <span className="absolute left-2 flex h-3.5 w-3.5 items-center justify-center">
-      <DropdownMenuPrimitive.ItemIndicator>
-        <Check className="h-4 w-4" />
-      </DropdownMenuPrimitive.ItemIndicator>
+    <span className={cn('absolute left-2 flex items-center justify-center', boxed ? 'h-4 w-4' : 'h-3.5 w-3.5')}>
+      {boxed ? (
+        <span
+          className={cn(
+            'h-4 w-4 rounded border flex items-center justify-center',
+            checked ? 'border-primary bg-primary' : cn('soft-card', props.disabled ? 'border-input/50' : 'border-input')
+          )}
+        >
+          <DropdownMenuPrimitive.ItemIndicator>
+            <Check className="h-3 w-3 text-primary-foreground" />
+          </DropdownMenuPrimitive.ItemIndicator>
+        </span>
+      ) : (
+        <DropdownMenuPrimitive.ItemIndicator>
+          <Check className="h-4 w-4" />
+        </DropdownMenuPrimitive.ItemIndicator>
+      )}
     </span>
     {children}
   </DropdownMenuPrimitive.CheckboxItem>

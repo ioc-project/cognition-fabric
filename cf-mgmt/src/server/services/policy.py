@@ -58,12 +58,27 @@ def transaction(write=False):
         session.close()
 
 
-def scoped_mas(session, workspace_id, mas_id, user, write=False):
+def scoped_workspace(session, workspace_id, user, write=False):
     workspace = session.query(Workspace).filter(Workspace.id == workspace_id, Workspace.deleted_at.is_(None))
     if user["role"] != "super_admin":
         workspace = workspace.filter(Workspace.created_by == user["id"])
-    if not workspace.first():
+    if write:
+        # Protect against workspace deletion without blocking MAS foreign-key inserts.
+        workspace = workspace.with_for_update(read=True, key_share=True)
+    row = workspace.first()
+    if not row:
         raise HTTPException(404, "Workspace not found")
+    return row
+
+
+def visible_policy_scope(workspace_id):
+    if workspace_id is None:
+        return Policy.workspace_id.is_(None)
+    return or_(Policy.workspace_id.is_(None), Policy.workspace_id == workspace_id)
+
+
+def scoped_mas(session, workspace_id, mas_id, user, write=False):
+    scoped_workspace(session, workspace_id, user)
     if write:
         return lock_mas(session, mas_id, workspace_id)
     row = (
@@ -94,8 +109,10 @@ def policy_read(row):
     return PolicyRead(**{key: getattr(row, key) for key in PolicyRead.model_fields})
 
 
-def policy_row(session, policy_id, lock=False, shared=False):
-    query = session.query(Policy).filter(Policy.id == str(policy_id), Policy.deleted_at.is_(None))
+def policy_row(session, policy_id, workspace_id=None, lock=False, shared=False):
+    query = session.query(Policy).filter(
+        Policy.id == str(policy_id), Policy.deleted_at.is_(None), visible_policy_scope(workspace_id)
+    )
     if lock:
         query = query.with_for_update(read=shared).populate_existing()
     row = query.first()
@@ -258,7 +275,7 @@ def guard_inventory_removal(session, mas_id, agent_ids=None, mcp_names=None):
 
 
 def delete_mas_policy_configuration(session, mas_id):
-    """Remove MAS-owned dependencies before its agents; global definitions survive."""
+    """Remove MAS-owned dependencies before its agents; policy definitions survive."""
     session.query(PolicyAssignment).filter(
         PolicyAssignment.mas_id == mas_id,
         PolicyAssignment.exception_to_assignment_id.is_not(None),
@@ -270,31 +287,63 @@ def delete_mas_policy_configuration(session, mas_id):
     session.query(AgentPolicyGroup).filter(AgentPolicyGroup.mas_id == mas_id).delete(synchronize_session=False)
 
 
+def save_group_in_session(session, mas_id, data, user_id, group_id=None):
+    """Write using the caller-owned transaction, after permission and ownership checks."""
+    agents = {a.agent_id: a for a in session.query(Agent).filter(Agent.mas_id == mas_id)}
+    if set(data.members) - agents.keys():
+        invalid("Every group member must be a registered agent in this MAS")
+    if group_id is None:
+        if session.query(AgentPolicyGroup).filter(AgentPolicyGroup.mas_id == mas_id).count() >= MAX_GROUPS:
+            invalid(f"A MAS supports at most {MAX_GROUPS} policy groups")
+        row = AgentPolicyGroup(**metadata(user_id), mas_id=mas_id)
+        session.add(row)
+    else:
+        row = owned_row(session, AgentPolicyGroup, mas_id, group_id)
+        touch(row, user_id)
+        session.query(AgentPolicyGroupMember).filter(AgentPolicyGroupMember.group_id == row.id).delete()
+    row.name, row.description = data.name, data.description
+    session.flush()
+    session.add_all(
+        [
+            AgentPolicyGroupMember(mas_id=mas_id, group_id=row.id, cf_agent_id=agents[a].cf_agent_id)
+            for a in data.members
+        ]
+    )
+    session.flush()
+    validate_policy_scopes(session, mas_id)
+    return group_read(session, row)
+
+
 class PolicyService:
-    def list_policies(self, limit, offset):
+    def list_policies(self, limit, offset, workspace_id=None, user=None):
         with transaction() as session:
-            query = session.query(Policy).filter(Policy.deleted_at.is_(None))
+            if workspace_id is not None:
+                scoped_workspace(session, workspace_id, user)
+            query = session.query(Policy).filter(Policy.deleted_at.is_(None), visible_policy_scope(workspace_id))
             return PolicyList(
                 total=query.count(),
                 policies=[policy_read(r) for r in query.order_by(Policy.id).offset(offset).limit(limit)],
             )
 
-    def get_policy(self, policy_id):
+    def get_policy(self, policy_id, workspace_id=None, user=None):
         with transaction() as session:
-            return policy_read(policy_row(session, policy_id))
+            if workspace_id is not None:
+                scoped_workspace(session, workspace_id, user)
+            return policy_read(policy_row(session, policy_id, workspace_id))
 
-    def save_policy(self, data, user_id, policy_id=None):
+    def save_policy(self, data, user, workspace_id, policy_id=None):
         with transaction(write=True) as session:
+            scoped_workspace(session, workspace_id, user, write=True)
             if policy_id is None:
-                row = Policy(**metadata(user_id), **data.model_dump(), readonly=False)
+                row = Policy(**metadata(user["id"]), **data.model_dump(), readonly=False, workspace_id=workspace_id)
                 session.add(row)
             else:
-                row = policy_row(session, policy_id, lock=True)
-                if row.readonly:
+                row = policy_row(session, policy_id, workspace_id, lock=True)
+                if row.readonly or row.workspace_id is None:
                     raise HTTPException(409, {"code": "readonly_policy", "message": "This policy is read-only"})
                 for key, value in data.model_dump().items():
                     setattr(row, key, value)
-                touch(row, user_id)
+                touch(row, user["id"])
             try:
                 result = policy_read(row)
             except ValueError:
@@ -302,10 +351,11 @@ class PolicyService:
             session.flush()
             return result
 
-    def delete_policy(self, policy_id):
+    def delete_policy(self, policy_id, user, workspace_id):
         with transaction(write=True) as session:
-            row = policy_row(session, policy_id, lock=True)
-            if row.readonly:
+            scoped_workspace(session, workspace_id, user, write=True)
+            row = policy_row(session, policy_id, workspace_id, lock=True)
+            if row.readonly or row.workspace_id is None:
                 raise HTTPException(409, {"code": "readonly_policy", "message": "This policy is read-only"})
             if session.query(PolicyAssignment.id).filter(PolicyAssignment.policy_id == row.id).first():
                 raise HTTPException(409, {"code": "policy_in_use", "message": "Remove policy assignments first"})
@@ -341,29 +391,7 @@ class PolicyService:
     def save_group(self, workspace_id, mas_id, data, user, group_id=None):
         with transaction(write=True) as session:
             scoped_mas(session, workspace_id, mas_id, user, write=True)
-            agents = {a.agent_id: a for a in session.query(Agent).filter(Agent.mas_id == mas_id)}
-            if set(data.members) - agents.keys():
-                invalid("Every group member must be a registered agent in this MAS")
-            if group_id is None:
-                if session.query(AgentPolicyGroup).filter(AgentPolicyGroup.mas_id == mas_id).count() >= MAX_GROUPS:
-                    invalid(f"A MAS supports at most {MAX_GROUPS} policy groups")
-                row = AgentPolicyGroup(**metadata(user["id"]), mas_id=mas_id)
-                session.add(row)
-            else:
-                row = owned_row(session, AgentPolicyGroup, mas_id, group_id)
-                touch(row, user["id"])
-                session.query(AgentPolicyGroupMember).filter(AgentPolicyGroupMember.group_id == row.id).delete()
-            row.name, row.description = data.name, data.description
-            session.flush()
-            session.add_all(
-                [
-                    AgentPolicyGroupMember(mas_id=mas_id, group_id=row.id, cf_agent_id=agents[a].cf_agent_id)
-                    for a in data.members
-                ]
-            )
-            session.flush()
-            validate_policy_scopes(session, mas_id)
-            return group_read(session, row)
+            return save_group_in_session(session, mas_id, data, user["id"], group_id)
 
     def _selector(self, session, mas_id, prefix, selector):
         result = {f"{prefix}_type": selector.type, f"{prefix}_agent_id": None, f"{prefix}_group_id": None}
@@ -406,12 +434,12 @@ class PolicyService:
             for policy_id in sorted(policy_ids):
                 if (
                     not session.query(Policy)
-                    .filter(Policy.id == policy_id, Policy.deleted_at.is_(None))
+                    .filter(Policy.id == policy_id, Policy.deleted_at.is_(None), visible_policy_scope(workspace_id))
                     .with_for_update(read=True)
                     .populate_existing()
                     .first()
                 ):
-                    invalid("Selected policy does not exist")
+                    invalid("Selected policy is not available in this workspace")
             values = {
                 "policy_id": str(data.policy_id),
                 "protocol": data.protocol,
@@ -473,12 +501,22 @@ policy_service = PolicyService()
 
 def enforcement_context(session, mas_id):
     """Use the caller's MAS read transaction; never lock or open another session."""
+    workspace_id = (
+        session.query(MultiAgenticSystem.workspace_id)
+        .filter(MultiAgenticSystem.id == mas_id, MultiAgenticSystem.deleted_at.is_(None))
+        .scalar()
+    )
+    if workspace_id is None:
+        raise HTTPException(404, "MAS not found")
     assignments = (
         session.query(PolicyAssignment).filter(PolicyAssignment.mas_id == mas_id).order_by(PolicyAssignment.id).all()
     )
     policy_ids = {row.policy_id for row in assignments}
     policies = (
-        session.query(Policy).filter(Policy.id.in_(policy_ids), Policy.deleted_at.is_(None)).order_by(Policy.id).all()
+        session.query(Policy)
+        .filter(Policy.id.in_(policy_ids), Policy.deleted_at.is_(None), visible_policy_scope(workspace_id))
+        .order_by(Policy.id)
+        .all()
     )
     group_ids = {
         group_id

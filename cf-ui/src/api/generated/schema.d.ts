@@ -758,7 +758,7 @@ export interface paths {
         get: operations["get_policy_api_policies__policy_id__get"];
         /**
          * Replace Policy
-         * @description Replace editable fields; id, readonly and audit metadata are server-owned.
+         * @description Replace editable fields; id, workspace_id, readonly and audit metadata are server-owned.
          */
         put: operations["replace_policy_api_policies__policy_id__put"];
         post?: never;
@@ -2324,6 +2324,11 @@ export interface components {
             /** Topologies */
             topologies?: components["schemas"]["ProvidedTopology"][];
             /**
+             * Agent Policy Groups
+             * @description Initial agent policy groups; members reference explicit agent_id values in this request. Create only.
+             */
+            agent_policy_groups?: components["schemas"]["AgentPolicyGroupWrite"][];
+            /**
              * Name
              * @description Unique name within the workspace for the multi-agentic system
              */
@@ -2609,6 +2614,8 @@ export interface components {
             };
             /** Id */
             id: string;
+            /** Workspace Id */
+            readonly workspace_id: string | null;
             /** Readonly */
             readonly readonly: boolean;
             /**
@@ -3550,13 +3557,13 @@ export interface operations {
                     "application/json": components["schemas"]["MultiAgenticSystemResponse"];
                 };
             };
-            /** @description Validation Error */
+            /** @description Validation or invalid onboarding group scope */
             422: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["PolicyAPIError"];
                 };
             };
         };
@@ -4091,6 +4098,7 @@ export interface operations {
             query?: {
                 limit?: number;
                 offset?: number;
+                workspace_id?: string | null;
             };
             header?: never;
             path?: never;
@@ -4145,7 +4153,9 @@ export interface operations {
     };
     create_policy_api_policies_post: {
         parameters: {
-            query?: never;
+            query: {
+                workspace_id: string;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -4203,7 +4213,9 @@ export interface operations {
     };
     get_policy_api_policies__policy_id__get: {
         parameters: {
-            query?: never;
+            query?: {
+                workspace_id?: string | null;
+            };
             header?: never;
             path: {
                 policy_id: string;
@@ -4259,7 +4271,9 @@ export interface operations {
     };
     replace_policy_api_policies__policy_id__put: {
         parameters: {
-            query?: never;
+            query: {
+                workspace_id: string;
+            };
             header?: never;
             path: {
                 policy_id: string;
@@ -4319,7 +4333,9 @@ export interface operations {
     };
     delete_policy_api_policies__policy_id__delete: {
         parameters: {
-            query?: never;
+            query: {
+                workspace_id: string;
+            };
             header?: never;
             path: {
                 policy_id: string;

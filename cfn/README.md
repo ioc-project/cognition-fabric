@@ -202,10 +202,11 @@ Optional protocol and destination metadata are described in the existing
 and [CE request notes](../api/ce/docs/ce-evaluation-response.md#request-metadata).
 For omitted/zero protocol, CFN infers A2A or MCP from an exact destination match
 in the already-fetched MAS agent/MCP inventories and uses that value in the CE
-request and its own audit. Known explicit protocols take precedence. Unknown,
-ambiguous or unavailable classifications stay unspecified; no additional
-Management lookup or request rejection is introduced. Proxy audit evidence is
-stored without reclassifying its protocol.
+request and its own audit. Known explicit protocols take precedence. Unknown or
+ambiguous destinations stay unspecified, without an additional Management lookup.
+Missing or malformed inventory or policy context fails before CE invocation;
+see [policy selection](../api/ce/docs/policy-selection.md#management-snapshot-and-freshness).
+Proxy audit evidence is stored without reclassifying its protocol.
 
 Optional `direction` is UNSPECIFIED (0), REQUEST (1) or RESPONSE (2). CFN always
 assigns the CE direction, mapping omission/zero/unknown values to UNSPECIFIED
@@ -273,5 +274,5 @@ selected IDs, status and the assignment filtering scope, including group names
 at selection time. Policy definitions and group membership lists are excluded. Upgrade Management before this CFN; missing
 or invalid context is an operational failure even for LLM/unknown protocols.
 [Selection semantics, limits and CE adoption](../api/ce/docs/policy-selection.md)
-cover empty/unresolved selections and legacy CE compatibility. Policy web UI is
-deferred; content evaluation remains CE-owned.
+cover empty/unresolved selections and legacy CE compatibility. The
+[policy UI](../cf-ui/README.md#policies) manages the same resources; content evaluation remains CE-owned.

@@ -67,3 +67,28 @@ into caller claims. Document provenance remains an opaque caller object.
 Tests use disposable PostgreSQL. `tests/conftest.py` recreates tables: do not run
 it against a live database. Disable dotenv overrides and provide isolated test
 credentials (`PYTHON_DOTENV_DISABLED=1`, `POSTGRES_*`) when testing locally.
+
+
+## Initial agent policy groups
+
+MAS POST accepts optional `agent_policy_groups`, for example inside a full create
+request containing agents with explicit `agent_id` values `a` and `b`:
+
+```json
+{"agent_policy_groups":[{"name":"Team","description":"Shared team","members":["a","b"]}]}
+```
+
+This creates reusable MAS groups in the same transaction as the inventory and CE
+associations. Omission/`[]` creates none; `null`, duplicate names/members, invalid
+member references and more than 128 groups return 422 and create no partial MAS.
+Members need explicit runtime agent IDs declared in the same request; callers
+cannot pre-reference generated IDs. The existing group permission/ownership rules
+apply. Read server-generated group UUIDs through the MAS group collection.
+The default MAS read and minimal create response stay the same.
+
+The field is create-only and explicitly rejected on MAS PUT. Manage existing
+groups and assignments through the [policy APIs](POLICIES.md); no policy definition,
+assignment or exception is imported by onboarding. No migration beyond the
+existing policy tables is needed. The [full public policy setup/example](POLICIES.md#mas-configuration-and-agent-groups)
+includes a complete curl create request and group readback; see the
+[UI guide](../../../cf-ui/README.md#policies) for Form/JSON editing.

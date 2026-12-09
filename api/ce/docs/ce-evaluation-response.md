@@ -127,9 +127,11 @@ CFN supplies `protocol` (field 19): UNSPECIFIED (0), LLM (1), A2A (2) or MCP (3)
 A known explicit caller value takes precedence. For omitted/zero caller values,
 CFN infers A2A or MCP from the effective destination's exact runtime-agent or MCP
 server ID match in the fetched MAS inventory. Unmatched or ambiguous IDs and
-unknown nonzero enum values remain UNSPECIFIED. Upgraded CFN first validates the
-opt-in policy context; missing, null or malformed inventories fail with
-`POLICY_CONTEXT_INVALID` before inference and CE invocation, for every protocol.
+unknown nonzero enum values remain UNSPECIFIED. Upgraded CFN validates the
+returned MAS/workspace identity before inference and the full opt-in policy
+context before selection or CE invocation. Missing, null or malformed inventories
+fail with `POLICY_CONTEXT_INVALID` for every protocol. An inferred protocol from
+valid inventory is retained in audits of subsequent policy-context failures.
 CFN records the same effective classification in its own disposition audit.
 There is no inference from UUID formatting, display names, `action_class` or
 message direction. See the [complete resolution rules](../../enforcement/docs/proxy-audit-ingestion.md#protocol-and-destination-metadata).

@@ -22,7 +22,7 @@ retained as producer evidence. See [direction semantics and compatibility](enfor
 | [GetDisposition/AppendAuditRecord gRPC](enforcement/proto/enforcement/v1/enforcement.proto) | CFN | Enforcement Proxy; direct-enforcement MAS runtimes | External v1 wire contract |
 | [Management REST](mgmt/openapi/openapi.json) | cf-mgmt | cf-ui, CFN, CI and local tooling | Internal for now; onboarding/management may become external later |
 | [MAS onboarding declaration](mgmt/docs/MAS_METADATA.md) | cf-mgmt | cf-ui, CI and local tooling | Internal for now |
-| [Policy configuration REST](mgmt/docs/POLICIES.md) | cf-mgmt | Management clients | Global catalogue, MAS scopes and opt-in enforcement context |
+| [Policy configuration REST](mgmt/docs/POLICIES.md) | cf-mgmt | Management clients | Workspace policies, global defaults, MAS scopes and opt-in enforcement context |
 
 Management endpoints `/api/cognition-fabric-nodes/register`,
 `/api/cognition-fabric-nodes/{id}`, `/api/cognition-fabric-nodes/{id}/heartbeat`, and

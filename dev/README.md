@@ -31,11 +31,10 @@ initializes the local databases and registers the CF services.
 | `dev/` | Launcher, Compose overrides, helper tools and regression tests |
 | `deploy/` | Shared Compose stack, enforcement overlays and database image source |
 
-Install Docker with Compose v2.24.4+, Task, Go 1.25.9+, uv (tested with 0.13.7),
-Node.js 20 (at least 20.9) and npm. The Go modules use the shared API module
+Install [Git](https://git-scm.com/downloads), [Docker](https://docs.docker.com/get-docker/) with Compose v2.24.4+, [Task 3](https://taskfile.dev/installation/), [Go 1.25.9+](https://go.dev/doc/install), [uv](https://docs.astral.sh/uv/getting-started/installation/) (tested with 0.13.7), and [Node.js 20](https://nodejs.org/en/download) (at least 20.9) with bundled npm. On Linux, use [Docker Engine](https://docs.docker.com/engine/install/); on Windows, use [Docker Desktop WSL2 integration](https://docs.docker.com/desktop/features/wsl/) and run these shell commands inside WSL2. macOS users can use Docker Desktop. The Go modules use the shared API module
 within this repository through `go.work` and relative module replacements.
 The shared launcher's dependency-free port checks also need `python3` on PATH;
-it can be the system Python. Management and CFN documentation use uv's Python 3.11
+it can be the system Python or a [public Python installation](https://www.python.org/downloads/). Management and CFN documentation use uv's Python 3.11
 selection rather than that interpreter.
 Pulling private published container images requires GHCR access, including SCOPE or
 Proxy images. Authenticate Docker before starting them when required. The NOA
@@ -70,7 +69,7 @@ unknown-revision check. The [policy REST guide](../api/mgmt/docs/POLICIES.md)
 provides seed/API checks. CFN reads fresh policy context for every enforcement
 request and sends the selected policies to CEs. Upgrade Management before CFN;
 a missing context is an operational error. CEs need the new contract to evaluate
-these policies; Template CE logs receipt only. Policy UI controls remain deferred.
+these policies; Template CE logs receipt only. Use the [Policies page and MAS Policies tab](../cf-ui/README.md#policies) to manage definitions and assignments. Run compatible Management and UI source revisions; group onboarding requires the new Management create contract.
 
 Prepare dependencies once, with compatible Python/Node versions selected:
 

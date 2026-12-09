@@ -4,6 +4,7 @@
 
 from fastapi import APIRouter, Depends, HTTPException, status
 
+from server.api.policy_route import PolicyRoute
 from server.authn.auth import get_auth_user
 from server.schemas.policy import PolicyAPIError
 from server.authz.authz_service import authz_service
@@ -20,7 +21,7 @@ from server.schemas.multi_agentic_system import (
 )
 from server.services import multi_agentic_system_service
 
-router = APIRouter()
+router = APIRouter(route_class=PolicyRoute)
 
 
 def check_workspace_exists(workspace_id: str) -> None:
@@ -38,6 +39,7 @@ def check_workspace_exists(workspace_id: str) -> None:
     "/{workspace_id}/multi-agentic-systems",
     response_model=MultiAgenticSystemResponse,
     status_code=status.HTTP_201_CREATED,
+    responses={422: {"model": PolicyAPIError, "description": "Validation or invalid onboarding group scope"}},
 )
 def create_multi_agentic_system(
     workspace_id: str,
@@ -57,7 +59,7 @@ def create_multi_agentic_system(
     """
     check_workspace_exists(workspace_id)
     authz_service.require_permission(auth_user, "create", "multi_agentic_system")
-    return multi_agentic_system_service.create(workspace_id, mas_data, auth_user["id"])
+    return multi_agentic_system_service.create(workspace_id, mas_data, auth_user["id"], group_user=auth_user)
 
 
 @router.get(

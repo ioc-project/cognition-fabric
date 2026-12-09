@@ -2,14 +2,12 @@
 #
 # SPDX-License-Identifier: Apache-2.0
 
-"""Policy configuration APIs. Saving configuration does not activate CE policy delivery."""
+"""Workspace policy configuration APIs and read-only global defaults."""
 
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Query
-from fastapi.exceptions import RequestValidationError
-from fastapi.responses import JSONResponse
-from fastapi.routing import APIRoute
+from server.api.policy_route import PolicyRoute
 
 from server.authn.auth import get_auth_user
 from server.authz.authz_service import authz_service
@@ -27,35 +25,6 @@ from server.schemas.policy import (
 )
 from server.services.policy import policy_service
 
-
-class PolicyRoute(APIRoute):
-    """Never reflect invalid policy data into a second JSON encoding failure."""
-
-    def get_route_handler(self):
-        handler = super().get_route_handler()
-
-        def display(value):
-            return str(value).encode("utf-8", errors="backslashreplace").decode("utf-8")[:512]
-
-        async def validated(request):
-            try:
-                return await handler(request)
-            except RequestValidationError as error:
-                # Raw input/ctx may contain NaN, lone surrogates or policy content.
-                # Preserve useful field diagnostics without reflecting that data.
-                details = [
-                    {
-                        "type": display(item["type"]),
-                        "loc": [part if isinstance(part, int) else display(part) for part in item["loc"]],
-                        "msg": display(item["msg"]),
-                    }
-                    for item in error.errors()
-                ]
-                return JSONResponse(status_code=422, content={"detail": details})
-
-        return validated
-
-
 router = APIRouter(
     route_class=PolicyRoute,
     responses={
@@ -69,35 +38,51 @@ router = APIRouter(
 
 @router.get("/policies", response_model=PolicyList)
 def list_policies(
-    limit: int = Query(100, ge=1, le=100), offset: int = Query(0, ge=0), user: dict = Depends(get_auth_user)
+    limit: int = Query(100, ge=1, le=100),
+    offset: int = Query(0, ge=0),
+    workspace_id: str | None = Query(None, min_length=1, max_length=36),
+    user: dict = Depends(get_auth_user),
 ):
     authz_service.require_permission(user, "list", "policy")
-    return policy_service.list_policies(limit, offset)
+    return policy_service.list_policies(limit, offset, workspace_id, user)
 
 
 @router.post("/policies", response_model=PolicyRead, status_code=201)
-def create_policy(data: PolicyWrite, user: dict = Depends(get_auth_user)):
+def create_policy(
+    data: PolicyWrite, workspace_id: str = Query(..., min_length=1, max_length=36), user: dict = Depends(get_auth_user)
+):
     authz_service.require_permission(user, "create", "policy")
-    return policy_service.save_policy(data, user["id"])
+    return policy_service.save_policy(data, user, workspace_id)
 
 
 @router.get("/policies/{policy_id}", response_model=PolicyRead)
-def get_policy(policy_id: UUID, user: dict = Depends(get_auth_user)):
+def get_policy(
+    policy_id: UUID,
+    workspace_id: str | None = Query(None, min_length=1, max_length=36),
+    user: dict = Depends(get_auth_user),
+):
     authz_service.require_permission(user, "get", "policy")
-    return policy_service.get_policy(policy_id)
+    return policy_service.get_policy(policy_id, workspace_id, user)
 
 
 @router.put("/policies/{policy_id}", response_model=PolicyRead)
-def replace_policy(policy_id: UUID, data: PolicyWrite, user: dict = Depends(get_auth_user)):
-    """Replace editable fields; id, readonly and audit metadata are server-owned."""
+def replace_policy(
+    policy_id: UUID,
+    data: PolicyWrite,
+    workspace_id: str = Query(..., min_length=1, max_length=36),
+    user: dict = Depends(get_auth_user),
+):
+    """Replace editable fields; id, workspace_id, readonly and audit metadata are server-owned."""
     authz_service.require_permission(user, "update", "policy")
-    return policy_service.save_policy(data, user["id"], policy_id)
+    return policy_service.save_policy(data, user, workspace_id, policy_id)
 
 
 @router.delete("/policies/{policy_id}", status_code=204)
-def delete_policy(policy_id: UUID, user: dict = Depends(get_auth_user)):
+def delete_policy(
+    policy_id: UUID, workspace_id: str = Query(..., min_length=1, max_length=36), user: dict = Depends(get_auth_user)
+):
     authz_service.require_permission(user, "delete", "policy")
-    policy_service.delete_policy(policy_id)
+    policy_service.delete_policy(policy_id, user, workspace_id)
 
 
 @router.get(
