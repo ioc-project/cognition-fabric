@@ -358,11 +358,15 @@ The root `task test` and `task check` aggregates also cover this CE. Use the
 
 ## SDK output for held A2A responses
 
-`a2a_response_output` is a response-only content evidence selector. The proxy submits
-`extra["ioc.enforcement.phase"] = "a2a_response"` with `ioc.item.kind=l9_message`,
-reversed canonical source/destination IDs and the original SDK request trace/span,
+`a2a_response_output` is a response-only content evidence selector. With typed A2A RESPONSE,
+the proxy keeps the initiating caller and callee in the RPC. The CE evaluates
+identity and output rules from callee to caller. Audit and Cognition Store
+records retain the RPC pair. Older proxies submit the return pair directly with
+`extra["ioc.enforcement.phase"] = "a2a_response"` and unspecified direction.
+An explicit REQUEST with this marker is denied.
+
+Both forms use `ioc.item.kind=l9_message` and the original SDK request trace/span,
 `ioc.observe.session_id`, `ioc.observe.event_id` and `ioc.observe.message_id`.
-The existing CFN forwards those references; no CFN/API or SDK change is required.
 
 The CE reads the exact `a2a.message.sent`, matching server `a2a.message.received`,
 one direct `on_message_send` handler and one direct agent span, then that agent's

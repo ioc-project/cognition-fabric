@@ -95,11 +95,17 @@ func (s *contentEngine) Evaluate(ctx context.Context, r *cev1.EvaluateRequest) (
 		}
 	}
 	if out.Outcome == cev1.Decision_DECISION_ALLOW {
-		response := r.Extra[config.ResponsePhaseKey] == config.ResponsePhase
-		rules := s.rulesFor(r.SourceAgentId, r.DestinationAgentId, response)
+		phase := r.Extra[config.ResponsePhaseKey]
+		legacyResponse := phase == config.ResponsePhase && r.Direction == cev1.Direction_DIRECTION_UNSPECIFIED
+		typedResponse := r.Protocol == cev1.InteractionProtocol_INTERACTION_PROTOCOL_A2A && r.Direction == cev1.Direction_DIRECTION_RESPONSE
+		response := typedResponse || legacyResponse
+		source, destination := identity.PolicyRoute(r)
+		rules := s.rulesFor(source, destination, response)
 		logging.FromContext(ctx).InfoContext(ctx, "Content checks selected from demo config", "event", "content.start", "stage", "CONTENT", "rule_count", len(rules))
-		if (r.Extra[config.ResponsePhaseKey] != "" && !response) || (response && len(rules) == 0) {
-			out = evidence.MissingContext(out, cev1.MissingContextCause_MISSING_CONTEXT_CAUSE_GAP, "response authorization requires an explicit a2a_response_output rule and supported phase")
+		if phase != "" && (phase != config.ResponsePhase || !response) {
+			out = evidence.MissingContext(out, cev1.MissingContextCause_MISSING_CONTEXT_CAUSE_GAP, "unsupported enforcement phase or conflict with explicit direction/protocol")
+		} else if response && len(rules) == 0 {
+			out = evidence.MissingContext(out, cev1.MissingContextCause_MISSING_CONTEXT_CAUSE_GAP, "response authorization requires an explicit a2a_response_output rule")
 		} else if len(rules) > 0 && (response || r.ActionClass != cev1.ActionClass_ACTION_CLASS_AGENT_RESPONSE) {
 			out = s.judges[rules[0].EvidenceKind()].Evaluate(ctx, r, out, rules, started)
 		} else {

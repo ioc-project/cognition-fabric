@@ -5,11 +5,11 @@
 package engine
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
-	cev1 "github.com/ioc-project/cognition-fabric/api/ce/v1"
-	"github.com/ioc-project/cognition-fabric/samples/demo-ce/pkg/config"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -17,6 +17,11 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	cev1 "github.com/ioc-project/cognition-fabric/api/ce/v1"
+	"github.com/ioc-project/cognition-fabric/samples/demo-ce/internal/oxp"
+	"github.com/ioc-project/cognition-fabric/samples/demo-ce/pkg/config"
+	"google.golang.org/protobuf/proto"
 )
 
 func TestResponsePhaseCannotFallBackToIdentityAllow(t *testing.T) {
@@ -222,5 +227,119 @@ func TestResponseActionClassCannotBypassOutputChecks(t *testing.T) {
 	out, err := e.Evaluate(context.Background(), r)
 	if err != nil || out.Outcome != cev1.Decision_DECISION_DENY || !strings.Contains(out.Reason, "NO_SECRET") {
 		t.Fatalf("output check bypassed: %v %v", out, err)
+	}
+}
+
+func typedA2ARequest(call int, direction cev1.Direction) *cev1.EvaluateRequest {
+	r := outputRequest(call)
+	r.Protocol = cev1.InteractionProtocol_INTERACTION_PROTOCOL_A2A
+	r.Direction = direction
+	r.SourceAgentId = "moderator"
+	r.DestinationId = proto.String("schedule")
+	delete(r.Extra, config.ResponsePhaseKey)
+	return r
+}
+
+func typedA2AEngine(t *testing.T, mode string, wait time.Duration, store *oxp.Store) *Router {
+	t.Helper()
+	srv := httptest.NewServer(outputHandler(mode))
+	t.Cleanup(srv.Close)
+	return New(config.Set{Single: &config.Config{
+		Rules: []config.Rule{
+			{ID: "DELEGATE", Effect: "ALLOW", Sources: []string{"moderator"}, Destinations: []string{"schedule"}},
+			{ID: "DELIVER", Effect: "ALLOW", Sources: []string{"schedule"}, Destinations: []string{"moderator"}},
+		},
+		ContentRules: []config.ContentRule{{ID: "NO_SECRET", Evidence: config.EvidenceA2AResponseOutput,
+			Sources: []string{"schedule"}, Destinations: []string{"moderator"}, Pattern: "secret-value"}},
+	}}, Options{MasID: func() (string, error) { return "mas", nil }, OXPURL: srv.URL, Wait: wait, Store: store})
+}
+
+func TestTypedA2ARoundTrip(t *testing.T) {
+	var logs bytes.Buffer
+	previous := slog.Default()
+	slog.SetDefault(slog.New(slog.NewJSONHandler(&logs, nil)))
+	defer slog.SetDefault(previous)
+	var writes atomic.Int32
+	store := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodGet {
+			fmt.Fprint(w, `{"findings":[]}`)
+			return
+		}
+		var finding map[string]any
+		if err := json.NewDecoder(r.Body).Decode(&finding); err != nil || finding["source_agent_id"] != "moderator" || finding["destination_agent_id"] != "schedule" {
+			t.Errorf("stored caller/callee: %v (%v)", finding, err)
+		}
+		writes.Add(1)
+		fmt.Fprint(w, `{"success":true}`)
+	}))
+	defer store.Close()
+	e := typedA2AEngine(t, "valid", time.Second, &oxp.Store{Base: store.URL, Client: store.Client()})
+	request := typedA2ARequest(1, cev1.Direction_DIRECTION_REQUEST)
+	out, err := e.Evaluate(context.Background(), request)
+	if err != nil || out.GetOutcome() != cev1.Decision_DECISION_ALLOW || diagnostics(t, out).ChecksRun[0].CheckId != "DELEGATE" {
+		t.Fatalf("request: %v %v", out, err)
+	}
+	var wg sync.WaitGroup
+	for i := 1; i <= 2; i++ {
+		wg.Go(func() {
+			r := typedA2ARequest(i, cev1.Direction_DIRECTION_RESPONSE)
+			before := proto.Clone(r)
+			out, err := e.Evaluate(context.Background(), r)
+			want := cev1.Decision_DECISION_ALLOW
+			if i == 2 {
+				want = cev1.Decision_DECISION_DENY
+			}
+			if err != nil || out.GetOutcome() != want || !proto.Equal(before, r) {
+				t.Errorf("response %d: %v %v, request %v", i, out, err, r)
+				return
+			}
+			d := diagnostics(t, out)
+			if d.GetContextSufficiency() != cev1.ContextSufficiency_CONTEXT_SUFFICIENCY_COMPLETE || d.ChecksRun[0].CheckId != "DELIVER" || d.ChecksRun[1].CheckId != "SDK_AGENT_OUTPUT" {
+				t.Errorf("response %d checks: %v", i, d)
+			}
+		})
+	}
+	wg.Wait()
+	dec := json.NewDecoder(&logs)
+	audits := 0
+	for dec.More() {
+		var row map[string]any
+		if err := dec.Decode(&row); err != nil {
+			t.Fatal(err)
+		}
+		if row["event"] == "evaluation.complete" {
+			audits++
+			if row["source_agent_id"] != "moderator" || row["destination_id"] != "schedule" {
+				t.Fatalf("audited caller/callee: %v", row)
+			}
+		}
+	}
+	if audits != 3 {
+		t.Fatalf("expected three audit decisions, got %d", audits)
+	}
+	if writes.Load() != 3 {
+		t.Fatalf("expected three findings, got %d", writes.Load())
+	}
+}
+
+func TestTypedA2AResponseBoundaries(t *testing.T) {
+	e := typedA2AEngine(t, "missing", 60*time.Millisecond, nil)
+	r := typedA2ARequest(1, cev1.Direction_DIRECTION_RESPONSE)
+	out, err := e.Evaluate(context.Background(), r)
+	if err != nil || out.GetOutcome() != cev1.Decision_DECISION_DENY || diagnostics(t, out).GetMissingContextCause() != cev1.MissingContextCause_MISSING_CONTEXT_CAUSE_RACE {
+		t.Fatalf("missing output: %v %v", out, err)
+	}
+	e = typedA2AEngine(t, "valid", time.Second, nil)
+	r.Direction = cev1.Direction_DIRECTION_REQUEST
+	r.Extra[config.ResponsePhaseKey] = config.ResponsePhase
+	out, err = e.Evaluate(context.Background(), r)
+	if err != nil || out.GetOutcome() != cev1.Decision_DECISION_DENY {
+		t.Fatalf("contradictory phase: %v %v", out, err)
+	}
+	r.Direction = cev1.Direction_DIRECTION_UNSPECIFIED
+	r.SourceAgentId, r.DestinationId = "schedule", proto.String("moderator")
+	out, err = e.Evaluate(context.Background(), r)
+	if err != nil || out.GetOutcome() != cev1.Decision_DECISION_ALLOW || diagnostics(t, out).GetContextSufficiency() != cev1.ContextSufficiency_CONTEXT_SUFFICIENCY_COMPLETE {
+		t.Fatalf("legacy return pair: %v %v", out, err)
 	}
 }
