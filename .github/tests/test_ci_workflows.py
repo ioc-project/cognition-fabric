@@ -166,6 +166,17 @@ class ImagePublishingTests(unittest.TestCase):
 
 
 class ActionPinTests(unittest.TestCase):
+    def test_task_callers_install_task_and_do_not_call_removed_makefiles(self):
+        source = (WORKFLOWS / "ci.yaml").read_text()
+        for name in ("api", "cfn", "generation", "management"):
+            job = re.split(r"(?m)^  [a-z][a-z-]*:\n", source.split("\n  " + name + ":\n", 1)[1])[0]
+            with self.subTest(job=name):
+                self.assertIn("uses: go-task/setup-task@", job)
+                self.assertNotRegex(job, r"\bmake\s+-C\b")
+                if name == "management":
+                    self.assertLess(job.index("uses: go-task/setup-task@"),
+                                    job.index("unittest discover -s ../dev/tests"))
+
     def test_remote_actions_have_full_sha_pins_and_version_comments(self):
         for name in ("ci.yaml", "release.yaml", "pages.yaml"):
             for number, line in enumerate((WORKFLOWS / name).read_text().splitlines(), 1):

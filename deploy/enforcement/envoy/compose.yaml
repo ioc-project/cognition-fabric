@@ -4,7 +4,7 @@
 
 # Envoy enforcement flavor: Envoy + Go sidecar filter + traceparent Wasm filter,
 # in front of an upstream. Overlay for the main stack; run from the repo root:
-#   make -C deploy up enforcement=envoy
+#   DEPLOY_ENFORCEMENT=envoy task deploy:up
 # Run doctor first to prepare the bootstrap before using Compose directly.
 # Needs enforcement/envoy/sidecar-spec.yaml (copy sidecar-spec.example.yaml).
 # ENFORCEMENT_PLATFORM pins every service here to one architecture: the Go plugin

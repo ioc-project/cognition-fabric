@@ -32,8 +32,6 @@ images for all components.
    DEPLOY_ENFORCEMENT=envoy task deploy:up
    ```
 
-   Switching flavors requires `task deploy:down` first.
-
 4. Inspect the component and stop it when finished:
 
    ```bash
@@ -45,21 +43,13 @@ images for all components.
    Protected example traffic is rejected without activation. An unmatched path
    can pass to Nginx; a 200 there does not prove enforcement. `down` keeps volumes.
 
-### Direct Make alternative
+### Advanced script use
 
-Prepare the [Demo CE policy](../../README.md#demo-ce) and follow the
-[direct Make environment setup](../../README.md#direct-make-alternative).
-
-```bash
-make -C deploy doctor enforcement=envoy
-make -C deploy pull enforcement=envoy
-make -C deploy up enforcement=envoy
-make -C deploy status
-make -C deploy logs service=ioc-scale-enforcement-proxy-envoy
-```
-
-After startup, use the same component checks from step 4 and stop the stack
-with `make -C deploy down`.
+For a custom environment file or direct Go Demo CE startup, follow the
+[direct script setup](../../README.md#direct-script-for-advanced-configuration).
+Set `STACK_ENFORCEMENT=envoy` for each configuration/startup action.
+Use the same settings with the script's `down` action to stop it; volumes are
+preserved.
 
 ## Configuration and preparation
 
@@ -87,10 +77,10 @@ references `/etc/sidecar/activation/control.json` with unprovisioned values.
 `doctor` prepares the bootstrap without starting containers. `config` and
 `pull` work before private inputs exist. `status`, `logs`, and `down` work after
 the inputs are removed. Before using Compose directly, run
-`make -C deploy doctor enforcement=envoy` and repeat it when inputs change.
-Makefile `up` recreates Envoy after prepared content changes and restarts it
+`DEPLOY_ENFORCEMENT=envoy task deploy:doctor` and repeat it when inputs change.
+`task deploy:up` recreates Envoy after prepared content changes and restarts it
 after installer updates so the running process loads the selected plugin and
-Wasm artifacts. `task deploy:up` uses the same launcher.
+Wasm artifacts.
 
 Keep Envoy `contrib-v1.38.0` with a compatible sidecar. All four overlay services
 use `ENFORCEMENT_PLATFORM` (default `linux/arm64`; use `linux/amd64` on Intel/AMD).
