@@ -32,3 +32,20 @@ PGPASSWORD="$POSTGRES_PASSWORD" psql --host="$POSTGRES_HOST" --port="$POSTGRES_P
 ```
 
 The Management image runs Alembic and this seed step through its entrypoint.
+
+## Shared stack
+
+After the [shared prerequisites](../../../../../dev/README.md#layout-and-prerequisites)
+and root `.env` are configured, run from the monorepo root:
+
+```bash
+task infra:up
+task run:cfn-mgmt
+```
+
+The launcher selects `cfn_mgmt_local` (or `LOCAL_CF_MGMT_DB`), checks the migration
+graph, applies pending Alembic migrations through uv, and starts the server.
+Migration source is in [`cf-mgmt/alembic/`](../../../../alembic/).
+Historical SQL migrations under [`migrations/`](migrations/) and
+[`scripts/migrate.sh`](../../../../scripts/migrate.sh) are not invoked by startup
+or Tasks. Alembic is the only supported migration source.

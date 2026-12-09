@@ -17,6 +17,12 @@ Cognition Fabric Node Management UI Service.
 
 - Node.js >= 20.9.0 (Node 20 is the repository default in `.nvmrc`)
 - npm compatible with your Node.js version
+- OpenSSL for generating `NEXTAUTH_SECRET`
+- Task v3 and Docker with Compose 2.24.4+ for the shared local workflow
+
+Follow the [shared prerequisite guide](../dev/README.md#layout-and-prerequisites)
+for host-tool setup. `npm ci` installs the UI's lint, formatting, type-check and
+test dependencies.
 
 ## Development
 

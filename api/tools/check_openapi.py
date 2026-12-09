@@ -5,7 +5,7 @@
 
 """Validate the two external CE OpenAPI3 contracts using the pinned validator.
 
-Run through `make -C api openapi-check`. Management retains its existing exported
+Run through `task api:openapi:check`. Management retains its existing exported
 schema policy and is deliberately outside this new-contract structural check.
 """
 from importlib.metadata import version
@@ -16,7 +16,7 @@ from openapi_spec_validator.readers import read_from_filename
 
 EXPECTED_VERSION = "0.7.2"
 if version("openapi-spec-validator") != EXPECTED_VERSION:
-    raise SystemExit(f"Use openapi-spec-validator=={EXPECTED_VERSION}; run make -C api openapi-check")
+    raise SystemExit(f"Use openapi-spec-validator=={EXPECTED_VERSION}; run task api:openapi:check")
 
 root = Path(__file__).resolve().parents[1]
 for name in ("cfn-ce.yaml", "ce-callbacks.yaml"):
