@@ -172,6 +172,7 @@ def capture_native_snapshots(session, mas_id):
 
 def apply_metadata(session, mas, request, previous_native=None):
     for field, column in (
+        ("application_id", "application_id"),
         ("metadata_schema_version", "metadata_schema_version"),
         ("tag", "tag"),
         ("version", "version"),
@@ -322,6 +323,7 @@ def read_metadata(mas, servers):
                     if getattr(row, field) is not None:
                         tool[field] = copy.deepcopy(getattr(row, field))
     return dict(
+        application_id=mas.application_id,
         metadata_schema_version=mas.metadata_schema_version,
         tag=mas.tag,
         version=mas.version,

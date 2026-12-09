@@ -18,6 +18,7 @@ import (
 	cev1 "github.com/ioc-project/cognition-fabric/api/ce/v1"
 	"github.com/ioc-project/cognition-fabric/samples/demo-ce/internal/inbox"
 	"github.com/ioc-project/cognition-fabric/samples/demo-ce/pkg/config"
+	"google.golang.org/protobuf/proto"
 )
 
 func evidenceSpan(id, parent, kind string, attrs map[string]string) map[string]any {
@@ -73,7 +74,7 @@ func TestUnifiedContextUsesNativePreCallInputAndOXPHistory(t *testing.T) {
 }
 
 func spanRequest(id string) *cev1.EvaluateRequest {
-	return &cev1.EvaluateRequest{MasId: "mas", SourceAgentId: "caller", DestinationAgentId: "target", TraceId: trace, SpanId: id,
+	return &cev1.EvaluateRequest{MasId: "mas", SourceAgentId: "caller", DestinationId: proto.String("target"), TraceId: trace, SpanId: id,
 		Extra: map[string]string{"ioc.observe.session_id": sessionID, "ioc.item.kind": "tool_call"}}
 }
 

@@ -149,6 +149,19 @@ export function CreateMASForm({workspaceId, onCancel}: CreateMASFormProps) {
                           />
                           <FormField
                             control={form.control}
+                            name="application_id"
+                            render={({field}) => (
+                              <FormItem>
+                                <FormLabel>Application ID (optional)</FormLabel>
+                                <FormControl>
+                                  <Input placeholder="Telemetry application ID; defaults to the MAS ID" {...field} />
+                                </FormControl>
+                                <FormMessage />
+                              </FormItem>
+                            )}
+                          />
+                          <FormField
+                            control={form.control}
                             name="description"
                             render={({field}) => (
                               <FormItem>

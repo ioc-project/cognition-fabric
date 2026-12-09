@@ -19,6 +19,7 @@ class MultiAgenticSystem(Base):
     name = Column(String(255), nullable=False)
 
     # Optional fields
+    application_id = Column(Text, nullable=True)
     description = Column(Text, nullable=True)
     agents = Column(JSONB, nullable=True)
     config = Column(JSONB, nullable=True)

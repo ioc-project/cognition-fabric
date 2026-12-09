@@ -186,3 +186,69 @@ not exercise browser layout or substitute for actual Proxy-client qualification.
 A synthetic record marked `extra.mock="true"` can verify CF ingestion, persistence,
 idempotent replay and CFN/Management readback. Report that evidence as mock: it does
 not establish real Proxy delivery or actual forwarding.
+
+## Protocol and destination metadata
+
+`GetDispositionPayload.protocol` (field 6) is UNSPECIFIED (0), LLM (1), A2A (2)
+or MCP (3). CFN preserves known explicit values. On omission/zero, it uses the
+already-fetched MAS inventory to classify the effective destination: an exact
+match to `agents[].agent_id` only means A2A; a match to `mcp_servers[].id` only
+means MCP. Both inventories must be complete arrays (empty arrays are valid).
+Missing, null or malformed inventories, no match, or a match in both inventories
+leave the protocol unspecified without failing the request. Classification uses
+runtime agent IDs, not `cf_agent_id`, names, UUID formatting or a literal `llm`
+convention. It does not infer message direction or change identifier bytes.
+
+Unknown nonzero enum values, including negative values, remain unspecified and
+are not inferred. CFN sends the effective protocol to the CE and records the same
+`llm`/`a2a`/`mcp` classification in its own disposition audit. Inference occurs
+after a successful MAS lookup and before CE eligibility checks, so later failures
+retain the classification; earlier failures can record only a known explicit
+protocol. Unspecified classifications omit the audit field. No additional
+Management request is made for inference.
+
+Proxy `AuditRecord.protocol` remains a producer-defined string, including
+historical values such as `http`; CFN does not rewrite or reclassify it during
+`AppendAuditRecord`, replay, or audit reads.
+
+### Direction
+
+Optional `GetDispositionPayload.direction` (field 8) uses `Direction`:
+UNSPECIFIED (0), REQUEST (1), RESPONSE (2). CFN always assigns the existing CE
+`EvaluateRequest.direction` field 6. Omission, explicit zero and unknown values
+(including negatives) become UNSPECIFIED. The existing CE field is a proto3
+scalar: zero may be omitted on the wire and still means UNSPECIFIED to receivers.
+CFN never infers direction from protocol, identifiers, action class or content.
+
+For A calling B, source=A and destination=B for both phases: REQUEST is A's
+request; RESPONSE is B's reply to that request. A new call initiated by B uses
+source=B, destination=A and REQUEST. MCP tool replies likewise keep the calling
+agent as source and MCP server as destination. CFN does not swap identifiers.
+The Proxy classifies the intercepted operation; an independent notification or
+callback is not automatically RESPONSE because its sender was the callee.
+
+CFN's own audit stores `direction: "request"` or `"response"`; unknown/unspecified
+direction omits this field. Mapping happens before validation and Management
+lookup so known direction survives failure audits. Historical rows are unchanged.
+This branch transports metadata; policy coverage filtering is separate work.
+
+Proxy `AuditRecord.direction` (optional field 30) uses the same enum, but is
+producer evidence. CFN stores its original value and presence, including explicit
+zero or future unknown enum numbers, without normalization or inference from
+observation variants. Its stored JSON uses original enum names (or numeric
+unknown values), as with other Proxy enum fields. Legacy records without it
+remain omitted under JSON encoding and identical retries remain equivalent;
+changing direction under the same producer ID is a conflicting retry.
+Retry comparison also recognizes direction previously retained as unknown wire
+data by an older CFN schema, without rewriting the stored historical JSON.
+
+### Destination aliases
+
+Optional `destination_id` is field 7 on GetDispositionPayload and field 29 on
+AuditRecord. Deprecated `destination_agent_id` keeps its existing field numbers.
+CFN accepts either nonempty name, accepts equal aliases and rejects conflicting
+nonempty aliases. GetDisposition requires a destination; audit variants retain
+their existing missing-identity exceptions. IDs are opaque and are not converted.
+CFN forwards both destination names to CEs; new-only callers need an updated CFN.
+Audit ingestion stores the producer's fields unchanged, and the UI displays
+`destination_id` with `destination_agent_id` fallback for older records.

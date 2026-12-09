@@ -71,7 +71,7 @@ func TestEvaluationLogsExplainStoreAndOXPWithoutPayloads(t *testing.T) {
 				if err := dec.Decode(&row); err != nil {
 					t.Fatal(err)
 				}
-				if row["trace_id"] != req.TraceId || row["span_id"] != req.SpanId {
+				if row["trace_id"] != req.TraceId || row["span_id"] != req.SpanId || row["destination_id"] != req.GetDestinationId() {
 					t.Fatalf("uncorrelated log: %v", row)
 				}
 				event, _ := row["event"].(string)

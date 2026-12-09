@@ -45,7 +45,7 @@ def make_request(**kwargs) -> ce_pb2.EvaluateRequest:
     defaults = {
         "mas_id": str(uuid4()),
         "source_agent_id": "agent-1",
-        "destination_agent_id": "agent-2",
+        "destination_id": "agent-2",
         "trace_id": f"trace-{uuid4().hex[:8]}",
         "action_class": ce_pb2.ACTION_CLASS_A2A_DELEGATION,
         "direction": ce_pb2.DIRECTION_REQUEST,
@@ -68,21 +68,51 @@ class TestEvaluateRPC:
         assert response.trace_id == "test-trace-123"
 
     @pytest.mark.parametrize("span_id", ["160e9f7d67d9173e", ""])
-    def test_logs_span_id(self, stub, caplog, span_id):
-        """Preserve CFN's field 18 over gRPC, including older clients that omit it."""
+    @pytest.mark.parametrize("protocol,expected_protocol", [
+        (None, "INTERACTION_PROTOCOL_UNSPECIFIED"),
+        (ce_pb2.INTERACTION_PROTOCOL_LLM, "INTERACTION_PROTOCOL_LLM"),
+        (ce_pb2.INTERACTION_PROTOCOL_A2A, "INTERACTION_PROTOCOL_A2A"),
+        (ce_pb2.INTERACTION_PROTOCOL_MCP, "INTERACTION_PROTOCOL_MCP"),
+        (99, "99"),
+    ])
+    def test_logs_request_metadata(self, stub, caplog, span_id, protocol, expected_protocol):
+        """Expose received protocol with correlation IDs without rejecting future values."""
         assert ce_pb2.EvaluateRequest.DESCRIPTOR.fields_by_name["span_id"].number == 18
-        request = make_request(span_id=span_id)
+        fields = {"span_id": span_id}
+        if protocol is not None:
+            fields["protocol"] = protocol
+        request = make_request(**fields)
         with caplog.at_level(logging.INFO, logger="service"):
             response = stub.Evaluate(request, timeout=5)
 
         assert response.outcome == ce_pb2.DECISION_ALLOW
         assert response.trace_id == request.trace_id
-        assert f"trace_id={request.trace_id} span_id={span_id} session_id=" in caplog.text
+        receipt_logs = [
+            record.getMessage() for record in caplog.records
+            if record.name == "service" and "[Evaluate] Received request:" in record.getMessage()
+        ]
+        assert len(receipt_logs) == 1
+        assert f"protocol={expected_protocol} " in receipt_logs[0]
+        assert f"trace_id={request.trace_id} span_id={span_id} session_id=" in receipt_logs[0]
 
     def test_includes_timestamp(self, stub):
         """Test Evaluate includes timestamp."""
         response = stub.Evaluate(make_request())
         assert response.timestamp != ""
+
+    @pytest.mark.parametrize("direction,expected", [
+        (ce_pb2.DIRECTION_UNSPECIFIED, "DIRECTION_UNSPECIFIED"),
+        (ce_pb2.DIRECTION_REQUEST, "DIRECTION_REQUEST"),
+        (ce_pb2.DIRECTION_RESPONSE, "DIRECTION_RESPONSE"),
+        (99, "99"),
+    ])
+    def test_logs_received_direction(self, stub, caplog, direction, expected):
+        request = make_request(direction=direction)
+        with caplog.at_level(logging.INFO, logger="service"):
+            response = stub.Evaluate(request, timeout=5)
+        assert response.outcome == ce_pb2.DECISION_ALLOW
+        assert f"direction={expected} " in caplog.text
+        assert f"trace_id={request.trace_id}" in caplog.text
 
     def test_mcp_tool_call(self, stub):
         """Test Evaluate with MCP_TOOL_CALL."""

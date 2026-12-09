@@ -47,9 +47,21 @@ grpcurl -plaintext -emit-defaults -d '{
 - `span_id` — Identifies the specific operation within the trace for precise correlation
 - `extra` — map of string key-value pairs for headers/metadata (contents TBD)
 
-CFN populates only these identifiers, the resolved `workspace_id` and `extra` in
-the CE `EvaluateRequest`. Evidence lookup and policy evaluation belong to the CE;
+CFN populates these identifiers, the resolved `workspace_id`, `extra`, effective
+`protocol`, effective `direction` and equal destination aliases in the CE `EvaluateRequest`. It also
+always sets `application_id` to the configured MAS value, or the canonical MAS
+UUID when unset or blank. Evidence lookup and policy evaluation belong to the CE;
 CFN does not assemble SCOPE context or call an Active API fallback.
+The effective protocol preserves known explicit caller values; for omitted/zero
+values, it infers A2A/MCP from an exact destination match in the fetched MAS
+inventory. Unavailable/ambiguous matches and unknown nonzero enum values stay
+unspecified. CFN's own audit uses the same resolution; Proxy audit evidence is
+unchanged. See the [resolution rules](../../api/enforcement/docs/proxy-audit-ingestion.md#protocol-and-destination-metadata).
+
+Optional caller `direction` is REQUEST or RESPONSE; omission, zero and unknown
+values become UNSPECIFIED in the CE request. It is never inferred. Responses
+retain the initiating caller/callee source/destination IDs. Known direction is
+also captured in CFN's own audit before validation and Management lookup.
 
 ### Response (`GetDispositionResponse`)
 

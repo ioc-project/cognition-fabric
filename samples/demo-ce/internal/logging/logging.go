@@ -64,7 +64,7 @@ func FromContext(ctx context.Context) *slog.Logger {
 func WithRequest(ctx context.Context, r *cev1.EvaluateRequest) context.Context {
 	logger := FromContext(ctx)
 	if r != nil {
-		logger = logger.With("trace_id", r.TraceId, "span_id", r.SpanId, "mas_id", r.MasId, "source_agent_id", r.SourceAgentId, "destination_agent_id", r.DestinationAgentId)
+		logger = logger.With("trace_id", r.TraceId, "span_id", r.SpanId, "mas_id", r.MasId, "source_agent_id", r.SourceAgentId, "destination_id", r.GetDestinationId())
 	}
 	return context.WithValue(ctx, contextKey{}, logger)
 }

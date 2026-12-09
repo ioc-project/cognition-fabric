@@ -33,6 +33,7 @@ type MCPServerFormValues = {
 
 export type FormValues = {
   name: string;
+  application_id?: string;
   description?: string;
   cognition_engine_ids: string[];
   agents: AgentFormValues[];

@@ -58,6 +58,13 @@ curl --fail http://localhost:9002/api/internal/diagnostics/health
 
 ## Onboard the NOA sample
 
+To connect a MAS to its telemetry, either use the UUID returned by onboarding as
+the tracing SDK's `application_id` and leave the optional `application_id` in
+the CF MAS record unset, or keep the existing tracing ID and save it as
+`application_id` on the MAS during creation or an update. NOA uses the latter
+for its coordinator and agents: its declaration sets
+`application_id=noa-trip-planner-mas`, while `NOA_MAS_ID` remains the CF UUID.
+
 1. Open the Management UI at [http://localhost:9001](http://localhost:9001).
    Sign in with username `admin` and the password you set in
    `ADMIN_USER_PASSWORD` in the root `.env` file. If you are reusing an existing

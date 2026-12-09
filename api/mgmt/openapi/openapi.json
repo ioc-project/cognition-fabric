@@ -4596,6 +4596,17 @@
       },
       "MultiAgenticSystem": {
         "properties": {
+          "application_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Application Id"
+          },
           "metadata_schema_version": {
             "anyOf": [
               {
@@ -4848,6 +4859,18 @@
       },
       "MultiAgenticSystemRequest": {
         "properties": {
+          "application_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Application Id",
+            "description": "Observe/SCOPE application identifier; CFN uses the MAS UUID when unset or blank"
+          },
           "metadata_schema_version": {
             "anyOf": [
               {
@@ -5027,6 +5050,18 @@
       },
       "MultiAgenticSystemUpdate": {
         "properties": {
+          "application_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Application Id",
+            "description": "Observe/SCOPE application identifier; CFN uses the MAS UUID when unset or blank"
+          },
           "metadata_schema_version": {
             "anyOf": [
               {

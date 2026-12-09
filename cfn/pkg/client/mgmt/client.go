@@ -21,6 +21,7 @@ import (
 
 // MASResponse represents a Multi-Agentic System from the management plane.
 type MASResponse struct {
+	ApplicationID         *string              `json:"application_id,omitempty"`
 	Description           json.RawMessage      `json:"description,omitempty" swaggertype:"string"`
 	MetadataSchemaVersion *string              `json:"metadata_schema_version,omitempty"`
 	Tag                   *string              `json:"tag,omitempty"`

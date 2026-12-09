@@ -108,7 +108,7 @@ func (rt *Router) Evaluate(ctx context.Context, r *cev1.EvaluateRequest) (out *c
 	if rt.single != nil {
 		return rt.single.Evaluate(ctx, r)
 	}
-	if r == nil || !ids.Valid(r.TraceId, 32) || !ids.Valid(r.SpanId, 16) || r.MasId == "" || r.SourceAgentId == "" || r.DestinationAgentId == "" {
+	if r == nil || !ids.Valid(r.TraceId, 32) || !ids.Valid(r.SpanId, 16) || r.MasId == "" || r.SourceAgentId == "" || r.GetDestinationId() == "" {
 		return nil, status.Error(codes.InvalidArgument, "valid trace/span pair and MAS/source/destination identities required")
 	}
 	se, ok := rt.byMAS[r.MasId]

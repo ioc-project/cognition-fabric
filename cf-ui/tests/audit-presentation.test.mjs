@@ -12,8 +12,17 @@ const source = readFileSync(new URL('../src/components/mas/audit-presentation.ts
 const compiled = ts.transpileModule(source, {
   compilerOptions: {module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022}
 }).outputText;
-const {auditEventMatchesMas, auditTypeOptions, getAuditActorName, getAuditTraceId, getAuditOutcome, getAuditOutcomeLabel, outcomeLabels} =
-  await import('data:text/javascript;base64,' + Buffer.from(compiled).toString('base64'));
+const {
+  auditEventMatchesMas,
+  auditTypeOptions,
+  getAuditActorName,
+  getAuditDestination,
+  getAuditProtocol,
+  getAuditTraceId,
+  getAuditOutcome,
+  getAuditOutcomeLabel,
+  outcomeLabels
+} = await import('data:text/javascript;base64,' + Buffer.from(compiled).toString('base64'));
 
 const cfn = {
   id: 'cfn-1',
@@ -34,6 +43,33 @@ const proxy = {
   audit_type: 'PROXY_MEDIATED',
   audit_information: {mas_id: 'mas-1', applied_outcome: 'APPLIED_OUTCOME_BLOCKED', trace_id: 'trace-1'}
 };
+
+test('destination prefers the generic key with fallback for older audit responses', () => {
+  for (const event of [cfn, proxy]) {
+    assert.equal(getAuditDestination({...event, audit_information: {destination_id: 'model', destination_agent_id: 'legacy'}}), 'model');
+    assert.equal(getAuditDestination({...event, audit_information: {destination_agent_id: 'server'}}), 'server');
+    assert.equal(getAuditDestination({...event, audit_information: {destination_id: '', destination_agent_id: 'server'}}), 'server');
+    assert.equal(getAuditDestination({...event, audit_information: {destination_id: 'server'}}), 'server');
+    assert.equal(getAuditDestination({...event, audit_information: {}}), null);
+  }
+});
+
+test('protocol and destination are presented independently for CFN and Proxy rows', () => {
+  for (const event of [cfn, proxy]) {
+    for (const protocol of ['llm', 'a2a', 'mcp', 'http']) {
+      const row = {...event, audit_information: {protocol, destination_id: 'target', destination_agent_id: 'legacy'}};
+      assert.equal(getAuditProtocol(row), protocol);
+      assert.equal(getAuditDestination(row), 'target');
+    }
+    for (const protocol of [undefined, '', '   ', null, 3]) {
+      assert.equal(getAuditProtocol({...event, audit_information: {protocol}}), null);
+    }
+    assert.equal(getAuditProtocol({...event, audit_information: {protocol: ' mcp '}}), 'mcp');
+    assert.equal(getAuditDestination({...event, audit_information: {protocol: 'mcp', destination_agent_id: 'server'}}), 'server');
+    assert.equal(getAuditDestination({...event, audit_information: {protocol: 'mcp'}}), null);
+    assert.equal(getAuditProtocol({...event, audit_information: {protocol: 'mcp'}}), 'mcp');
+  }
+});
 
 test('canonical outcomes use the same labels in filters and both producers', () => {
   for (const [canonical, kind] of Object.entries({

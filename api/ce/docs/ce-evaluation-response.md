@@ -1,14 +1,13 @@
 # CE evaluation response
 
-Historical CFN [issue #55](https://github.com/cisco-eti/ioc-scale-cfn-svc/issues/55).
 The wire definition is [ce.proto](../proto/ce/v1/ce.proto).
 
 ## Common decision
 
 `ioc.ce.v1.CognitionEngine/Evaluate` returns `outcome` (ALLOW, DENY or MODIFY)
 and the existing free-text `reason`. Existing `modified_action`, `timestamp` and
-`trace_id` fields retain their meanings. Requests, routing and RPC error handling
-are unchanged. CFN maps ALLOW to ALLOW, DENY to BLOCK, and MODIFY to MODIFY with
+`trace_id` fields retain their meanings. This response extension leaves routing
+and RPC error handling unchanged. CFN maps ALLOW to ALLOW, DENY to BLOCK, and MODIFY to MODIFY with
 the existing modify flag; unspecified and unknown outcomes retain their handling.
 
 `details`, field 10, is an optional `google.protobuf.Struct`: an object whose
@@ -111,3 +110,43 @@ and descriptors. The [legacy CE server tests](../../../cfn/pkg/app/grpc_legacy_t
 exercise CFN against unchanged wire responses, and the
 [PostgreSQL audit tests](../../../cfn/pkg/audit/disposition_db_test.go) cover JSONB
 storage and historical records.
+
+## Request metadata
+
+CFN always assigns the existing `direction` (field 6): DIRECTION_UNSPECIFIED (0),
+DIRECTION_REQUEST (1) or DIRECTION_RESPONSE (2), from the optional incoming
+GetDisposition direction. Omitted, zero and unknown caller values become
+UNSPECIFIED. This existing proto3 scalar may omit zero in serialization; the CE
+still reads UNSPECIFIED. Direction is not inferred and identifiers are not swapped:
+source/destination identify the initiating caller/callee on requests and replies.
+For A calling B, RESPONSE refers to B's reply to A, with source=A/destination=B.
+An independent B-to-A call is a new REQUEST. Template CE logs the received enum
+beside correlation IDs. See the [direction contract](../../enforcement/docs/proxy-audit-ingestion.md#direction).
+
+CFN supplies `protocol` (field 19): UNSPECIFIED (0), LLM (1), A2A (2) or MCP (3).
+A known explicit caller value takes precedence. For omitted/zero caller values,
+CFN infers A2A or MCP from the effective destination's exact runtime-agent or MCP
+server ID match in the fetched MAS inventory. Missing/malformed inventory,
+unmatched or ambiguous IDs, and unknown nonzero enum values remain UNSPECIFIED.
+CFN records the same effective classification in its own disposition audit.
+There is no inference from UUID formatting, display names, `action_class` or
+message direction. See the [complete resolution rules](../../enforcement/docs/proxy-audit-ingestion.md#protocol-and-destination-metadata).
+Sample policies do not use this metadata.
+Optional `destination_id` (20) identifies an agent, model endpoint or MCP server.
+CFN resolves it against deprecated `destination_agent_id` (3), requires a nonempty
+destination and rejects conflicting nonempty aliases with INVALID_ARGUMENT.
+CFN sends both names with the same value so existing CE binaries still work.
+The current Demo and Template CEs read only `destination_id`; use them with the
+current CFN. Cognition Store findings retain their API key `destination_agent_id`,
+filled from the request's `destination_id`.
+
+CFN always populates `application_id` (optional wire field 21) with the MAS's
+declared Observe/SCOPE application identifier. When it is unset, empty or
+whitespace-only, CFN uses the canonical MAS UUID from `mas_id`. Nonblank values
+are forwarded verbatim. `mas_id` remains unchanged for CF routing and audits.
+This default does not establish that telemetry uses the UUID; onboarding must
+provide the existing application ID when it differs. The field is resolved from
+Management's live MAS record, without a new Proxy request field. It is also
+available in the expanded MAS read (`?metadata=true`) when configured; the
+default legacy read is unchanged. Older CFNs may omit this wire field and older
+CEs may ignore it. CEs choose how to use it for evidence queries.

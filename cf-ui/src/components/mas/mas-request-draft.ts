@@ -113,6 +113,7 @@ const topology = z
 export const ProvidedTopologiesSchema = z.array(topology).max(1, 'Only one provided topology is allowed');
 const fields = {
   name: z.string().min(1).max(255),
+  application_id: text,
   description: text,
   agents: z.array(agent).nullable().optional(),
   mcp_servers: servers.nullable().optional(),
@@ -259,7 +260,7 @@ export function seedUpdateRequest(saved: MultiAgenticSystem): RequestObject {
       })) ?? saved.mcp_servers,
     config: saved.config
   };
-  for (const field of ['metadata_schema_version', 'tag', 'version', 'metadata'] as const) {
+  for (const field of ['application_id', 'metadata_schema_version', 'tag', 'version', 'metadata'] as const) {
     if (saved[field] !== undefined) {
       result[field] = saved[field];
     }
@@ -300,6 +301,7 @@ export function requestToForm(value: RequestObject, saved?: MultiAgenticSystem):
   const field = (key: string) => (own(value, key) ? value[key] : fallback[key]);
   return {
     name: string(field('name')),
+    application_id: string(field('application_id')),
     description: string(field('description')),
     config: jsonText(field('config')),
     agents: (Array.isArray(field('agents')) ? (field('agents') as unknown[]) : []).map((item) => agentToForm(record(item), saved)),
@@ -412,7 +414,7 @@ const serverEntered = (entry: FormValues['mcp_servers'][number]) =>
 // form rows before attaching errors, including nested tool parameter editors.
 export function requestFormField(path: RequestIssue['path'], current: FormValues): string | undefined {
   const [root, requestIndex, field, ...rest] = path;
-  if (root === 'name' || root === 'description' || root === 'config' || root === 'cognition_engine_ids') {
+  if (root === 'name' || root === 'application_id' || root === 'description' || root === 'config' || root === 'cognition_engine_ids') {
     return root;
   }
   const formIndex = <T>(rows: T[], included: (row: T) => boolean, index: unknown) =>
@@ -477,7 +479,7 @@ export function requestErrorIssues(error: unknown): RequestIssue[] {
 // configs, nulls and omission even when another field in that row is edited.
 export function mergeFormRequest(value: RequestObject, current: FormValues, baseline: FormValues): RequestObject {
   const result = {...value};
-  assignStrings(result, current, baseline, ['name', 'description']);
+  assignStrings(result, current, baseline, ['name', 'application_id', 'description']);
   if (!equal(current.config, baseline.config)) {
     result.config = parseField(current.config, 'config');
   }

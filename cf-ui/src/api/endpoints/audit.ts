@@ -23,6 +23,8 @@ export interface CFNDispositionInformation {
   action?: 'get_disposition';
   mas_id?: string;
   source_agent_id?: string;
+  destination_id?: string;
+  /** @deprecated Use destination_id with fallback for historical records. */
   destination_agent_id?: string;
   trace_id?: string;
   span_id?: string;

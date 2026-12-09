@@ -15,6 +15,7 @@ import (
 	"github.com/ioc-project/cognition-fabric/samples/demo-ce/pkg/config"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
+	"google.golang.org/protobuf/proto"
 )
 
 func TestRouterUsesTheConfigOfTheRequestsMAS(t *testing.T) {
@@ -30,7 +31,7 @@ func TestRouterUsesTheConfigOfTheRequestsMAS(t *testing.T) {
 		rt.byMAS[id] = newContentEngine(&identity.Engine{Config: set.ByMAS[id], MasID: func() (string, error) { return id, nil }}, contentOptions{OXPURL: "http://127.0.0.1:1", Wait: time.Second})
 	}
 	req := func(mas, dst string) *cev1.EvaluateRequest {
-		return &cev1.EvaluateRequest{MasId: mas, SourceAgentId: "x", DestinationAgentId: dst, TraceId: trace, SpanId: "1111111111111111"}
+		return &cev1.EvaluateRequest{MasId: mas, SourceAgentId: "x", DestinationId: proto.String(dst), TraceId: trace, SpanId: "1111111111111111"}
 	}
 	for _, c := range []struct {
 		mas, dst string

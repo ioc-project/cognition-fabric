@@ -2,7 +2,7 @@
 
 <!-- kind: source · source of truth: GitHub (this directory) -->
 
-CFN extends the existing audit entity for [historical CFN issue #34](https://github.com/cisco-eti/ioc-scale-cfn-svc/issues/34).
+CFN extends the existing audit entity with disposition records.
 Each handled `GetDisposition` request schedules one audit insert, including errors
 before a CE can be called. The CE RPCs, routing and returned dispositions are unchanged.
 
@@ -28,7 +28,10 @@ CFN-only enum. No Proxy ingestion endpoint or Proxy event writer is included.
 | Field | Meaning |
 | --- | --- |
 | `action` | Always `get_disposition`, naming the operation being audited. |
-| `mas_id`, `source_agent_id`, `destination_agent_id` | Existing request identifiers. |
+| `mas_id`, `source_agent_id` | Existing request identifiers. |
+| `destination_id`, `destination_agent_id` | Effective destination and its deprecated alias; both stored on valid requests. |
+| `protocol` | Effective `llm`, `a2a` or `mcp`: known explicit value, or A2A/MCP inferred for an omitted/zero value from MAS destination inventory; omitted when unresolved or an unknown nonzero enum. |
+| `direction` | Caller-supplied `request` or `response`, mapped to the same CE direction; omitted for absent/zero/unknown values. Never inferred. Initialized before validation so known direction survives failure audits. |
 | `trace_id`, `span_id` | Original request correlation, subject to the capture bounds below. |
 | `ce_name`, `ce_version` | Optional snapshots from the selected CE's existing Management association. |
 | `ce_invoked` | True immediately before attempting Evaluate, false for connection and other earlier failures. |
@@ -47,7 +50,8 @@ response fields or the optional new `details` object. Historical records retain
 `audit_information` JSONB column. Reads and UI JSON presentation preserve either
 shape; no database schema migration or historical rewrite is performed.
 
-There is no new `action_id`, request validation, JSON `ce_id`, or CE metadata RPC.
+Destination aliases must agree when both are nonempty. There is no new
+`action_id`, JSON `ce_id`, or CE metadata RPC.
 The CE ID retains its existing top-level resource field. CE name/version are historical
 snapshots, and readers do not reconstruct missing historical values from current inventory.
 
@@ -190,15 +194,21 @@ source rows and their full JSON in this mode, without interpreting CFN payload f
 With grouping enabled, group loaded
 items with the same exact trace_id under a full-width divider row with a subtle
 neutral background, without trace or nested item cards. Separate items by one
-horizontal line and keep independent JSON expansion for each item. Use fixed column
-widths for timestamp, CE, decision/result, source agent, destination agent and the
-expansion control. Do not prefix destination values with an arrow.
+horizontal line and keep independent JSON expansion for each item. The panel is full
+width up to 64rem (1024px at the default font size). The table fills the panel's content
+area, with a 53.5rem minimum width. Keep timestamp, Actor, Outcome, Protocol, expansion
+control and flat-mode Trace ID widths fixed; Source and Destination share the remaining
+width. Actor is 6.25rem in flat mode and 8.75rem in grouped mode. Outcome is 8.75rem
+wide in both modes to fit its icon and full standard labels, including Degraded,
+Unsupported and Modify requested.
+Protocol is 4.5rem wide and appears immediately after Outcome in both modes.
+Do not prefix destination values with an arrow.
 Show grouped display timestamps in UTC as MM/dd/YYYY HH:mm:ss, including seconds and using
 24-hour time. Flat mode uses MM/dd/YY HH:mm:ss. Keep the timestamp column wide enough for the complete value and
 never truncate it. Label the column "Timestamp (UTC)". Keep each row on one line,
 truncate other overflowing text with an ellipsis and expose its full value in a
-tooltip. On narrow screens, scroll the table horizontally rather
-than wrapping the row or changing column widths.
+tooltip. Below the table's minimum width, scroll horizontally rather than
+wrapping the row or squeezing its columns.
 The trace divider shows a shortened trace ID with an always-visible copy icon that
 copies the complete stored ID, plus nonzero counts for the shared canonical
 outcomes, using the same labels as the filter and rows. Hide zero counts. Show
@@ -209,7 +219,7 @@ items in the current view; show the total as "Σ: N",
 with the loaded scope explained in its tooltip while more pages exist.
 Each divider has a chevron in the rightmost control column, aligned with the
 per-item controls, that collapses or expands all rows in that trace.
-The table header has a matching chevron to the right of Destination agent that
+The table header has a matching chevron to the right of Destination that
 collapses all loaded trace groups when all are expanded, or expands all when any
 are collapsed. Disable it when there are no trace groups. Individual JSON expansion
 state is retained through this bulk action.
@@ -266,8 +276,11 @@ on close or filter/MAS changes. Remove each cue when its own duration expires.
 Honor reduced-motion preferences with a steady highlight for the same duration.
 The cue represents incoming audit items and does not establish a trace lifecycle.
 The UI selects the presentation by source. CFN disposition rows show, in order,
-timestamp, plain CE name, decision/result, and recorded source_agent_id and
-destination_agent_id in separate columns. Show the recorded CE name when available;
+timestamp, plain CE name, decision/result, protocol, and recorded source_agent_id and
+the destination (`destination_id` with `destination_agent_id` fallback) in separate columns.
+Display the recorded nonblank protocol string in its own column, or N/A if absent.
+Keep the destination value and its tooltip free of a protocol prefix. Apply this to
+CFN and Proxy rows without changing stored JSON. Show the recorded CE name when available;
 if absent or blank but resource_identifier is present, show a shortened CE ID with
 full-value tooltip and copy control. Fit the text and control inside the fixed CE
 column. This also applies to historical rows and older Management responses, without
@@ -300,3 +313,13 @@ with HTTP 400; Management preserves that error. Old CFN also ignores unknown
 decision/success query parameters. Enable these UI filters only after both Management
 and CFN support them; disable them before rolling either service back. Historical missing fields
 remain unavailable, with no fabricated results or inferred producer at read time.
+
+CFN records both destination names after resolution; rejection audits retain
+conflicting inputs. Stored records and read-time JSON are unchanged. See the
+[request metadata rules](../../api/enforcement/docs/proxy-audit-ingestion.md#protocol-and-destination-metadata).
+Protocol inference runs after the live MAS lookup and before CE eligibility
+checks, so even a later CE-not-invoked failure retains the inferred protocol.
+Before a successful lookup, only an explicit known protocol can be captured.
+The recorded effective classification matches the CE request when one is sent.
+Proxy records keep their producer-supplied protocol; historical rows are never
+reclassified using today's inventory.

@@ -14,8 +14,10 @@ An operator or provider onboards a MAS through the Management API or Web UI.
 Onboarding stores a declaration; it does not deploy or reconfigure the MAS.
 The MAS runs independently of CF and does not call the onboarding API itself.
 
-- CF-assigned MAS `id` remains canonical. SCOPE `application_id`, when used later,
-  corresponds to that ID. Optional `tag` is nonunique metadata, never an upsert key.
+- CF-assigned MAS `id` remains canonical. Optional MAS `application_id` stores
+  the Observe/SCOPE application identifier independently. CFN always sends it
+  in CE Evaluate, falling back to the MAS UUID when unset or blank. Optional
+  `tag` is nonunique metadata, never an upsert key.
 - Client/runtime `agent_id` is unique within one MAS. Immutable `cf_agent_id` is
   CF's storage UUID. Existing runtime IDs and CE binary contracts are unchanged.
 - Runtime `tool_id` is unique within a MAS and matches the emitted trace name

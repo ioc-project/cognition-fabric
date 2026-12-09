@@ -8,12 +8,12 @@
           "effect": "ALLOW",
           "reason": "Moderator may delegate to the three specialists",
           "sources": [
-            "noa-moderator"
+            "moderator"
           ],
           "destinations": [
-            "noa-schedule-agent",
-            "noa-itinerary-agent",
-            "noa-concierge-agent"
+            "schedule_agent",
+            "itinerary_agent",
+            "concierge_agent"
           ]
         },
         {
@@ -21,9 +21,9 @@
           "effect": "ALLOW",
           "reason": "Specialists may use the registered MCP server",
           "sources": [
-            "noa-schedule-agent",
-            "noa-itinerary-agent",
-            "noa-concierge-agent"
+            "schedule_agent",
+            "itinerary_agent",
+            "concierge_agent"
           ],
           "destinations": [
             "REPLACE_WITH_NOA_MCP_SERVER_ID"
@@ -34,10 +34,10 @@
           "effect": "ALLOW",
           "reason": "NOA agents may use the model gateway",
           "sources": [
-            "noa-moderator",
-            "noa-schedule-agent",
-            "noa-itinerary-agent",
-            "noa-concierge-agent"
+            "moderator",
+            "schedule_agent",
+            "itinerary_agent",
+            "concierge_agent"
           ],
           "destinations": [
             "noa-llm"

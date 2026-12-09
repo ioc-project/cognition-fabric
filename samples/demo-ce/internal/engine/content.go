@@ -96,7 +96,7 @@ func (s *contentEngine) Evaluate(ctx context.Context, r *cev1.EvaluateRequest) (
 	}
 	if out.Outcome == cev1.Decision_DECISION_ALLOW {
 		response := r.Extra[config.ResponsePhaseKey] == config.ResponsePhase
-		rules := s.rulesFor(r.SourceAgentId, r.DestinationAgentId, response)
+		rules := s.rulesFor(r.SourceAgentId, r.GetDestinationId(), response)
 		logging.FromContext(ctx).InfoContext(ctx, "Content checks selected from demo config", "event", "content.start", "stage", "CONTENT", "rule_count", len(rules))
 		if (r.Extra[config.ResponsePhaseKey] != "" && !response) || (response && len(rules) == 0) {
 			out = evidence.MissingContext(out, cev1.MissingContextCause_MISSING_CONTEXT_CAUSE_GAP, "response authorization requires an explicit a2a_response_output rule and supported phase")
