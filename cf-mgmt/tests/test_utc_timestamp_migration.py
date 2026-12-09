@@ -77,7 +77,7 @@ def test_conversion_preserves_precision_nulls_instants_and_cache(legacy_database
 
     sa.event.listen(sa.engine.Engine, "before_cursor_execute", observe)
     try:
-        command.upgrade(config, "head")
+        command.upgrade(config, "utc_timestamps_0010")
     finally:
         sa.event.remove(sa.engine.Engine, "before_cursor_execute", observe)
     assert sessions and all(zone == "UTC" and schema.startswith("agent_migration_") for zone, schema in sessions)
@@ -102,7 +102,7 @@ def test_conversion_preserves_precision_nulls_instants_and_cache(legacy_database
                 else:
                     assert new[column] == value
     stable = _snapshot(engine)
-    command.upgrade(config, "head")
+    command.upgrade(config, "utc_timestamps_0010")
     assert _snapshot(engine) == stable
     command.downgrade(config, "mas_metadata_0009")
     assert _snapshot(engine) == before
@@ -114,12 +114,12 @@ def test_invalid_zone_is_atomic_on_upgrade_and_downgrade(legacy_database, monkey
     before = _snapshot(engine)
     monkeypatch.setenv("LEGACY_TIMESTAMP_TZ", "UTC'; DROP TABLE agent; --")
     with pytest.raises(RuntimeError, match="Invalid LEGACY_TIMESTAMP_TZ"):
-        command.upgrade(config, "head")
+        command.upgrade(config, "utc_timestamps_0010")
     assert _snapshot(engine) == before
     with engine.connect() as connection:
         assert connection.scalar(sa.text("SELECT version_num FROM alembic_version")) == "mas_metadata_0009"
     monkeypatch.setenv("LEGACY_TIMESTAMP_TZ", "UTC")
-    command.upgrade(config, "head")
+    command.upgrade(config, "utc_timestamps_0010")
     upgraded = _snapshot(engine)
     monkeypatch.setenv("LEGACY_TIMESTAMP_TZ", "invalid/zone")
     with pytest.raises(RuntimeError, match="Invalid LEGACY_TIMESTAMP_TZ"):
@@ -132,7 +132,7 @@ def test_offline_rejected_before_utc_ddl(legacy_database):  # noqa: F811
     stream = StringIO()
     config.output_buffer = stream
     with pytest.raises(RuntimeError, match="requires a live PostgreSQL"):
-        command.upgrade(config, "mas_metadata_0009:head", sql=True)
+        command.upgrade(config, "mas_metadata_0009:utc_timestamps_0010", sql=True)
     assert "ALTER COLUMN" not in stream.getvalue()
 
 

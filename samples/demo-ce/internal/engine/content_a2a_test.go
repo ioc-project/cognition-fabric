@@ -13,6 +13,7 @@ import (
 	"time"
 
 	cev1 "github.com/ioc-project/cognition-fabric/api/ce/v1"
+	"google.golang.org/protobuf/proto"
 )
 
 // The fixture is the pre-call tool.started event the event exporter pushed to the CE inbox for a real A2A
@@ -33,7 +34,7 @@ func a2aRequest(event map[string]any, destination string, withMessageID bool) *c
 	if withMessageID {
 		extra["ioc.observe.message_id"] = event["data"].(map[string]any)["tool"].(map[string]any)["call_id"].(string)
 	}
-	return &cev1.EvaluateRequest{MasId: "mas", SourceAgentId: "noa-moderator", DestinationAgentId: destination,
+	return &cev1.EvaluateRequest{MasId: "mas", SourceAgentId: "noa-moderator", DestinationId: proto.String(destination),
 		TraceId: correlation["trace_id"].(string), SpanId: correlation["span_id"].(string), Extra: extra}
 }
 

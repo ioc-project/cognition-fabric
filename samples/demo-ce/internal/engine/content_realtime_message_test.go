@@ -14,6 +14,7 @@ import (
 	cev1 "github.com/ioc-project/cognition-fabric/api/ce/v1"
 	"github.com/ioc-project/cognition-fabric/samples/demo-ce/internal/inbox"
 	"github.com/ioc-project/cognition-fabric/samples/demo-ce/pkg/config"
+	"google.golang.org/protobuf/proto"
 )
 
 func llmRealtimeEngine(t *testing.T, f http.Handler, in *inbox.Inbox) *Router {
@@ -34,7 +35,7 @@ func llmStarted(id, spanID, prompt string) map[string]any {
 }
 
 func llmRequest(spanID string) *cev1.EvaluateRequest {
-	return &cev1.EvaluateRequest{MasId: "mas", SourceAgentId: "noa-moderator", DestinationAgentId: "noa-llm", TraceId: trace, SpanId: spanID}
+	return &cev1.EvaluateRequest{MasId: "mas", SourceAgentId: "noa-moderator", DestinationId: proto.String("noa-llm"), TraceId: trace, SpanId: spanID}
 }
 
 func TestRealtimeModelRequestIsJudgedFromItsSpansSingleLLMStarted(t *testing.T) {

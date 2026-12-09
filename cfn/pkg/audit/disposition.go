@@ -43,8 +43,11 @@ type DispositionInformation struct {
 	MASID              string             `json:"mas_id"`
 	SourceAgentID      string             `json:"source_agent_id"`
 	DestinationAgentID string             `json:"destination_agent_id"`
+	DestinationID      string             `json:"destination_id,omitempty"`
 	TraceID            string             `json:"trace_id"`
 	SpanID             string             `json:"span_id"`
+	Protocol           string             `json:"protocol,omitempty"`
+	Direction          string             `json:"direction,omitempty"`
 	CEName             string             `json:"ce_name,omitempty"`
 	CEVersion          string             `json:"ce_version,omitempty"`
 	CEInvoked          bool               `json:"ce_invoked"`
@@ -207,6 +210,7 @@ func (d DispositionInformation) Encode() ([]byte, error) {
 	d.MASID = d.bounded("mas_id", d.MASID, MaxIdentifierBytes)
 	d.SourceAgentID = d.bounded("source_agent_id", d.SourceAgentID, MaxIdentifierBytes)
 	d.DestinationAgentID = d.bounded("destination_agent_id", d.DestinationAgentID, MaxIdentifierBytes)
+	d.DestinationID = d.bounded("destination_id", d.DestinationID, MaxIdentifierBytes)
 	d.TraceID = d.bounded("trace_id", d.TraceID, MaxIdentifierBytes)
 	d.SpanID = d.bounded("span_id", d.SpanID, MaxIdentifierBytes)
 	d.Reason = d.bounded("reason", d.Reason, MaxReasonBytes)

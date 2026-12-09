@@ -20,7 +20,7 @@ func TestMASMetadataRepresentationAndLosslessJSON(t *testing.T) {
 	restore := restoreRoutingGlobals()
 	defer restore()
 	applyParsedConfig(&CfnConfigPayload{ConfigVersion: 1, Workspaces: []WorkspaceCfg{{WorkspaceID: "assigned", MASList: []MASCfg{{ID: "mas"}}}}})
-	response := `{"id":"mas","workspace_id":"assigned","name":"Rich","updated_at":"2026-11-09T12:13:14.123456+02:00","created_at":"2026-11-08T12:13:14.123456789+02:00","agents":[{"agent_id":"a","cf_agent_id":"uuid","agent_descriptions":[{"format":"future","collected_at":"2026-11-09T11:12:13Z","content":{"big":900719925474099312345}}]}],"tools":[],"topologies":[],"metadata":{"big":900719925474099312345,"null":null},"cognition_engines":[{"ce_id":"ce","name":"Demo","version":"1","ce_type":"CASA","enforcing_url":"localhost:18001","enforcing_endpoint":"Evaluate","enforcing_protocol":"grpc","enabled":true,"status":"online","mas_config":{"big":900719925474099312345,"updated_at":"keep nested timestamps unchanged"}}]}`
+	response := `{"id":"mas","workspace_id":"assigned","name":"Rich","application_id":"scope-app","updated_at":"2026-11-09T12:13:14.123456+02:00","created_at":"2026-11-08T12:13:14.123456789+02:00","agents":[{"agent_id":"a","cf_agent_id":"uuid","agent_descriptions":[{"format":"future","collected_at":"2026-11-09T11:12:13Z","content":{"big":900719925474099312345}}]}],"tools":[],"topologies":[],"metadata":{"big":900719925474099312345,"null":null},"cognition_engines":[{"ce_id":"ce","name":"Demo","version":"1","ce_type":"CASA","enforcing_url":"localhost:18001","enforcing_endpoint":"Evaluate","enforcing_protocol":"grpc","enabled":true,"status":"online","mas_config":{"big":900719925474099312345,"updated_at":"keep nested timestamps unchanged"}}]}`
 	backend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/api/workspaces/assigned/multi-agentic-systems/mas" {
 			t.Errorf("wrong workspace: %s", r.URL.Path)
@@ -47,6 +47,9 @@ func TestMASMetadataRepresentationAndLosslessJSON(t *testing.T) {
 			t.Fatal(err)
 		}
 		if expanded {
+			if string(body["application_id"]) != `"scope-app"` {
+				t.Fatalf("application_id lost: %s", w.Body)
+			}
 			if string(body["updated_at"]) != `"2026-11-09T10:13:14.123456Z"` {
 				t.Fatalf("wrong UTC: %s", body["updated_at"])
 			}

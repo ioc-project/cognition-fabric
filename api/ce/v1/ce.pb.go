@@ -139,7 +139,8 @@ func (ActionClass) EnumDescriptor() ([]byte, []int) {
 	return file_ce_proto_ce_v1_ce_proto_rawDescGZIP(), []int{1}
 }
 
-// Direction of the action being inspected
+// Request/reply phase of the caller/callee interaction. Source/destination
+// identify the initiating caller/callee for both phases; responses do not swap IDs.
 type Direction int32
 
 const (
@@ -337,6 +338,59 @@ func (x ContextSufficiency) Number() protoreflect.EnumNumber {
 // Deprecated: Use ContextSufficiency.Descriptor instead.
 func (ContextSufficiency) EnumDescriptor() ([]byte, []int) {
 	return file_ce_proto_ce_v1_ce_proto_rawDescGZIP(), []int{5}
+}
+
+// InteractionProtocol classifies the interaction separately from action_class.
+type InteractionProtocol int32
+
+const (
+	InteractionProtocol_INTERACTION_PROTOCOL_UNSPECIFIED InteractionProtocol = 0
+	InteractionProtocol_INTERACTION_PROTOCOL_LLM         InteractionProtocol = 1
+	InteractionProtocol_INTERACTION_PROTOCOL_A2A         InteractionProtocol = 2
+	InteractionProtocol_INTERACTION_PROTOCOL_MCP         InteractionProtocol = 3
+)
+
+// Enum value maps for InteractionProtocol.
+var (
+	InteractionProtocol_name = map[int32]string{
+		0: "INTERACTION_PROTOCOL_UNSPECIFIED",
+		1: "INTERACTION_PROTOCOL_LLM",
+		2: "INTERACTION_PROTOCOL_A2A",
+		3: "INTERACTION_PROTOCOL_MCP",
+	}
+	InteractionProtocol_value = map[string]int32{
+		"INTERACTION_PROTOCOL_UNSPECIFIED": 0,
+		"INTERACTION_PROTOCOL_LLM":         1,
+		"INTERACTION_PROTOCOL_A2A":         2,
+		"INTERACTION_PROTOCOL_MCP":         3,
+	}
+)
+
+func (x InteractionProtocol) Enum() *InteractionProtocol {
+	p := new(InteractionProtocol)
+	*p = x
+	return p
+}
+
+func (x InteractionProtocol) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (InteractionProtocol) Descriptor() protoreflect.EnumDescriptor {
+	return file_ce_proto_ce_v1_ce_proto_enumTypes[6].Descriptor()
+}
+
+func (InteractionProtocol) Type() protoreflect.EnumType {
+	return &file_ce_proto_ce_v1_ce_proto_enumTypes[6]
+}
+
+func (x InteractionProtocol) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use InteractionProtocol.Descriptor instead.
+func (InteractionProtocol) EnumDescriptor() ([]byte, []int) {
+	return file_ce_proto_ce_v1_ce_proto_rawDescGZIP(), []int{6}
 }
 
 // Details for MCP tool call actions
@@ -579,14 +633,17 @@ func (x *CheckResult) GetReason() string {
 type EvaluateRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// Core identifiers
-	MasId              string `protobuf:"bytes,1,opt,name=mas_id,json=masId,proto3" json:"mas_id,omitempty"`                                          // MAS identifier (UUID)
-	SourceAgentId      string `protobuf:"bytes,2,opt,name=source_agent_id,json=sourceAgentId,proto3" json:"source_agent_id,omitempty"`                // Source agent identifier
-	DestinationAgentId string `protobuf:"bytes,3,opt,name=destination_agent_id,json=destinationAgentId,proto3" json:"destination_agent_id,omitempty"` // Destination agent identifier
+	MasId         string `protobuf:"bytes,1,opt,name=mas_id,json=masId,proto3" json:"mas_id,omitempty"`                           // MAS identifier (UUID)
+	SourceAgentId string `protobuf:"bytes,2,opt,name=source_agent_id,json=sourceAgentId,proto3" json:"source_agent_id,omitempty"` // Source agent identifier
+	// Deprecated: Marked as deprecated in ce/proto/ce/v1/ce.proto.
+	DestinationAgentId string `protobuf:"bytes,3,opt,name=destination_agent_id,json=destinationAgentId,proto3" json:"destination_agent_id,omitempty"` // Legacy destination alias
 	TraceId            string `protobuf:"bytes,4,opt,name=trace_id,json=traceId,proto3" json:"trace_id,omitempty"`                                    // W3C trace correlation ID
 	SpanId             string `protobuf:"bytes,18,opt,name=span_id,json=spanId,proto3" json:"span_id,omitempty"`                                      // Span ID for the specific operation within the trace
 	// Action classification
 	ActionClass ActionClass `protobuf:"varint,5,opt,name=action_class,json=actionClass,proto3,enum=ioc.ce.v1.ActionClass" json:"action_class,omitempty"` // Type of action being evaluated
-	Direction   Direction   `protobuf:"varint,6,opt,name=direction,proto3,enum=ioc.ce.v1.Direction" json:"direction,omitempty"`                          // REQUEST or RESPONSE direction
+	// CFN always assigns this field. Omitted/zero/unknown caller direction becomes
+	// UNSPECIFIED; CFN never infers it. Proto3 may omit the zero value on the wire.
+	Direction Direction `protobuf:"varint,6,opt,name=direction,proto3,enum=ioc.ce.v1.Direction" json:"direction,omitempty"`
 	// Context for semantic checks
 	OriginalIntent string   `protobuf:"bytes,7,opt,name=original_intent,json=originalIntent,proto3" json:"original_intent,omitempty"` // The input that opened the thread
 	TaskIntent     string   `protobuf:"bytes,8,opt,name=task_intent,json=taskIntent,proto3" json:"task_intent,omitempty"`             // Extracted task from the conversation
@@ -602,7 +659,17 @@ type EvaluateRequest struct {
 	AllowedTools     []string `protobuf:"bytes,15,rep,name=allowed_tools,json=allowedTools,proto3" json:"allowed_tools,omitempty"`               // Tools allowed for this session
 	LlmSelectedTools []string `protobuf:"bytes,16,rep,name=llm_selected_tools,json=llmSelectedTools,proto3" json:"llm_selected_tools,omitempty"` // Tools the LLM actually selected
 	// Additional metadata
-	Extra         map[string]string `protobuf:"bytes,17,rep,name=extra,proto3" json:"extra,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"` // Additional headers/metadata
+	Extra map[string]string `protobuf:"bytes,17,rep,name=extra,proto3" json:"extra,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"` // Additional headers/metadata
+	// CFN forwards a known explicit classification, or infers A2A/MCP for an
+	// omitted/zero caller value from the MAS destination inventory. An unresolved
+	// destination or unknown nonzero caller value remains unspecified.
+	Protocol InteractionProtocol `protobuf:"varint,19,opt,name=protocol,proto3,enum=ioc.ce.v1.InteractionProtocol" json:"protocol,omitempty"`
+	// Agent, model endpoint or MCP server identity. Nonempty aliases must agree.
+	// CFN populates both names for compatibility with older CE binaries.
+	DestinationId *string `protobuf:"bytes,20,opt,name=destination_id,json=destinationId,proto3,oneof" json:"destination_id,omitempty"`
+	// Observe/SCOPE application identifier. CFN always sends the configured MAS
+	// application_id, or the canonical MAS UUID when unset or blank.
+	ApplicationId *string `protobuf:"bytes,21,opt,name=application_id,json=applicationId,proto3,oneof" json:"application_id,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -651,6 +718,7 @@ func (x *EvaluateRequest) GetSourceAgentId() string {
 	return ""
 }
 
+// Deprecated: Marked as deprecated in ce/proto/ce/v1/ce.proto.
 func (x *EvaluateRequest) GetDestinationAgentId() string {
 	if x != nil {
 		return x.DestinationAgentId
@@ -761,6 +829,27 @@ func (x *EvaluateRequest) GetExtra() map[string]string {
 		return x.Extra
 	}
 	return nil
+}
+
+func (x *EvaluateRequest) GetProtocol() InteractionProtocol {
+	if x != nil {
+		return x.Protocol
+	}
+	return InteractionProtocol_INTERACTION_PROTOCOL_UNSPECIFIED
+}
+
+func (x *EvaluateRequest) GetDestinationId() string {
+	if x != nil && x.DestinationId != nil {
+		return *x.DestinationId
+	}
+	return ""
+}
+
+func (x *EvaluateRequest) GetApplicationId() string {
+	if x != nil && x.ApplicationId != nil {
+		return *x.ApplicationId
+	}
+	return ""
 }
 
 // Response for the Evaluate RPC
@@ -1027,11 +1116,11 @@ const file_ce_proto_ce_v1_ce_proto_rawDesc = "" +
 	"\vCheckResult\x12\x19\n" +
 	"\bcheck_id\x18\x01 \x01(\tR\acheckId\x12\x16\n" +
 	"\x06passed\x18\x02 \x01(\bR\x06passed\x12\x16\n" +
-	"\x06reason\x18\x03 \x01(\tR\x06reason\"\xed\x06\n" +
+	"\x06reason\x18\x03 \x01(\tR\x06reason\"\xab\b\n" +
 	"\x0fEvaluateRequest\x12\x15\n" +
 	"\x06mas_id\x18\x01 \x01(\tR\x05masId\x12&\n" +
-	"\x0fsource_agent_id\x18\x02 \x01(\tR\rsourceAgentId\x120\n" +
-	"\x14destination_agent_id\x18\x03 \x01(\tR\x12destinationAgentId\x12\x19\n" +
+	"\x0fsource_agent_id\x18\x02 \x01(\tR\rsourceAgentId\x124\n" +
+	"\x14destination_agent_id\x18\x03 \x01(\tB\x02\x18\x01R\x12destinationAgentId\x12\x19\n" +
 	"\btrace_id\x18\x04 \x01(\tR\atraceId\x12\x17\n" +
 	"\aspan_id\x18\x12 \x01(\tR\x06spanId\x129\n" +
 	"\faction_class\x18\x05 \x01(\x0e2\x16.ioc.ce.v1.ActionClassR\vactionClass\x122\n" +
@@ -1049,11 +1138,16 @@ const file_ce_proto_ce_v1_ce_proto_rawDesc = "" +
 	"\fworkspace_id\x18\x0e \x01(\tR\vworkspaceId\x12#\n" +
 	"\rallowed_tools\x18\x0f \x03(\tR\fallowedTools\x12,\n" +
 	"\x12llm_selected_tools\x18\x10 \x03(\tR\x10llmSelectedTools\x12;\n" +
-	"\x05extra\x18\x11 \x03(\v2%.ioc.ce.v1.EvaluateRequest.ExtraEntryR\x05extra\x1a8\n" +
+	"\x05extra\x18\x11 \x03(\v2%.ioc.ce.v1.EvaluateRequest.ExtraEntryR\x05extra\x12:\n" +
+	"\bprotocol\x18\x13 \x01(\x0e2\x1e.ioc.ce.v1.InteractionProtocolR\bprotocol\x12*\n" +
+	"\x0edestination_id\x18\x14 \x01(\tH\x00R\rdestinationId\x88\x01\x01\x12*\n" +
+	"\x0eapplication_id\x18\x15 \x01(\tH\x01R\rapplicationId\x88\x01\x01\x1a8\n" +
 	"\n" +
 	"ExtraEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
-	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\xde\x05\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01B\x11\n" +
+	"\x0f_destination_idB\x11\n" +
+	"\x0f_application_id\"\xde\x05\n" +
 	"\x10EvaluateResponse\x12-\n" +
 	"\aoutcome\x18\x01 \x01(\x0e2\x13.ioc.ce.v1.DecisionR\aoutcome\x12E\n" +
 	"\rdenial_reason\x18\x02 \x01(\x0e2\x17.ioc.ce.v1.DenialReasonB\x02\x18\x01H\x00R\fdenialReason\x88\x01\x01\x12[\n" +
@@ -1104,7 +1198,12 @@ const file_ce_proto_ce_v1_ce_proto_rawDesc = "" +
 	"\x12ContextSufficiency\x12#\n" +
 	"\x1fCONTEXT_SUFFICIENCY_UNSPECIFIED\x10\x00\x12 \n" +
 	"\x1cCONTEXT_SUFFICIENCY_COMPLETE\x10\x01\x12'\n" +
-	"#CONTEXT_SUFFICIENCY_DEGRADED_ATOMIC\x10\x022\x98\x01\n" +
+	"#CONTEXT_SUFFICIENCY_DEGRADED_ATOMIC\x10\x02*\x95\x01\n" +
+	"\x13InteractionProtocol\x12$\n" +
+	" INTERACTION_PROTOCOL_UNSPECIFIED\x10\x00\x12\x1c\n" +
+	"\x18INTERACTION_PROTOCOL_LLM\x10\x01\x12\x1c\n" +
+	"\x18INTERACTION_PROTOCOL_A2A\x10\x02\x12\x1c\n" +
+	"\x18INTERACTION_PROTOCOL_MCP\x10\x032\x98\x01\n" +
 	"\x0fCognitionEngine\x12C\n" +
 	"\bEvaluate\x12\x1a.ioc.ce.v1.EvaluateRequest\x1a\x1b.ioc.ce.v1.EvaluateResponse\x12@\n" +
 	"\aGetInfo\x12\x19.ioc.ce.v1.GetInfoRequest\x1a\x1a.ioc.ce.v1.GetInfoResponseB8Z6github.com/ioc-project/cognition-fabric/api/ce/v1;cev1b\x06proto3"
@@ -1121,7 +1220,7 @@ func file_ce_proto_ce_v1_ce_proto_rawDescGZIP() []byte {
 	return file_ce_proto_ce_v1_ce_proto_rawDescData
 }
 
-var file_ce_proto_ce_v1_ce_proto_enumTypes = make([]protoimpl.EnumInfo, 6)
+var file_ce_proto_ce_v1_ce_proto_enumTypes = make([]protoimpl.EnumInfo, 7)
 var file_ce_proto_ce_v1_ce_proto_msgTypes = make([]protoimpl.MessageInfo, 11)
 var file_ce_proto_ce_v1_ce_proto_goTypes = []any{
 	(Decision)(0),                // 0: ioc.ce.v1.Decision
@@ -1130,43 +1229,45 @@ var file_ce_proto_ce_v1_ce_proto_goTypes = []any{
 	(DenialReason)(0),            // 3: ioc.ce.v1.DenialReason
 	(MissingContextCause)(0),     // 4: ioc.ce.v1.MissingContextCause
 	(ContextSufficiency)(0),      // 5: ioc.ce.v1.ContextSufficiency
-	(*ToolCallDetails)(nil),      // 6: ioc.ce.v1.ToolCallDetails
-	(*A2ADelegationDetails)(nil), // 7: ioc.ce.v1.A2ADelegationDetails
-	(*AgentResponseDetails)(nil), // 8: ioc.ce.v1.AgentResponseDetails
-	(*CheckResult)(nil),          // 9: ioc.ce.v1.CheckResult
-	(*EvaluateRequest)(nil),      // 10: ioc.ce.v1.EvaluateRequest
-	(*EvaluateResponse)(nil),     // 11: ioc.ce.v1.EvaluateResponse
-	(*GetInfoRequest)(nil),       // 12: ioc.ce.v1.GetInfoRequest
-	(*GetInfoResponse)(nil),      // 13: ioc.ce.v1.GetInfoResponse
-	nil,                          // 14: ioc.ce.v1.ToolCallDetails.ArgsClassificationEntry
-	nil,                          // 15: ioc.ce.v1.EvaluateRequest.ExtraEntry
-	nil,                          // 16: ioc.ce.v1.EvaluateResponse.ModifiedActionEntry
-	(*structpb.Struct)(nil),      // 17: google.protobuf.Struct
+	(InteractionProtocol)(0),     // 6: ioc.ce.v1.InteractionProtocol
+	(*ToolCallDetails)(nil),      // 7: ioc.ce.v1.ToolCallDetails
+	(*A2ADelegationDetails)(nil), // 8: ioc.ce.v1.A2ADelegationDetails
+	(*AgentResponseDetails)(nil), // 9: ioc.ce.v1.AgentResponseDetails
+	(*CheckResult)(nil),          // 10: ioc.ce.v1.CheckResult
+	(*EvaluateRequest)(nil),      // 11: ioc.ce.v1.EvaluateRequest
+	(*EvaluateResponse)(nil),     // 12: ioc.ce.v1.EvaluateResponse
+	(*GetInfoRequest)(nil),       // 13: ioc.ce.v1.GetInfoRequest
+	(*GetInfoResponse)(nil),      // 14: ioc.ce.v1.GetInfoResponse
+	nil,                          // 15: ioc.ce.v1.ToolCallDetails.ArgsClassificationEntry
+	nil,                          // 16: ioc.ce.v1.EvaluateRequest.ExtraEntry
+	nil,                          // 17: ioc.ce.v1.EvaluateResponse.ModifiedActionEntry
+	(*structpb.Struct)(nil),      // 18: google.protobuf.Struct
 }
 var file_ce_proto_ce_v1_ce_proto_depIdxs = []int32{
-	14, // 0: ioc.ce.v1.ToolCallDetails.args_classification:type_name -> ioc.ce.v1.ToolCallDetails.ArgsClassificationEntry
+	15, // 0: ioc.ce.v1.ToolCallDetails.args_classification:type_name -> ioc.ce.v1.ToolCallDetails.ArgsClassificationEntry
 	1,  // 1: ioc.ce.v1.EvaluateRequest.action_class:type_name -> ioc.ce.v1.ActionClass
 	2,  // 2: ioc.ce.v1.EvaluateRequest.direction:type_name -> ioc.ce.v1.Direction
-	6,  // 3: ioc.ce.v1.EvaluateRequest.tool_call:type_name -> ioc.ce.v1.ToolCallDetails
-	7,  // 4: ioc.ce.v1.EvaluateRequest.a2a_delegation:type_name -> ioc.ce.v1.A2ADelegationDetails
-	8,  // 5: ioc.ce.v1.EvaluateRequest.agent_response:type_name -> ioc.ce.v1.AgentResponseDetails
-	15, // 6: ioc.ce.v1.EvaluateRequest.extra:type_name -> ioc.ce.v1.EvaluateRequest.ExtraEntry
-	0,  // 7: ioc.ce.v1.EvaluateResponse.outcome:type_name -> ioc.ce.v1.Decision
-	3,  // 8: ioc.ce.v1.EvaluateResponse.denial_reason:type_name -> ioc.ce.v1.DenialReason
-	4,  // 9: ioc.ce.v1.EvaluateResponse.missing_context_cause:type_name -> ioc.ce.v1.MissingContextCause
-	9,  // 10: ioc.ce.v1.EvaluateResponse.checks_run:type_name -> ioc.ce.v1.CheckResult
-	5,  // 11: ioc.ce.v1.EvaluateResponse.context_sufficiency:type_name -> ioc.ce.v1.ContextSufficiency
-	16, // 12: ioc.ce.v1.EvaluateResponse.modified_action:type_name -> ioc.ce.v1.EvaluateResponse.ModifiedActionEntry
-	17, // 13: ioc.ce.v1.EvaluateResponse.details:type_name -> google.protobuf.Struct
-	10, // 14: ioc.ce.v1.CognitionEngine.Evaluate:input_type -> ioc.ce.v1.EvaluateRequest
-	12, // 15: ioc.ce.v1.CognitionEngine.GetInfo:input_type -> ioc.ce.v1.GetInfoRequest
-	11, // 16: ioc.ce.v1.CognitionEngine.Evaluate:output_type -> ioc.ce.v1.EvaluateResponse
-	13, // 17: ioc.ce.v1.CognitionEngine.GetInfo:output_type -> ioc.ce.v1.GetInfoResponse
-	16, // [16:18] is the sub-list for method output_type
-	14, // [14:16] is the sub-list for method input_type
-	14, // [14:14] is the sub-list for extension type_name
-	14, // [14:14] is the sub-list for extension extendee
-	0,  // [0:14] is the sub-list for field type_name
+	7,  // 3: ioc.ce.v1.EvaluateRequest.tool_call:type_name -> ioc.ce.v1.ToolCallDetails
+	8,  // 4: ioc.ce.v1.EvaluateRequest.a2a_delegation:type_name -> ioc.ce.v1.A2ADelegationDetails
+	9,  // 5: ioc.ce.v1.EvaluateRequest.agent_response:type_name -> ioc.ce.v1.AgentResponseDetails
+	16, // 6: ioc.ce.v1.EvaluateRequest.extra:type_name -> ioc.ce.v1.EvaluateRequest.ExtraEntry
+	6,  // 7: ioc.ce.v1.EvaluateRequest.protocol:type_name -> ioc.ce.v1.InteractionProtocol
+	0,  // 8: ioc.ce.v1.EvaluateResponse.outcome:type_name -> ioc.ce.v1.Decision
+	3,  // 9: ioc.ce.v1.EvaluateResponse.denial_reason:type_name -> ioc.ce.v1.DenialReason
+	4,  // 10: ioc.ce.v1.EvaluateResponse.missing_context_cause:type_name -> ioc.ce.v1.MissingContextCause
+	10, // 11: ioc.ce.v1.EvaluateResponse.checks_run:type_name -> ioc.ce.v1.CheckResult
+	5,  // 12: ioc.ce.v1.EvaluateResponse.context_sufficiency:type_name -> ioc.ce.v1.ContextSufficiency
+	17, // 13: ioc.ce.v1.EvaluateResponse.modified_action:type_name -> ioc.ce.v1.EvaluateResponse.ModifiedActionEntry
+	18, // 14: ioc.ce.v1.EvaluateResponse.details:type_name -> google.protobuf.Struct
+	11, // 15: ioc.ce.v1.CognitionEngine.Evaluate:input_type -> ioc.ce.v1.EvaluateRequest
+	13, // 16: ioc.ce.v1.CognitionEngine.GetInfo:input_type -> ioc.ce.v1.GetInfoRequest
+	12, // 17: ioc.ce.v1.CognitionEngine.Evaluate:output_type -> ioc.ce.v1.EvaluateResponse
+	14, // 18: ioc.ce.v1.CognitionEngine.GetInfo:output_type -> ioc.ce.v1.GetInfoResponse
+	17, // [17:19] is the sub-list for method output_type
+	15, // [15:17] is the sub-list for method input_type
+	15, // [15:15] is the sub-list for extension type_name
+	15, // [15:15] is the sub-list for extension extendee
+	0,  // [0:15] is the sub-list for field type_name
 }
 
 func init() { file_ce_proto_ce_v1_ce_proto_init() }
@@ -1174,13 +1275,14 @@ func file_ce_proto_ce_v1_ce_proto_init() {
 	if File_ce_proto_ce_v1_ce_proto != nil {
 		return
 	}
+	file_ce_proto_ce_v1_ce_proto_msgTypes[4].OneofWrappers = []any{}
 	file_ce_proto_ce_v1_ce_proto_msgTypes[5].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_ce_proto_ce_v1_ce_proto_rawDesc), len(file_ce_proto_ce_v1_ce_proto_rawDesc)),
-			NumEnums:      6,
+			NumEnums:      7,
 			NumMessages:   11,
 			NumExtensions: 0,
 			NumServices:   1,

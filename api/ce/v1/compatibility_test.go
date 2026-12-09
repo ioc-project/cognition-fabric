@@ -127,7 +127,33 @@ func TestExistingDescriptorsPreserved(t *testing.T) {
 	}
 	for i := 0; i < old.Messages().Len(); i++ {
 		m := old.Messages().Get(i)
-		if m.Name() != "EvaluateResponse" && !proto.Equal(protodesc.ToDescriptorProto(m), protodesc.ToDescriptorProto(current.Messages().ByName(m.Name()))) {
+		want := protodesc.ToDescriptorProto(m)
+		if m.Name() == "EvaluateRequest" {
+			// Permit the additive metadata fields and legacy destination deprecation.
+			want.Field = append(want.Field, &descriptorpb.FieldDescriptorProto{
+				Name: proto.String("protocol"), JsonName: proto.String("protocol"), Number: proto.Int32(19),
+				Label: descriptorpb.FieldDescriptorProto_LABEL_OPTIONAL.Enum(),
+				Type:  descriptorpb.FieldDescriptorProto_TYPE_ENUM.Enum(), TypeName: proto.String(".ioc.ce.v1.InteractionProtocol"),
+			})
+			want.Field = append(want.Field, &descriptorpb.FieldDescriptorProto{
+				Name: proto.String("destination_id"), JsonName: proto.String("destinationId"), Number: proto.Int32(20),
+				Label: descriptorpb.FieldDescriptorProto_LABEL_OPTIONAL.Enum(), Type: descriptorpb.FieldDescriptorProto_TYPE_STRING.Enum(),
+				Proto3Optional: proto.Bool(true), OneofIndex: proto.Int32(int32(len(want.OneofDecl))),
+			})
+			want.OneofDecl = append(want.OneofDecl, &descriptorpb.OneofDescriptorProto{Name: proto.String("_destination_id")})
+			want.Field = append(want.Field, &descriptorpb.FieldDescriptorProto{
+				Name: proto.String("application_id"), JsonName: proto.String("applicationId"), Number: proto.Int32(21),
+				Label: descriptorpb.FieldDescriptorProto_LABEL_OPTIONAL.Enum(), Type: descriptorpb.FieldDescriptorProto_TYPE_STRING.Enum(),
+				Proto3Optional: proto.Bool(true), OneofIndex: proto.Int32(int32(len(want.OneofDecl))),
+			})
+			want.OneofDecl = append(want.OneofDecl, &descriptorpb.OneofDescriptorProto{Name: proto.String("_application_id")})
+			for _, field := range want.Field {
+				if field.GetName() == "destination_agent_id" {
+					field.Options = &descriptorpb.FieldOptions{Deprecated: proto.Bool(true)}
+				}
+			}
+		}
+		if m.Name() != "EvaluateResponse" && !proto.Equal(want, protodesc.ToDescriptorProto(current.Messages().ByName(m.Name()))) {
 			t.Fatalf("message changed: %s", m.Name())
 		}
 	}

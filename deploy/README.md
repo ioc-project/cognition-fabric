@@ -310,6 +310,11 @@ the base platform with `task deploy:up` and `DEPLOY_ENFORCEMENT` unset or empty.
 Follow the [NOA onboarding guide](../dev/README.md#noa-onboarding-and-proxy-mode)
 using the MAS and MCP server IDs from this deployment.
 
+The NOA declaration records the coordinator/agent tracing application ID in CF.
+`NOA_MAS_ID` still contains the CF UUID used by the Proxy. Other MASes can instead
+use their assigned CF UUID as the tracing application ID; see the
+[two identity options](../samples/noa-trip-planner-a2a/mas/README.md#match-the-mas-to-its-telemetry).
+
 Keep CFN's HTTP and gRPC ports `9002` and `9003` and the collector port
 `4318` reachable. `task run:full-mas` builds NOA from this checkout and
 starts its own Envoy and controller in a separate Compose project. The

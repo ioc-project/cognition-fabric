@@ -71,8 +71,11 @@ Management is authoritative for resource definitions and associations. CE/MAS
 associations determine which engines may be selected. An associated CE must
 belong to the CFN serving the MAS's workspace.
 
-CF assigns the canonical MAS ID during onboarding. Enforcement callers and CE
-evidence queries use that identity, and CFN uses it to resolve the workspace.
+CF assigns the canonical MAS ID during onboarding. Enforcement callers use that ID, and
+CFN uses it to resolve the workspace. An optional MAS `application_id` records
+the Observe/SCOPE application identifier separately. CFN passes it to CE Evaluate,
+falling back to the canonical MAS UUID when unset or blank; CEs choose how to
+use it in evidence queries.
 Callers use the agent and tool identities from the MAS declaration. For a
 disposition request, CFN checks that the source and destination identifiers are
 present and passes them unchanged to the selected CE for interpretation.
@@ -109,6 +112,19 @@ standard TLS certificate verification.
 `ioc.cf.enforcement.v1.Enforcement/GetDisposition` is a synchronous gRPC operation.
 The caller sends `mas_id`, source/destination agent IDs, `trace_id`, `span_id` and
 optional string metadata in `extra`.
+
+Known explicit protocol values are preserved. For omitted/zero protocol, CFN
+uses the fetched MAS inventory to infer A2A from a destination runtime-agent ID
+or MCP from an MCP server ID. Missing/malformed inventory and unmatched or
+ambiguous destinations leave it unspecified; unknown nonzero enum values also
+stay unspecified. This uses the existing Management fetch. CFN sends and audits
+the same effective protocol; separately submitted Proxy evidence is unchanged.
+
+Optional caller direction classifies a request or its reply. CFN always assigns
+the existing CE direction field; missing, zero and unknown values become
+UNSPECIFIED without inference. Source/destination remain the initiating
+caller/callee for either phase. CFN audits known request/response direction;
+optional Proxy audit direction is retained as producer evidence without rewriting.
 
 Each CE registers a type. `CASA` is the enforcement type, and `DETECTIVE` is the
 investigation and analysis type. CFN resolves the assigned workspace and fetches

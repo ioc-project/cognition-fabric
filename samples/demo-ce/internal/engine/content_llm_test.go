@@ -19,6 +19,7 @@ import (
 	"time"
 
 	cev1 "github.com/ioc-project/cognition-fabric/api/ce/v1"
+	"google.golang.org/protobuf/proto"
 )
 
 // The fixtures are the pre-call llm.started events the event exporter pushed to the CE inbox for two
@@ -65,7 +66,7 @@ func pushEvent(t *testing.T, in *inbox.Inbox, event map[string]any) {
 
 func llmRequestFor(event map[string]any, extra map[string]string) *cev1.EvaluateRequest {
 	correlation := event["correlation"].(map[string]any)
-	return &cev1.EvaluateRequest{MasId: "mas", SourceAgentId: "noa-moderator", DestinationAgentId: "noa-llm",
+	return &cev1.EvaluateRequest{MasId: "mas", SourceAgentId: "noa-moderator", DestinationId: proto.String("noa-llm"),
 		TraceId: correlation["trace_id"].(string), SpanId: correlation["span_id"].(string), Extra: extra}
 }
 

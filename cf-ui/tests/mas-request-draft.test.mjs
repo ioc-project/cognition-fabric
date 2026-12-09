@@ -37,6 +37,7 @@ const saved = {
   id: 'mas-id',
   workspace_id: 'workspace-id',
   name: 'A',
+  application_id: 'telemetry-app',
   description: null,
   config: {opaque: [null, true, 1]},
   agents: [
@@ -157,6 +158,26 @@ test('unchanged form/JSON projections preserve every current supported field', (
     baseline = requestToForm(value, saved);
   assert.deepEqual(mergeFormRequest(value, clone(baseline), baseline), value);
   assert.deepEqual(validateRequest(jsonObject(JSON.stringify(value)), 'update'), value);
+});
+
+test('application ID survives JSON/Form switches, unrelated edits and explicit clearing', () => {
+  for (const application_id of [undefined, null, '', 'telemetry-app']) {
+    const request = {name: 'MAS', ...(application_id !== undefined && {application_id})};
+    const baseline = requestToForm(request);
+    assert.deepEqual(supportedRequest(mergeFormRequest(request, clone(baseline), baseline), 'create'), request);
+    const edited = {...baseline, description: 'Unrelated edit'};
+    assert.deepEqual(mergeFormRequest(request, edited, baseline), {...request, description: 'Unrelated edit'});
+  }
+  const request = seedUpdateRequest(saved);
+  assert.equal(request.application_id, saved.application_id);
+  const baseline = requestToForm(request);
+  assert.equal(baseline.application_id, saved.application_id);
+  const cleared = mergeFormRequest(request, {...baseline, application_id: ''}, baseline);
+  assert.equal(supportedRequest(cleared, 'update').application_id, '');
+  const configured = mergeFormRequest({}, {...requestToForm({}), application_id: 'new-app'}, requestToForm({}));
+  assert.equal(configured.application_id, 'new-app');
+  assert.throws(() => supportedRequest({application_id: 42}, 'update'), /application_id/);
+  assert.equal(requestFormField(['application_id'], baseline), 'application_id');
 });
 
 test('editing one agent field retains its identity, nulls and opaque configuration', () => {

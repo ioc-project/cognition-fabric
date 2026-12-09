@@ -4,8 +4,10 @@ This sample runs a moderator, three specialist agents, and an MCP tool server.
 The Enforcement Proxy intercepts HTTP A2A, MCP, and model gateway requests,
 asks CFN for decisions, and sends the resulting audit records to CFN.
 
-The application source and dependency lock were adapted from the historical
-[NOA Trip Planner A2A sample](https://github.com/cisco-eti/oxp-sample-apps/tree/6b4da24918407baef7b3e585638a6f0131e36fa9/noa-trip-planner-a2a).
+The application source and dependency lock were adapted from an earlier NOA
+Trip Planner A2A sample. This copy is maintained under the project's
+[Apache 2.0 license](../../LICENSE.md); the
+[third-party notices](../../THIRD-PARTY-NOTICES) list its dependencies.
 This checkout supplies the container build, CF onboarding declaration, and
 deployment configuration.
 
@@ -26,6 +28,15 @@ curl --fail http://127.0.0.1:8125/ask \
   -H 'Content-Type: application/json' \
   -d '{"question":"Show me train schedules from Luminos to Celestia."}'
 ```
+
+NOA's coordinator and agent traces use `application_id=noa-trip-planner-mas`,
+set in [the Observe setup](src/noa_trip_planner/observability.py). The
+onboarding declaration records this existing tracing ID. The MCP tool server
+separately uses `noa-trip-planner-mcp`; the MAS `application_id` maps the
+coordinator/agent application. `NOA_MAS_ID` in root `.env` is the CF-assigned
+UUID used by the Proxy and does not configure tracing. See [the two identity
+options](mas/README.md#match-the-mas-to-its-telemetry) to choose between tracing
+under a CF UUID and retaining an existing tracing ID.
 
 Use `task noa:status` and `task proxy:logs` to inspect the runtime.
 Run `task test:noa` from the monorepo root to run the application tests.

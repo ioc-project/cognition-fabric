@@ -254,7 +254,7 @@ When CFN receives an enforcement request (`GetDisposition`, `mas_id` only):
 1. Resolve `mas_id` to the assigned `workspace_id` from the config snapshot. An empty snapshot (none loaded, or no assigned workspaces) returns `Unavailable` (`config snapshot unavailable`) until heartbeat refreshes config.
 2. If the snapshot is loaded and `mas_id` is not in it, return `NotFound` (MAS not assigned to this CFN). No Management GetMAS call.
 3. Fetch live MAS configuration from Management: `GET /api/workspaces/{workspace_id}/multi-agentic-systems/{mas_id}` (includes associated CEs and their `enabled`/`status`). A GetMAS 404 returns `NotFound`.
-4. Find all CASA CEs for this MAS. Call CASA `Evaluate` with the resolved snapshot `workspace_id`.
+4. Find all CASA CEs for this MAS. The selected CE's `Evaluate` request includes the resolved snapshot `workspace_id` and `application_id` (configured MAS value, or the canonical MAS UUID when unset or blank).
 5. Select first CE that is both `enabled=true` AND `status=online`
 6. If no healthy CE found, return appropriate error:
    - `NotFound`: No CASA CE associated with MAS

@@ -201,12 +201,30 @@ grpcurl -plaintext -d '{
   "payload": {
     "mas_id": "your-mas-uuid",
     "source_agent_id": "agent-1",
-    "destination_agent_id": "agent-2",
-    "trace_id": "trace-123",
-    "span_id": "span-456"
+    "destination_id": "agent-2",
+    "trace_id": "11111111111111111111111111111111",
+    "span_id": "2222222222222222",
+    "protocol": "INTERACTION_PROTOCOL_A2A",
+    "direction": "DIRECTION_REQUEST"
   }
 }' localhost:9003 ioc.cf.enforcement.v1.Enforcement/GetDisposition
 ```
+
+Optional protocol and destination metadata are described in the existing
+[Enforcement contract](../api/enforcement/docs/proxy-audit-ingestion.md#protocol-and-destination-metadata)
+and [CE request notes](../api/ce/docs/ce-evaluation-response.md#request-metadata).
+For omitted/zero protocol, CFN infers A2A or MCP from an exact destination match
+in the already-fetched MAS agent/MCP inventories and uses that value in the CE
+request and its own audit. Known explicit protocols take precedence. Unknown,
+ambiguous or unavailable classifications stay unspecified; no additional
+Management lookup or request rejection is introduced. Proxy audit evidence is
+stored without reclassifying its protocol.
+
+Optional `direction` is UNSPECIFIED (0), REQUEST (1) or RESPONSE (2). CFN always
+assigns the CE direction, mapping omission/zero/unknown values to UNSPECIFIED
+without inference. Responses keep the initiating caller/callee IDs; CFN does
+not swap them. CFN audit includes known direction as `request`/`response`;
+optional Proxy audit direction retains the original producer value and presence.
 
 **Regenerating gRPC code:**
 

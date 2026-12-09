@@ -53,12 +53,22 @@ class CognitionEngineServicer(ce_pb2_grpc.CognitionEngineServicer):
         4. Return decision
         """
         try:
+            try:
+                protocol_name = ce_pb2.InteractionProtocol.Name(request.protocol)
+            except ValueError:
+                protocol_name = str(request.protocol)
+            try:
+                direction_name = ce_pb2.Direction.Name(request.direction)
+            except ValueError:
+                direction_name = str(request.direction)
             logger.info(
                 f"[Evaluate] Received request: mas_id={request.mas_id} "
-                f"source={request.source_agent_id} -> dest={request.destination_agent_id} "
+                f"source={request.source_agent_id} -> dest={request.destination_id} "
                 f"action_class={ce_pb2.ActionClass.Name(request.action_class)} "
-                f"direction={ce_pb2.Direction.Name(request.direction)} "
-                f"trace_id={request.trace_id} span_id={request.span_id} session_id={request.session_id}"
+                f"direction={direction_name} "
+                f"protocol={protocol_name} "
+                f"trace_id={request.trace_id} span_id={request.span_id} session_id={request.session_id} "
+                f"application_id={request.application_id}"
             )
 
             # 1. Read prior findings from Cognition Store
@@ -115,7 +125,7 @@ class CognitionEngineServicer(ce_pb2_grpc.CognitionEngineServicer):
                     outcome=outcome_name,
                     reason=response.reason,
                     source_agent_id=request.source_agent_id,
-                    destination_agent_id=request.destination_agent_id,
+                    destination_agent_id=request.destination_id,
                     action_class=ce_pb2.ActionClass.Name(request.action_class),
                     direction=ce_pb2.Direction.Name(request.direction),
                     timestamp=response.timestamp,

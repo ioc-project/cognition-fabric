@@ -57,7 +57,9 @@ source workflow's `cfn_mgmt_local` and `cfn_audit_local` databases, respectively
 Platform tasks check container ownership. NOA uses the host-published CFN and
 collector endpoints from either workflow. The NOA Observe session prefix is the
 application name. Join trace and span IDs to Proxy and CFN records carrying the
-controller's canonical MAS identity.
+controller's canonical MAS identity. The optional MAS `application_id` records
+the separate Observe/SCOPE application identifier; CFN sends it to CE Evaluate
+and uses the canonical MAS UUID when it is unset or blank.
 
 CE advertised addresses depend on whether CFN runs on the host or in a
 container. Restart CEs after changing CFN's implementation so they re-register
