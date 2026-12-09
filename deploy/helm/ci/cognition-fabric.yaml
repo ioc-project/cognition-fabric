@@ -1,0 +1,46 @@
+# Copyright 2026 Cisco Systems, Inc. and its affiliates
+#
+# SPDX-License-Identifier: Apache-2.0
+
+# Fixture values for helm lint/template. Not for install.
+
+ioc-scale-db:
+  enabled: true
+  fullnameOverride: ioc-scale-db
+  auth:
+    username: ci-fixture-not-for-use
+    password: ci-fixture-not-for-use
+
+cf-mgmt:
+  enabled: true
+  fullnameOverride: cf-mgmt
+  postgres:
+    host: ioc-scale-db
+    username: ci-fixture-not-for-use
+    password: ci-fixture-not-for-use
+  cfn:
+    url: http://cfn.example.invalid:9002
+  auth:
+    adminPassword: ci-fixture-not-for-use
+    jwtSecret: ci-fixture-not-for-use
+
+cfn:
+  enabled: true
+  fullnameOverride: cfn
+  postgres:
+    host: ioc-scale-db
+    username: ci-fixture-not-for-use
+    password: ci-fixture-not-for-use
+  mgmt:
+    url: http://cf-mgmt.example.invalid:9000
+  cfn:
+    name: ci-fixture-not-for-use
+
+cf-ui:
+  enabled: true
+  fullnameOverride: cf-ui
+  mgmt:
+    internalUrl: http://cf-mgmt.example.invalid:9000
+    publicUrl: http://localhost:9000
+  auth:
+    secret: ci-fixture-not-for-use

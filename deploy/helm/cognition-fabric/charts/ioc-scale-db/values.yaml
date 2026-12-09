@@ -1,0 +1,45 @@
+# Copyright 2026 Cisco Systems, Inc. and its affiliates
+#
+# SPDX-License-Identifier: Apache-2.0
+
+# Auth is required at install. Do not put passwords here; pass them with
+# --set-string / a local values file / auth.existingSecret.
+
+image:
+  repository: ghcr.io/ioc-project/ioc-scale-db
+  tag: "0.2.0"
+  pullPolicy: IfNotPresent
+
+imagePullSecrets: []
+nameOverride: ""
+fullnameOverride: ""
+
+service:
+  type: ClusterIP
+  port: 5432
+
+auth:
+  username: ""
+  password: ""
+  # Maintenance database (Compose POSTGRES_DB). Not cfn_mgmt.
+  database: ioc-scale-db
+  existingSecret: ""
+
+persistence:
+  size: 8Gi
+  # Omit to use the cluster default StorageClass. Do not set an empty string.
+  storageClassName: ""
+  accessMode: ReadWriteOnce
+
+# Official postgres entrypoint starts as root and gosu's to uid 999.
+# fsGroup makes the PVC group-writable. Do not set runAsNonRoot here.
+podSecurityContext:
+  fsGroup: 999
+
+securityContext: {}
+
+resources: {}
+
+nodeSelector: {}
+tolerations: []
+affinity: {}

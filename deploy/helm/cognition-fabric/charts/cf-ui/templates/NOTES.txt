@@ -1,0 +1,30 @@
+{{/*
+Copyright 2026 Cisco Systems, Inc. and its affiliates
+
+SPDX-License-Identifier: Apache-2.0
+*/}}
+Cognition Fabric UI (cf-ui).
+
+This chart deploys the management UI. For in-cluster Management use
+`task helm:db:up` then `task helm:mgmt:up` (or `task helm:up`) and leave
+`mgmt.internalUrl` at http://cf-mgmt:9000. For Compose Management, set
+`HELM_MGMT_INTERNAL_URL`. In-cluster CFN is `task helm:cfn:up`. Optional
+sample Template CE is `task helm:template-ce:up` (not this chart).
+SCOPE is a separate Helm install. Demo CE stays on Compose.
+
+Compose also binds host {{ .Values.service.port }} for its UI. Stop that
+container before port-forwarding this Service:
+
+  docker stop ioc-scale-cf-mgmt-plane-ui
+  kubectl --namespace {{ .Release.Namespace }} port-forward svc/{{ include "cf-ui.fullname" . }} {{ .Values.service.port }}:{{ .Values.service.port }}
+
+Then open http://localhost:{{ .Values.service.port }}
+
+Configured Management URLs:
+
+  server (CFN_UI_API_BASE_URL): {{ .Values.mgmt.internalUrl }}
+  browser (NEXT_PUBLIC_CFN_UI_API_BASE_URL): {{ .Values.mgmt.publicUrl }}
+
+The browser talks directly to Management. publicUrl must be reachable from your
+machine (Compose on localhost, an Ingress host, or a second port-forward).
+Do not point it at in-cluster DNS.

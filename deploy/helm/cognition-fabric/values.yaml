@@ -1,0 +1,41 @@
+# Copyright 2026 Cisco Systems, Inc. and its affiliates
+#
+# SPDX-License-Identifier: Apache-2.0
+
+# Umbrella values. Nested keys pass through to each application chart.
+# Local `task helm:*:up` installs each subchart as its own release instead
+# of this umbrella (fullnameOverride would collide). Use this chart for
+# helm lint / helm template.
+
+ioc-scale-db:
+  enabled: true
+  fullnameOverride: ioc-scale-db
+
+cf-mgmt:
+  enabled: true
+  fullnameOverride: cf-mgmt
+  replicaCount: 1
+  postgres:
+    host: ioc-scale-db
+    port: 5432
+    database: cfn_mgmt
+  cfn:
+    url: http://cfn:9002
+
+cfn:
+  enabled: true
+  fullnameOverride: cfn
+  replicaCount: 1
+  postgres:
+    host: ioc-scale-db
+    port: 5432
+    database: cfn_audit
+  mgmt:
+    url: http://cf-mgmt:9000
+
+cf-ui:
+  enabled: true
+  fullnameOverride: cf-ui
+  mgmt:
+    internalUrl: http://cf-mgmt:9000
+    publicUrl: http://localhost:9000

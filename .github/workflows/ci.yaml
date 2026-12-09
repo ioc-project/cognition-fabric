@@ -281,9 +281,56 @@ jobs:
       - run: python -m pip install -r docs/requirements.txt
       - run: python -m mkdocs build --strict --site-dir "$RUNNER_TEMP/pages"
 
+  helm:
+    name: Helm chart lint
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: azure/setup-helm@1a275c3b69536ee54be43f2070a358922e12c8d4 # v4.3.1
+        with:
+          version: v3.18.4
+      - name: Lint charts
+        run: |
+          helm lint deploy/helm/cognition-fabric/charts/ioc-scale-db -f deploy/helm/ci/ioc-scale-db.yaml
+          helm lint deploy/helm/cognition-fabric/charts/cf-mgmt -f deploy/helm/ci/cf-mgmt.yaml
+          helm lint deploy/helm/cognition-fabric/charts/cfn -f deploy/helm/ci/cfn.yaml
+          helm lint deploy/helm/cognition-fabric/charts/cf-ui -f deploy/helm/ci/cf-ui.yaml
+          helm lint deploy/helm/cognition-fabric -f deploy/helm/ci/cognition-fabric.yaml
+          helm lint deploy/helm/template-ce -f deploy/helm/ci/template-ce.yaml
+      - name: Template charts
+        run: |
+          helm template ioc-scale-db deploy/helm/cognition-fabric/charts/ioc-scale-db -f deploy/helm/ci/ioc-scale-db.yaml
+          helm template cf-mgmt deploy/helm/cognition-fabric/charts/cf-mgmt -f deploy/helm/ci/cf-mgmt.yaml
+          helm template cfn deploy/helm/cognition-fabric/charts/cfn -f deploy/helm/ci/cfn.yaml
+          helm template cf-ui deploy/helm/cognition-fabric/charts/cf-ui -f deploy/helm/ci/cf-ui.yaml
+          helm template cognition-fabric deploy/helm/cognition-fabric -f deploy/helm/ci/cognition-fabric.yaml
+          helm template template-ce deploy/helm/template-ce -f deploy/helm/ci/template-ce.yaml
+      - name: Fail closed without required values
+        run: |
+          if helm template ioc-scale-db deploy/helm/cognition-fabric/charts/ioc-scale-db; then
+            echo 'helm template ioc-scale-db without required values should fail' >&2
+            exit 1
+          fi
+          if helm template cf-mgmt deploy/helm/cognition-fabric/charts/cf-mgmt; then
+            echo 'helm template cf-mgmt without required values should fail' >&2
+            exit 1
+          fi
+          if helm template cfn deploy/helm/cognition-fabric/charts/cfn; then
+            echo 'helm template cfn without required values should fail' >&2
+            exit 1
+          fi
+          if helm template cf-ui deploy/helm/cognition-fabric/charts/cf-ui; then
+            echo 'helm template cf-ui without required values should fail' >&2
+            exit 1
+          fi
+          if helm template template-ce deploy/helm/template-ce; then
+            echo 'helm template template-ce without required values should fail' >&2
+            exit 1
+          fi
+
   images:
     name: Image (${{ matrix.component }})
-    needs: [api, cfn, management, ui, demo-ce, template-ce, noa, generation, automation, docs]
+    needs: [api, cfn, management, ui, demo-ce, template-ce, noa, generation, automation, docs, helm]
     if: ${{ toJSON(inputs.include-images) != 'false' }}
     runs-on: ubuntu-latest
     permissions:
@@ -359,7 +406,7 @@ jobs:
   ci-summary:
     name: ci-summary
     if: always()
-    needs: [api, cfn, management, ui, demo-ce, template-ce, noa, generation, automation, docs, images]
+    needs: [api, cfn, management, ui, demo-ce, template-ce, noa, generation, automation, docs, helm, images]
     runs-on: ubuntu-latest
     steps:
       - name: Require every suite and image build

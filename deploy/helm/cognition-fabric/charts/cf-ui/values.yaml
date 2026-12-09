@@ -1,0 +1,62 @@
+# Copyright 2026 Cisco Systems, Inc. and its affiliates
+#
+# SPDX-License-Identifier: Apache-2.0
+
+# Non-secret UI settings. Do not put NEXTAUTH_SECRET here; pass it with
+# --set-string / a local values file / auth.existingSecret.
+
+replicaCount: 1
+
+image:
+  repository: ghcr.io/ioc-project/ioc-scale-cf-ui
+  tag: latest
+  pullPolicy: IfNotPresent
+
+imagePullSecrets: []
+nameOverride: ""
+fullnameOverride: ""
+
+service:
+  type: ClusterIP
+  port: 9001
+
+mgmt:
+  # Next.js server / NextAuth -> Management (cluster or host-gateway DNS).
+  internalUrl: ""
+  # Browser -> Management (must be reachable from the user's machine).
+  publicUrl: ""
+
+auth:
+  url: http://localhost:9001
+  secret: ""
+  existingSecret: ""
+  secretKey: NEXTAUTH_SECRET
+
+audit:
+  refreshIntervalSeconds: 30
+  flashDurationSeconds: 60
+
+ingress:
+  enabled: false
+  className: ""
+  annotations: {}
+  hosts: []
+  tls: []
+
+resources: {}
+
+podSecurityContext:
+  runAsNonRoot: true
+  fsGroup: 1001
+
+securityContext:
+  runAsUser: 1001
+  runAsNonRoot: true
+  allowPrivilegeEscalation: false
+  capabilities:
+    drop:
+      - ALL
+
+nodeSelector: {}
+tolerations: []
+affinity: {}

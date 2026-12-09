@@ -1,0 +1,30 @@
+{{/*
+Copyright 2026 Cisco Systems, Inc. and its affiliates
+
+SPDX-License-Identifier: Apache-2.0
+*/}}
+Cognition Fabric Template CE (sample).
+
+This chart is not part of the cognition-fabric umbrella and is not
+installed by `task helm:up`. Run it after CFN is Ready:
+
+  task helm:cfn:up
+  task helm:template-ce:up
+
+The CE registers with CFN at {{ .Values.cfn.url }} and advertises
+{{ include "template-ce.advertisedHost" . }} (gRPC {{ .Values.service.grpcPort }},
+health http://{{ include "template-ce.advertisedHost" . }}:{{ .Values.service.healthPort }}).
+That host must be reachable from the CFN pod (in-cluster Service DNS).
+
+{{- if .Values.cognitionStore.url }}
+Cognition Store: {{ .Values.cognitionStore.url }}
+{{- else }}
+Cognition Store is unset (HELM_COGNITION_STORE_URL empty). Evaluate still
+works. For in-cluster SCOPE API use
+http://scope-api.scope.svc.cluster.local:8000.
+{{- end }}
+TEMPLATE_CE_DECISION={{ .Values.ce.decision }}.
+
+Port-forward the health endpoint:
+
+  kubectl --namespace {{ .Release.Namespace }} port-forward svc/{{ include "template-ce.fullname" . }} 8082:{{ .Values.service.healthPort }}

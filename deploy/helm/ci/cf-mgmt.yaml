@@ -1,0 +1,15 @@
+# Copyright 2026 Cisco Systems, Inc. and its affiliates
+#
+# SPDX-License-Identifier: Apache-2.0
+
+# Fixture values for helm lint/template. Not for install.
+
+postgres:
+  host: ioc-scale-db.example.invalid
+  username: ci-fixture-not-for-use
+  password: ci-fixture-not-for-use
+cfn:
+  url: http://cfn.example.invalid:9002
+auth:
+  adminPassword: ci-fixture-not-for-use
+  jwtSecret: ci-fixture-not-for-use

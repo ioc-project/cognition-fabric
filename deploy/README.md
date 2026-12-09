@@ -10,6 +10,9 @@ Git, [Go Task v3](https://taskfile.dev/docs/installation), Docker with Compose
 The HTTP examples use curl; generating `NEXTAUTH_SECRET` uses OpenSSL. To run
 the NOA sample as well, follow its additional
 [Python, uv and Proxy prerequisites](../docs/site/getting-started/quickstart.md#prerequisites).
+Kubernetes install of the database, Management, CFN, UI, and optional Template
+CE uses Helm 3.18.4 and kubectl; see [`helm/`](helm/README.md). SCOPE is a
+separate Helm chart.
 
 1. Copy the root environment template:
    ```bash
@@ -61,6 +64,36 @@ To change the CE or enforcement flavor, run `task deploy:down` before bringing
 the deployment back up with the new selection.
 
 SCOPE normalization needs no LLM credentials. On-demand API metrics may require them.
+
+### Kubernetes (Helm)
+
+Helm charts live in [`helm/`](helm/README.md). `task cluster:up` creates a kind
+cluster with the host-native `kindest/node` image (it ignores Compose
+`DOCKER_DEFAULT_PLATFORM`); `task cluster:down` deletes it. Skip `cluster:up` if you already use
+Docker Desktop Kubernetes or another cluster. `task helm:up` installs
+`ioc-scale-db`, then `cf-mgmt`, then `cfn`, then `cf-ui` as four Helm
+releases (not the umbrella). Optional `task helm:template-ce:up` installs
+the sample Template CE as a fifth, standalone release. SCOPE is a separate
+Helm chart (SCOPE repository), not this umbrella. Compose remains the path
+for the Demo CE and Enforcement. Helm Postgres also hosts `cognition_store`
+for an in-cluster SCOPE API.
+
+Stop Compose Management, UI, and CFN before port-forwarding in-cluster
+ports 9000, 9001, and 9002 (Compose CFN also holds 9003):
+
+```bash
+docker stop ioc-scale-cf-mgmt-svc ioc-scale-cf-mgmt-plane-ui ioc-scale-cfn-svc
+task helm:pf
+```
+
+Then open http://localhost:9001. The UI pod uses `http://cf-mgmt:9000`;
+Management uses `http://cfn:9002`. Host NOA also needs
+`kubectl port-forward svc/cfn 9003:9003` and, with in-cluster SCOPE,
+`kubectl -n scope port-forward svc/scope-otel-collector 4318:4318`.
+UI-only (Compose Management) is `task helm:ui:up` with
+`HELM_MGMT_INTERNAL_URL`. On kind that must be an IPv4 host IP
+(`getent ahostsv4`); `host.docker.internal` is not in pod DNS.
+Leftover Compose CFN uses `HELM_CFN_URL` the same way.
 
 ### Deployment commands
 

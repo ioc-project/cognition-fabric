@@ -288,6 +288,278 @@ tasks:
         fi
         bash scripts/run-stack.sh "$action"
 
+  cluster:up:
+    desc: Create a kind cluster for local helm:up
+    cmds:
+      - |
+        set -e
+        # Root .env sets DOCKER_DEFAULT_PLATFORM for Compose (often linux/amd64).
+        # kind must use the host-native node image; qemu amd64 kubeadm init fails on arm64.
+        unset DOCKER_DEFAULT_PLATFORM DOCKER_PLATFORM
+        name="${KIND_CLUSTER_NAME:-cognition-fabric}"
+        image="${KIND_NODE_IMAGE:-kindest/node:v1.37.0}"
+        case "$(uname -m)" in
+          arm64|aarch64) platform=linux/arm64 ;;
+          x86_64|amd64) platform=linux/amd64 ;;
+          *)
+            printf '%s\n' "unsupported host architecture: $(uname -m)" >&2
+            exit 2
+            ;;
+        esac
+        if kind get clusters | grep -Fxq "$name"; then
+          printf '%s\n' "kind cluster $name already exists"
+        else
+          docker pull --platform "$platform" "$image"
+          kind create cluster --name "$name" --image "$image" --wait 60s
+        fi
+        kind export kubeconfig --name "$name"
+
+  cluster:down:
+    desc: Delete the kind cluster created by cluster:up
+    cmds:
+      - |
+        set -e
+        name="${KIND_CLUSTER_NAME:-cognition-fabric}"
+        if kind get clusters | grep -Fxq "$name"; then
+          kind delete cluster --name "$name"
+        else
+          printf '%s\n' "kind cluster $name does not exist"
+        fi
+
+  helm:lint:
+    desc: Lint the CF Helm charts
+    cmds:
+      - helm lint deploy/helm/cognition-fabric/charts/ioc-scale-db -f deploy/helm/ci/ioc-scale-db.yaml
+      - helm lint deploy/helm/cognition-fabric/charts/cf-mgmt -f deploy/helm/ci/cf-mgmt.yaml
+      - helm lint deploy/helm/cognition-fabric/charts/cfn -f deploy/helm/ci/cfn.yaml
+      - helm lint deploy/helm/cognition-fabric/charts/cf-ui -f deploy/helm/ci/cf-ui.yaml
+      - helm lint deploy/helm/cognition-fabric -f deploy/helm/ci/cognition-fabric.yaml
+      - helm lint deploy/helm/template-ce -f deploy/helm/ci/template-ce.yaml
+
+  helm:db:up:
+    desc: Install the ioc-scale-db Helm release into the current kube-context
+    cmds:
+      - |
+        set -e
+        if [ -z "${IOC_SCALE_DB_USER:-}" ] || [ -z "${IOC_SCALE_DB_PASSWORD:-}" ]; then
+          printf '%s\n' 'IOC_SCALE_DB_USER and IOC_SCALE_DB_PASSWORD must be set (root .env)' >&2
+          exit 2
+        fi
+        tag="${IOC_SCALE_DB_TAG:-0.2.0}"
+        pull_policy=IfNotPresent
+        if [ "$tag" = latest ]; then
+          pull_policy=Always
+        fi
+        helm upgrade --install "${HELM_DB_RELEASE:-ioc-scale-db}" deploy/helm/cognition-fabric/charts/ioc-scale-db \
+          --namespace "${HELM_NAMESPACE:-default}" \
+          --create-namespace \
+          --wait \
+          --timeout 10m \
+          --set-string "image.repository=${CF_REGISTRY:-ghcr.io/ioc-project}/ioc-scale-db" \
+          --set-string "image.tag=${tag}" \
+          --set-string "image.pullPolicy=${pull_policy}" \
+          --set-string "auth.username=${IOC_SCALE_DB_USER}" \
+          --set-string "auth.password=${IOC_SCALE_DB_PASSWORD}"
+
+  helm:mgmt:up:
+    desc: Install the cf-mgmt Helm release (run helm:db:up first)
+    cmds:
+      - |
+        set -e
+        if [ -z "${IOC_SCALE_DB_USER:-}" ] || [ -z "${IOC_SCALE_DB_PASSWORD:-}" ]; then
+          printf '%s\n' 'IOC_SCALE_DB_USER and IOC_SCALE_DB_PASSWORD must be set (root .env)' >&2
+          exit 2
+        fi
+        if [ -z "${ADMIN_USER_PASSWORD:-}" ]; then
+          printf '%s\n' 'ADMIN_USER_PASSWORD must be set (root .env)' >&2
+          exit 2
+        fi
+        if [ -z "${JWT_SECRET_KEY:-}" ]; then
+          printf '%s\n' 'JWT_SECRET_KEY must be set (root .env)' >&2
+          exit 2
+        fi
+        tag="${CF_MGMT_SVC_TAG:-latest}"
+        pull_policy=IfNotPresent
+        if [ "$tag" = latest ]; then
+          pull_policy=Always
+        fi
+        helm upgrade --install "${HELM_MGMT_RELEASE:-cf-mgmt}" deploy/helm/cognition-fabric/charts/cf-mgmt \
+          --namespace "${HELM_NAMESPACE:-default}" \
+          --create-namespace \
+          --wait \
+          --timeout 10m \
+          --set-string "image.repository=${CF_REGISTRY:-ghcr.io/ioc-project}/ioc-scale-cf-mgmt-svc" \
+          --set-string "image.tag=${tag}" \
+          --set-string "image.pullPolicy=${pull_policy}" \
+          --set-string "postgres.host=${HELM_POSTGRES_HOST:-ioc-scale-db}" \
+          --set-string "postgres.username=${IOC_SCALE_DB_USER}" \
+          --set-string "postgres.password=${IOC_SCALE_DB_PASSWORD}" \
+          --set-string "auth.adminPassword=${ADMIN_USER_PASSWORD}" \
+          --set-string "auth.jwtSecret=${JWT_SECRET_KEY}" \
+          --set-string "cfn.url=${HELM_CFN_URL:-http://cfn:9002}"
+
+  helm:cfn:up:
+    desc: Install the cfn Helm release (run helm:db:up and helm:mgmt:up first)
+    cmds:
+      - |
+        set -e
+        if [ -z "${IOC_SCALE_DB_USER:-}" ] || [ -z "${IOC_SCALE_DB_PASSWORD:-}" ]; then
+          printf '%s\n' 'IOC_SCALE_DB_USER and IOC_SCALE_DB_PASSWORD must be set (root .env)' >&2
+          exit 2
+        fi
+        tag="${CFN_SVC_TAG:-latest}"
+        pull_policy=IfNotPresent
+        if [ "$tag" = latest ]; then
+          pull_policy=Always
+        fi
+        mgmt_url="${HELM_MGMT_INTERNAL_URL:-http://cf-mgmt:9000}"
+        helm upgrade --install "${HELM_CFN_RELEASE:-cfn}" deploy/helm/cognition-fabric/charts/cfn \
+          --namespace "${HELM_NAMESPACE:-default}" \
+          --create-namespace \
+          --wait \
+          --timeout 10m \
+          --set-string "image.repository=${CF_REGISTRY:-ghcr.io/ioc-project}/ioc-scale-cfn-svc" \
+          --set-string "image.tag=${tag}" \
+          --set-string "image.pullPolicy=${pull_policy}" \
+          --set-string "postgres.host=${HELM_POSTGRES_HOST:-ioc-scale-db}" \
+          --set-string "postgres.username=${IOC_SCALE_DB_USER}" \
+          --set-string "postgres.password=${IOC_SCALE_DB_PASSWORD}" \
+          --set-string "mgmt.url=${mgmt_url}" \
+          --set-string "cfn.name=${CFN_NAME:-My Cognition Fabric Node}"
+
+  helm:ui:up:
+    desc: Install the cf-ui Helm release into the current kube-context
+    cmds:
+      - |
+        set -e
+        if [ -z "${NEXTAUTH_SECRET:-}" ]; then
+          printf '%s\n' 'NEXTAUTH_SECRET must be set (root .env)' >&2
+          exit 2
+        fi
+        tag="${CF_UI_TAG:-latest}"
+        pull_policy=IfNotPresent
+        if [ "$tag" = latest ]; then
+          pull_policy=Always
+        fi
+        internal_url="${HELM_MGMT_INTERNAL_URL:-http://cf-mgmt:9000}"
+        helm upgrade --install "${HELM_UI_RELEASE:-cf-ui}" deploy/helm/cognition-fabric/charts/cf-ui \
+          --namespace "${HELM_NAMESPACE:-default}" \
+          --create-namespace \
+          --wait \
+          --timeout 180s \
+          --set-string "image.repository=${CF_REGISTRY:-ghcr.io/ioc-project}/ioc-scale-cf-ui" \
+          --set-string "image.tag=${tag}" \
+          --set-string "image.pullPolicy=${pull_policy}" \
+          --set-string "mgmt.internalUrl=${internal_url}" \
+          --set-string "mgmt.publicUrl=${HELM_MGMT_PUBLIC_URL:-http://localhost:9000}" \
+          --set-string "auth.url=${NEXTAUTH_URL:-http://localhost:9001}" \
+          --set-string "auth.secret=${NEXTAUTH_SECRET}"
+
+  helm:template-ce:up:
+    desc: Install the Template CE Helm release (run helm:cfn:up first; not part of helm:up)
+    cmds:
+      - |
+        set -e
+        tag="${CF_TEMPLATE_CE_TAG:-latest}"
+        pull_policy=IfNotPresent
+        if [ "$tag" = latest ]; then
+          pull_policy=Always
+        fi
+        cfn_url="${HELM_TEMPLATE_CE_CFN_URL:-http://cfn:9002}"
+        helm upgrade --install "${HELM_TEMPLATE_CE_RELEASE:-template-ce}" deploy/helm/template-ce \
+          --namespace "${HELM_NAMESPACE:-default}" \
+          --create-namespace \
+          --wait \
+          --timeout 180s \
+          --set-string "image.repository=${CF_REGISTRY:-ghcr.io/ioc-project}/ioc-scale-cf-demo-ce/template-ce" \
+          --set-string "image.tag=${tag}" \
+          --set-string "image.pullPolicy=${pull_policy}" \
+          --set-string "cfn.url=${cfn_url}" \
+          --set-string "ce.name=${TEMPLATE_CE_NAME:-template-ce}" \
+          --set-string "ce.decision=${TEMPLATE_CE_DECISION:-allow}" \
+          --set-string "cognitionStore.url=${HELM_COGNITION_STORE_URL:-}"
+
+  helm:up:
+    desc: Install db, Management, CFN, and UI Helm releases (sequential)
+    cmds:
+      - task: helm:db:up
+      - task: helm:mgmt:up
+      - task: helm:cfn:up
+      - task: helm:ui:up
+
+  helm:db:down:
+    desc: Uninstall the ioc-scale-db Helm release
+    cmds:
+      - helm uninstall "${HELM_DB_RELEASE:-ioc-scale-db}" --namespace "${HELM_NAMESPACE:-default}" --ignore-not-found
+
+  helm:mgmt:down:
+    desc: Uninstall the cf-mgmt Helm release
+    cmds:
+      - helm uninstall "${HELM_MGMT_RELEASE:-cf-mgmt}" --namespace "${HELM_NAMESPACE:-default}" --ignore-not-found
+
+  helm:cfn:down:
+    desc: Uninstall the cfn Helm release
+    cmds:
+      - helm uninstall "${HELM_CFN_RELEASE:-cfn}" --namespace "${HELM_NAMESPACE:-default}" --ignore-not-found
+
+  helm:ui:down:
+    desc: Uninstall the cf-ui Helm release
+    cmds:
+      - helm uninstall "${HELM_UI_RELEASE:-cf-ui}" --namespace "${HELM_NAMESPACE:-default}" --ignore-not-found
+
+  helm:template-ce:down:
+    desc: Uninstall the Template CE Helm release
+    cmds:
+      - helm uninstall "${HELM_TEMPLATE_CE_RELEASE:-template-ce}" --namespace "${HELM_NAMESPACE:-default}" --ignore-not-found
+
+  helm:down:
+    desc: Uninstall Template CE (if present), UI, CFN, Management, and db Helm releases
+    cmds:
+      - task: helm:template-ce:down
+      - task: helm:ui:down
+      - task: helm:cfn:down
+      - task: helm:mgmt:down
+      - task: helm:db:down
+      - helm uninstall "${HELM_RELEASE:-cognition-fabric}" --namespace "${HELM_NAMESPACE:-default}" --ignore-not-found
+
+  helm:db:pf:
+    desc: Port-forward svc/ioc-scale-db to localhost:5456 (stop Compose ioc-scale-db first if it holds 5456)
+    cmds:
+      - kubectl --namespace "${HELM_NAMESPACE:-default}" port-forward svc/ioc-scale-db "${IOC_SCALE_DB_PORT:-5456}":5432
+
+  helm:mgmt:pf:
+    desc: Port-forward svc/cf-mgmt to localhost:9000 (stop Compose Management first if it holds 9000)
+    cmds:
+      - kubectl --namespace "${HELM_NAMESPACE:-default}" port-forward svc/cf-mgmt 9000:9000
+
+  helm:cfn:pf:
+    desc: Port-forward svc/cfn to localhost:9002 (stop Compose CFN first if it holds 9002)
+    cmds:
+      - kubectl --namespace "${HELM_NAMESPACE:-default}" port-forward svc/cfn 9002:9002
+
+  helm:ui:pf:
+    desc: Port-forward svc/cf-ui to localhost:9001 (stop Compose UI first if it holds 9001)
+    cmds:
+      - kubectl --namespace "${HELM_NAMESPACE:-default}" port-forward svc/cf-ui 9001:9001
+
+  helm:template-ce:pf:
+    desc: Port-forward svc/template-ce health to localhost:8082 (stop Compose Template CE first if it holds 8082)
+    cmds:
+      - kubectl --namespace "${HELM_NAMESPACE:-default}" port-forward svc/template-ce 8082:8081
+
+  helm:pf:
+    desc: Port-forward Management :9000, UI :9001, and CFN :9002 (stop Compose mgmt+ui+cfn first)
+    cmds:
+      - |
+        set -e
+        ns="${HELM_NAMESPACE:-default}"
+        kubectl --namespace "$ns" port-forward svc/cf-mgmt 9000:9000 &
+        mgmt_pid=$!
+        kubectl --namespace "$ns" port-forward svc/cfn 9002:9002 &
+        cfn_pid=$!
+        trap 'kill "$mgmt_pid" "$cfn_pid" 2>/dev/null || true' EXIT
+        kubectl --namespace "$ns" port-forward svc/cf-ui 9001:9001
+
   infra:up:
     desc: Start Postgres and SCOPE infrastructure; start the MAS/proxy after onboarding
     silent: true

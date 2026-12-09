@@ -1,0 +1,65 @@
+# Copyright 2026 Cisco Systems, Inc. and its affiliates
+#
+# SPDX-License-Identifier: Apache-2.0
+
+# Secrets and postgres.host / cfn.url are required at install. Do not put
+# passwords here; pass them with --set-string / a local values file /
+# existingSecret.
+
+replicaCount: 1
+
+image:
+  repository: ghcr.io/ioc-project/ioc-scale-cf-mgmt-svc
+  tag: latest
+  pullPolicy: IfNotPresent
+
+imagePullSecrets: []
+nameOverride: ""
+fullnameOverride: ""
+
+service:
+  type: ClusterIP
+  port: 9000
+
+postgres:
+  host: ""
+  port: 5432
+  database: cfn_mgmt
+  username: ""
+  password: ""
+
+cfn:
+  url: ""
+
+auth:
+  adminPassword: ""
+  jwtSecret: ""
+  existingSecret: ""
+
+logLevel: INFO
+serviceName: ioc-scale-cf-mgmt-svc
+applicationVersion: dev
+cfnDevMode: ""
+
+ceProbe:
+  intervalSeconds: 2
+  timeoutSeconds: 1
+  offlineThresholdSeconds: 6
+
+resources: {}
+
+podSecurityContext:
+  runAsNonRoot: true
+  fsGroup: 1001
+
+securityContext:
+  runAsUser: 1001
+  runAsNonRoot: true
+  allowPrivilegeEscalation: false
+  capabilities:
+    drop:
+      - ALL
+
+nodeSelector: {}
+tolerations: []
+affinity: {}

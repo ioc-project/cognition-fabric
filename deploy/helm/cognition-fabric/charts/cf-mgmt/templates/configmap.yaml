@@ -1,0 +1,26 @@
+{{/*
+Copyright 2026 Cisco Systems, Inc. and its affiliates
+
+SPDX-License-Identifier: Apache-2.0
+*/}}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "cf-mgmt.fullname" . }}
+  labels:
+    {{- include "cf-mgmt.labels" . | nindent 4 }}
+data:
+  SERVICE_NAME: {{ .Values.serviceName | quote }}
+  APPLICATION_VERSION: {{ .Values.applicationVersion | quote }}
+  LOG_LEVEL: {{ .Values.logLevel | quote }}
+  PORT: {{ .Values.service.port | quote }}
+  POSTGRES_HOST: {{ required "postgres.host is required" .Values.postgres.host | quote }}
+  POSTGRES_PORT: {{ .Values.postgres.port | quote }}
+  POSTGRES_DB: {{ .Values.postgres.database | quote }}
+  CFN_SVC_URL: {{ required "cfn.url is required (Management -> CFN)" .Values.cfn.url | quote }}
+  CE_PROBE_INTERVAL_SECONDS: {{ .Values.ceProbe.intervalSeconds | quote }}
+  CE_PROBE_TIMEOUT_SECONDS: {{ .Values.ceProbe.timeoutSeconds | quote }}
+  CE_OFFLINE_THRESHOLD_SECONDS: {{ .Values.ceProbe.offlineThresholdSeconds | quote }}
+  {{- if .Values.cfnDevMode }}
+  CFN_DEV_MODE: {{ .Values.cfnDevMode | quote }}
+  {{- end }}
