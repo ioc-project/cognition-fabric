@@ -7,9 +7,7 @@ import {NextResponse} from 'next/server';
 function durationSeconds(value: string | undefined, fallback: number): number {
   const seconds = Number(value?.trim() || String(fallback));
   // Browser timers use a signed 32-bit millisecond delay.
-  return Number.isSafeInteger(seconds) && seconds >= 0 && seconds <= Math.floor(2_147_483_647 / 1000)
-    ? seconds
-    : fallback;
+  return Number.isSafeInteger(seconds) && seconds >= 0 && seconds <= Math.floor(2_147_483_647 / 1000) ? seconds : fallback;
 }
 
 /**
