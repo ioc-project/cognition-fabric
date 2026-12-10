@@ -144,9 +144,10 @@ export CF_MAS_API="$CF_API/workspaces/$CF_WS_ID/multi-agentic-systems/$CF_MAS_ID
 curl --fail "$CF_MAS_API"
 ```
 
-Agent IDs below are the exact, case-sensitive MAS runtime `agent_id` values,
-not the CF-generated storage UUID. MCP selectors use the server's `id` from
-that final MAS GET, not a tool name, server name or URL.
+That final MAS GET exposes each agent's runtime `agent_id` and CF-generated
+`cf_agent_id` UUID. Assignment agent selectors use `cf_agent_id`; group membership
+and initial onboarding use case-sensitive runtime `agent_id` values. MCP selectors
+use the server's `id`, not a tool name, server name or URL.
 
 Initial MAS POST optionally accepts `agent_policy_groups`, as the create example
 above shows. Entries use the same group write fields below. The list is limited
@@ -195,15 +196,23 @@ MAS policy-activation list.
 {
   "policy_id":"replace-with-CF_POLICY_ID",
   "protocol":"a2a",
-  "source":{"type":"agent","agent_id":"a"},
-  "destination":{"type":"agent","agent_id":"b"},
+  "source":{"type":"agent","cf_agent_id":"11111111-1111-4111-8111-111111111111"},
+  "destination":{"type":"agent","cf_agent_id":"22222222-2222-4222-8222-222222222222"},
   "coverage":"any",
   "enabled":true,
   "exception_to_assignment_id":null
 }
 ```
 
-Use real UUIDs in the placeholders. A direct agent assignment does not create
+Replace the example agent UUIDs with the actual `cf_agent_id` values from the
+MAS inventory and use the returned policy UUID. The same agent selector applies
+to source, A2A destination and exceptions. Legacy `agent_id` selectors, invalid
+UUIDs and references outside this MAS are rejected with 422. Assignment reads
+return the same CF UUIDs; existing database references already use these IDs and
+require no migration. Group `members` and GetDisposition retain runtime IDs.
+Run compatible Management, CFN and UI builds for this selector contract.
+
+A direct agent assignment does not create
 a hidden group. To use several agents, reference a reusable group with
 `{"type":"group","group_id":"<group UUID>"}`. To select all registered
 same-type endpoints within this MAS, use `{"type":"any"}`. Arrays of agents
@@ -330,9 +339,10 @@ agent groups. Group/assignment dialogs save independently of MAS metadata.
 
 Assignment create/edit dialogs provide Form and JSON modes. Paste one
 `PolicyAssignmentWrite` object (as in the assignment example above), using the
-ID lookup/copy controls for the policy, groups, MCP servers and parent assignment.
+ID lookup/copy controls for the policy, CF agent UUIDs, groups, MCP servers and parent assignment.
 The page supplies workspace/MAS and the assignment URL; omit server IDs and audit
-metadata from the body. Direct agent selectors use runtime IDs. Both modes use
+metadata from the body. Direct agent selectors use `cf_agent_id` UUIDs; the
+reference lookup shows readable agent names/runtime IDs while copying CF UUIDs. Both modes use
 the same POST/PUT and retain failed drafts. Edit starts with all existing editable
 fields; PUT replacement resets omitted coverage/enabled to defaults and an omitted
 or null parent to a root. Only submit deliberate changes. JSON arrays/bulk imports

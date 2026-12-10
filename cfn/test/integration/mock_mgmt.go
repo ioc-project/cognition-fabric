@@ -410,7 +410,7 @@ func (m *mockMgmt) handleGetMAS(w http.ResponseWriter, r *http.Request) {
 		"id": ids.masID, "workspace_id": ids.workspaceID, "name": fixtureMASName, "cognition_engines": engines,
 	}
 	if r.URL.Query().Get("include_policy_context") == "true" {
-		response["agents"] = []any{map[string]any{"agent_id": "agent-src"}, map[string]any{"agent_id": "agent-dst"}}
+		response["agents"] = []any{map[string]any{"agent_id": "agent-src", "cf_agent_id": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"}, map[string]any{"agent_id": "agent-dst", "cf_agent_id": "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"}}
 		response["mcp_servers"] = []any{}
 		response["policy_context"] = map[string]any{"schema_version": "1", "mas_id": ids.masID, "policies": []any{}, "groups": []any{}, "assignments": []any{}}
 	}

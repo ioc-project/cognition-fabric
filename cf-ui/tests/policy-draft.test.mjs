@@ -23,6 +23,7 @@ const {
   parseAssignmentDraft,
   validateAssignment,
   policyWrite,
+  GroupWriteSchema,
   OnboardingGroupsSchema,
   policyFieldErrors,
   clearPolicyFieldError
@@ -31,17 +32,18 @@ const {collectPages} = sourceModule('../src/lib/policy-pagination.ts');
 const id = '11111111-1111-4111-8111-111111111111';
 const groupId = '22222222-2222-4222-8222-222222222222';
 const parentId = '33333333-3333-4333-8333-333333333333';
+const cfAgentId = '44444444-4444-4444-8444-444444444444';
 const request = {
   ...assignmentWrite(),
   policy_id: id,
   coverage: 'response',
   enabled: false,
   source: {type: 'group', group_id: groupId},
-  destination: {type: 'agent', agent_id: 'callee'},
+  destination: {type: 'agent', cf_agent_id: cfAgentId},
   exception_to_assignment_id: parentId
 };
 
-test('edit JSON retains group IDs, disabled state, response coverage and parent without sending read metadata', () => {
+test('edit JSON retains CF agent UUIDs, group IDs, disabled state, response coverage and parent without sending read metadata', () => {
   const saved = {...request, id: groupId, mas_id: 'mas', updated_at: 'timestamp', created_by: 'owner'};
   const editable = assignmentWrite(saved);
   assert.deepEqual(editable, request);
@@ -59,7 +61,7 @@ test('invalid JSON, selectors and write fields never produce a writable body', (
     JSON.stringify({...request, protocol: 'mcp'}),
     JSON.stringify({...request, coverage: 'both'}),
     JSON.stringify({...request, source: {type: 'mcp_server', mcp_server_id: id}}),
-    JSON.stringify({...request, destination: {type: 'agent', agent_id: '\ud800'}})
+    JSON.stringify({...request, destination: {type: 'agent', cf_agent_id: '\ud800'}})
   ]) {
     assert.throws(() => parseAssignment(value));
   }
@@ -68,6 +70,32 @@ test('invalid JSON, selectors and write fields never produce a writable body', (
     type: 'mcp_server',
     mcp_server_id: id
   });
+});
+test('agent assignment endpoints accept CF UUIDs and reject missing, malformed and incorrectly typed references', () => {
+  for (const endpoint of ['source', 'destination']) {
+    const body = {...request, [endpoint]: {type: 'agent', cf_agent_id: cfAgentId}};
+    assert.deepEqual(validateAssignment(body), body);
+    assert.deepEqual(parseAssignment(JSON.stringify(body)), body);
+    for (const value of [undefined, '', 'callee', `${cfAgentId}x`, null, 7, {}, []]) {
+      assert.throws(() => validateAssignment({...body, [endpoint]: {type: 'agent', cf_agent_id: value}}));
+    }
+  }
+});
+test('legacy runtime agent selectors are retained as drafts and cannot pass Save, including alongside a valid CF UUID', () => {
+  for (const endpoint of ['source', 'destination']) {
+    for (const selector of [
+      {type: 'agent', agent_id: 'callee'},
+      {type: 'agent', agent_id: cfAgentId},
+      {type: 'agent', cf_agent_id: cfAgentId, agent_id: 'callee'}
+    ]) {
+      const body = {...request, [endpoint]: selector};
+      const draft = parseAssignmentDraft(JSON.stringify(body));
+      assert.deepEqual(draft, body);
+      assert.deepEqual(JSON.parse(JSON.stringify(draft)), body);
+      assert.throws(() => validateAssignment(draft));
+      assert.throws(() => parseAssignment(JSON.stringify(draft)), /Unrecognized/);
+    }
+  }
 });
 test('switching editors accepts untouched create and exception drafts while Save still rejects them', () => {
   for (const draft of [assignmentWrite(), {...assignmentWrite(), exception_to_assignment_id: parentId}]) {
@@ -78,7 +106,8 @@ test('switching editors accepts untouched create and exception drafts while Save
 test('incomplete endpoint selections and unsupported values survive editor round trips', () => {
   for (const draft of [
     {},
-    {policy_id: '', source: {type: 'agent', agent_id: ''}},
+    {policy_id: '', source: {type: 'agent', cf_agent_id: ''}},
+    {...request, source: {type: 'agent', cf_agent_id: '44444444-'}},
     {...request, destination: {type: 'group', group_id: ''}},
     {...request, protocol: 'future', coverage: 'future', future: {keep: [false, null]}, source: {type: 'future', extra: 'keep'}},
     {...request, readonly: true},
@@ -107,7 +136,7 @@ test('unsafe JSON shapes stay in JSON mode rather than reaching controls or bein
     ...[
       {...request, source: null},
       {...request, destination: []},
-      {...request, source: {type: 'agent', agent_id: 7}},
+      ...[null, 7, false, {}, []].map((cf_agent_id) => ({...request, source: {type: 'agent', cf_agent_id}})),
       {...request, enabled: 'false'},
       {...request, policy_id: null}
     ].map((value) => JSON.stringify(value))
@@ -119,7 +148,7 @@ test('switch errors identify syntax or the unsafe field while confirming that JS
   assert.throws(() => parseAssignmentDraft('{'), /Assignment:.*\nYour JSON has been kept\./);
   for (const [field, draft] of [
     ['source', {...request, source: null}],
-    ['source.agent_id', {...request, source: {type: 'agent', agent_id: 7}}],
+    ['source.cf_agent_id', {...request, source: {type: 'agent', cf_agent_id: 7}}],
     ['enabled', {...request, enabled: 'false'}],
     ['policy_id', {...request, policy_id: null}]
   ]) {
@@ -153,6 +182,15 @@ test('onboarding group input is bounded and unique', () => {
     Array.from({length: 129}, (_, i) => ({name: String(i)}))
   ])
     assert.equal(OnboardingGroupsSchema.safeParse(value).success, false);
+});
+test('group edits and onboarding keep runtime agent IDs as members', () => {
+  const group = {name: 'Runtime agents', members: ['caller', 'callee']};
+  assert.deepEqual(GroupWriteSchema.parse(group), group);
+  assert.deepEqual(OnboardingGroupsSchema.parse([group]), [group]);
+  for (const member of [{cf_agent_id: cfAgentId}, {agent_id: 'caller'}]) {
+    assert.equal(GroupWriteSchema.safeParse({...group, members: [member]}).success, false);
+    assert.equal(OnboardingGroupsSchema.safeParse([{...group, members: [member]}]).success, false);
+  }
 });
 test('option pagination includes the final page and rejects incomplete or changing collections', async () => {
   const calls = [];
@@ -188,6 +226,19 @@ test('required form feedback uses human field names instead of schema paths', ()
   assert.equal(errors.name, 'Name is required');
   assert.equal(errors.policy_id, 'Policy is required');
   assert.equal(errors.source, 'Source is required');
+});
+
+test('invalid agent reference feedback names the CF agent UUID for each endpoint', () => {
+  const body = {...request, source: {type: 'agent', cf_agent_id: 'caller'}, destination: {type: 'agent', cf_agent_id: 'callee'}};
+  const errors = policyFieldErrors(
+    [
+      {path: ['source', 'cf_agent_id'], message: 'Invalid uuid'},
+      {path: ['destination', 'cf_agent_id'], message: 'Invalid uuid'}
+    ],
+    body
+  );
+  assert.equal(errors.source, 'Select a valid CF agent UUID for the source');
+  assert.equal(errors.destination, 'Select a valid CF agent UUID for the destination');
 });
 
 test('correcting a field clears only its diagnostic, including endpoint selections', () => {

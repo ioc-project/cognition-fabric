@@ -19,8 +19,11 @@ import (
 const policyID = "11111111-1111-4111-8111-111111111111"
 const groupID = "22222222-2222-4222-8222-222222222222"
 const serverID = "33333333-3333-4333-8333-333333333333"
+const cfAgentAID = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
+const cfAgentBID = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"
+const cfAgentCID = "cccccccc-cccc-4ccc-8ccc-cccccccccccc"
 
-var agentInventory = json.RawMessage(`[{"agent_id":"a","cf_agent_id":"storage-only"},{"agent_id":"b"},{"agent_id":"c"}]`)
+var agentInventory = json.RawMessage(`[{"agent_id":"a","cf_agent_id":"` + cfAgentAID + `"},{"agent_id":"b","cf_agent_id":"` + cfAgentBID + `"},{"agent_id":"c","cf_agent_id":"` + cfAgentCID + `"}]`)
 var serverInventory = json.RawMessage(`[{"id":"` + serverID + `"}]`)
 
 func definition() map[string]any {
@@ -68,7 +71,7 @@ func TestCoverageMatrixAndEndpointBounds(t *testing.T) {
 				if (got.Status == "matched") != want {
 					t.Fatalf("selection=%v want match=%v", got, want)
 				}
-				for _, endpoints := range [][2]string{{"absent", "b"}, {"a", "absent"}, {"storage-only", "b"}, {serverID, "b"}, {"a", serverID}, {"", "b"}} {
+				for _, endpoints := range [][2]string{{"absent", "b"}, {"a", "absent"}, {cfAgentAID, "b"}, {serverID, "b"}, {"a", serverID}, {"", "b"}} {
 					if got := s.Select(2, direction, endpoints[0], endpoints[1]); got.Status != "none" {
 						t.Fatalf("unregistered/type-mismatched endpoints matched: %v", got)
 					}
@@ -115,12 +118,101 @@ func TestGroupCrossProductAndMCP(t *testing.T) {
 	}
 }
 
+func TestDirectAndGroupSelectorsMatchRuntimeEndpoints(t *testing.T) {
+	for _, sourceType := range []string{"agent", "group"} {
+		for _, destinationType := range []string{"agent", "group"} {
+			t.Run(sourceType+"/"+destinationType, func(t *testing.T) {
+				row := rule(1, "any")
+				row["source"] = map[string]any{"type": "agent", "cf_agent_id": cfAgentAID}
+				row["destination"] = map[string]any{"type": "agent", "cf_agent_id": cfAgentBID}
+				if sourceType == "group" {
+					row["source"] = map[string]any{"type": "group", "group_id": groupID}
+				}
+				if destinationType == "group" {
+					row["destination"] = map[string]any{"type": "group", "group_id": groupID}
+				}
+				doc := document(row)
+				doc["groups"] = []any{map[string]any{"name": "Pair", "id": groupID, "mas_id": "mas", "members": []string{"a", "b"}}}
+				snapshot := decode(t, doc)
+				for _, source := range []string{"a", "b", "c", cfAgentAID, cfAgentBID} {
+					for _, destination := range []string{"a", "b", "c", cfAgentAID, cfAgentBID} {
+						wantSource := source == "a" || sourceType == "group" && source == "b"
+						wantDestination := destination == "b" || destinationType == "group" && destination == "a"
+						if got := snapshot.Select(2, 1, source, destination); (got.Status == "matched") != (wantSource && wantDestination) {
+							t.Fatalf("%s -> %s: %v", source, destination, got)
+						}
+					}
+				}
+			})
+		}
+	}
+	mcp := rule(1, "any")
+	mcp["protocol"] = "mcp"
+	mcp["source"] = map[string]any{"type": "agent", "cf_agent_id": cfAgentAID}
+	mcp["destination"] = map[string]any{"type": "mcp_server", "mcp_server_id": serverID}
+	snapshot := decode(t, document(mcp))
+	for _, source := range []string{"a", "b", cfAgentAID} {
+		if got := snapshot.Select(3, 2, source, serverID); (got.Status == "matched") != (source == "a") {
+			t.Fatal(source, got)
+		}
+	}
+}
+
+func TestAgentUUIDAndRuntimeNamespacesRemainSeparate(t *testing.T) {
+	// The first agent's runtime ID is the second agent's CF UUID. A direct
+	// selector must resolve its declared CF identity exactly once.
+	agents := json.RawMessage(`[{"cf_agent_id":"` + cfAgentAID + `","agent_id":"` + cfAgentBID + `"},{"cf_agent_id":"` + cfAgentBID + `","agent_id":"b"}]`)
+	row := rule(1, "any")
+	row["source"] = map[string]any{"type": "agent", "cf_agent_id": cfAgentAID}
+	row["destination"] = map[string]any{"type": "agent", "cf_agent_id": cfAgentBID}
+	snapshot, err := Decode("mas", raw(t, document(row)), agents, serverInventory)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, endpoints := range [][2]string{{cfAgentBID, "b"}, {cfAgentAID, "b"}, {"b", cfAgentBID}, {cfAgentBID, cfAgentBID}, {strings.ToUpper(cfAgentBID), "b"}} {
+		want := endpoints == [2]string{cfAgentBID, "b"}
+		if got := snapshot.Select(2, 2, endpoints[0], endpoints[1]); (got.Status == "matched") != want {
+			t.Fatalf("%v: %v", endpoints, got)
+		}
+	}
+	// A runtime ID that happens to be a UUID cannot establish a CF identity.
+	row["source"] = map[string]any{"type": "agent", "cf_agent_id": cfAgentCID}
+	unknownCF := json.RawMessage(`[{"cf_agent_id":"` + cfAgentAID + `","agent_id":"` + cfAgentCID + `"},{"cf_agent_id":"` + cfAgentBID + `","agent_id":"b"}]`)
+	if _, err := Decode("mas", raw(t, document(row)), unknownCF, serverInventory); err == nil {
+		t.Fatal("runtime UUID was accepted as an unknown CF identity")
+	}
+}
+
+func TestGroupAndDirectExceptionContainmentUsesRuntimeIdentities(t *testing.T) {
+	for _, groupIsParent := range []bool{false, true} {
+		parent, child := rule(1, "any"), rule(2, "response")
+		parent["source"] = map[string]any{"type": "agent", "cf_agent_id": cfAgentAID}
+		child["source"] = map[string]any{"type": "group", "group_id": groupID}
+		if groupIsParent {
+			parent["source"], child["source"] = child["source"], parent["source"]
+		}
+		child["exception_to_assignment_id"] = parent["id"]
+		doc := document(parent, child)
+		group := map[string]any{"name": "Singleton", "id": groupID, "mas_id": "mas", "members": []string{"a"}}
+		doc["groups"] = []any{group}
+		if got := decode(t, doc).Select(2, 2, "a", "b"); len(got.Policies) != 1 || len(got.Policies[0].Exceptions) != 1 {
+			t.Fatal(got)
+		}
+		if !groupIsParent {
+			group["members"] = []string{"a", "b"}
+			if _, err := Decode("mas", raw(t, doc), agentInventory, serverInventory); err == nil {
+				t.Fatal("group exception widened a direct CF UUID selector")
+			}
+		}
+	}
+}
+
 func TestExceptionsOrderAndNoPolicyDeduplication(t *testing.T) {
 	parent := rule(2, "any")
 	child := rule(3, "response")
 	child["exception_to_assignment_id"] = parent["id"]
-	child["source"] = map[string]any{"type": "agent", "agent_id": "a"}
-	child["destination"] = map[string]any{"type": "agent", "agent_id": "b"}
+	child["source"] = map[string]any{"type": "agent", "cf_agent_id": cfAgentAID}
+	child["destination"] = map[string]any{"type": "agent", "cf_agent_id": cfAgentBID}
 	other := rule(1, "any")
 	s := decode(t, document(child, parent, other))
 	for _, direction := range []cev1.Direction{0, 1, 2} {
@@ -241,7 +333,10 @@ func TestInvalidContextIsNeverEmptySelection(t *testing.T) {
 			d["assignments"].([]map[string]any)[0]["source"] = map[string]any{"type": "group", "group_id": groupID}
 		},
 		"unknown direct agent": func(d map[string]any) {
-			d["assignments"].([]map[string]any)[0]["source"] = map[string]any{"type": "agent", "agent_id": "foreign"}
+			d["assignments"].([]map[string]any)[0]["source"] = map[string]any{"type": "agent", "cf_agent_id": serverID}
+		},
+		"CF UUID is not a group runtime member": func(d map[string]any) {
+			d["groups"] = []any{map[string]any{"name": "Pair", "id": groupID, "mas_id": "mas", "members": []string{cfAgentAID}}}
 		},
 		"orphan": func(d map[string]any) {
 			d["assignments"].([]map[string]any)[0]["exception_to_assignment_id"] = rule(2, "any")["id"]
@@ -259,7 +354,7 @@ func TestInvalidContextIsNeverEmptySelection(t *testing.T) {
 		},
 		"widened endpoints": func(d map[string]any) {
 			a, b := rule(1, "any"), rule(2, "any")
-			a["source"] = map[string]any{"type": "agent", "agent_id": "a"}
+			a["source"] = map[string]any{"type": "agent", "cf_agent_id": cfAgentAID}
 			b["exception_to_assignment_id"] = a["id"]
 			d["assignments"] = []any{a, b}
 		},
@@ -294,10 +389,77 @@ func TestInvalidContextIsNeverEmptySelection(t *testing.T) {
 			t.Fatal("invalid raw context accepted")
 		}
 	}
-	for _, inventory := range []json.RawMessage{nil, json.RawMessage(`null`), json.RawMessage(`[{"agent_id":"a"},{"agent_id":"a"}]`), json.RawMessage(`[{"cf_agent_id":"a"}]`)} {
-		if _, err := Decode("mas", raw(t, document(rule(1, "any"))), inventory, serverInventory); err == nil {
-			t.Fatal("bad inventory accepted")
+}
+
+func TestAgentSelectorRequiresOnlyCanonicalCFUUID(t *testing.T) {
+	selectors := map[string]map[string]any{
+		"legacy runtime selector": {"type": "agent", "agent_id": "a"},
+		"legacy UUID selector":    {"type": "agent", "agent_id": cfAgentAID},
+		"mixed selector":          {"type": "agent", "cf_agent_id": cfAgentAID, "agent_id": "a"},
+		"mixed null selector":     {"type": "agent", "cf_agent_id": cfAgentAID, "agent_id": nil},
+		"missing CF UUID":         {"type": "agent"},
+		"null CF UUID":            {"type": "agent", "cf_agent_id": nil},
+		"numeric CF UUID":         {"type": "agent", "cf_agent_id": 42},
+		"empty CF UUID":           {"type": "agent", "cf_agent_id": ""},
+		"runtime ID":              {"type": "agent", "cf_agent_id": "a"},
+		"uppercase UUID":          {"type": "agent", "cf_agent_id": strings.ToUpper(cfAgentAID)},
+		"compact UUID":            {"type": "agent", "cf_agent_id": strings.ReplaceAll(cfAgentAID, "-", "")},
+		"URN UUID":                {"type": "agent", "cf_agent_id": "urn:uuid:" + cfAgentAID},
+		"foreign CF UUID":         {"type": "agent", "cf_agent_id": serverID},
+		"any with CF UUID":        {"type": "any", "cf_agent_id": cfAgentAID},
+	}
+	for name, selector := range selectors {
+		for _, endpoint := range []string{"source", "destination"} {
+			t.Run(name+"/"+endpoint, func(t *testing.T) {
+				row := rule(1, "any")
+				row[endpoint] = selector
+				if _, err := Decode("mas", raw(t, document(row)), agentInventory, serverInventory); err == nil {
+					t.Fatal("invalid selector accepted", selector)
+				}
+			})
 		}
+	}
+}
+
+func TestCompleteAgentInventoryMustHaveUniqueCoherentIdentities(t *testing.T) {
+	valid := `{"cf_agent_id":"` + cfAgentAID + `","agent_id":"a"}`
+	cases := map[string]string{
+		"absent":                    ``,
+		"null":                      `null`,
+		"object":                    `{}`,
+		"null row":                  `[null]`,
+		"missing CF UUID":           `[{"agent_id":"a"}]`,
+		"missing runtime ID":        `[{"cf_agent_id":"` + cfAgentAID + `"}]`,
+		"non UUID CF identity":      `[{"cf_agent_id":"a","agent_id":"a"}]`,
+		"null CF identity":          `[{"cf_agent_id":null,"agent_id":"a"}]`,
+		"numeric CF identity":       `[{"cf_agent_id":42,"agent_id":"a"}]`,
+		"uppercase CF UUID":         `[{"cf_agent_id":"` + strings.ToUpper(cfAgentAID) + `","agent_id":"a"}]`,
+		"compact CF UUID":           `[{"cf_agent_id":"` + strings.ReplaceAll(cfAgentAID, "-", "") + `","agent_id":"a"}]`,
+		"URN CF UUID":               `[{"cf_agent_id":"urn:uuid:` + cfAgentAID + `","agent_id":"a"}]`,
+		"duplicate CF UUID":         `[` + valid + `,{"cf_agent_id":"` + cfAgentAID + `","agent_id":"b"}]`,
+		"duplicate runtime ID":      `[` + valid + `,{"cf_agent_id":"` + cfAgentBID + `","agent_id":"a"}]`,
+		"duplicate CF identity key": `[{"cf_agent_id":"` + cfAgentAID + `","cf_agent_id":"` + cfAgentBID + `","agent_id":"a"}]`,
+		"duplicate runtime key":     `[{"cf_agent_id":"` + cfAgentAID + `","agent_id":"a","agent_id":"b"}]`,
+		"malformed unused row":      `[` + valid + `,{"cf_agent_id":"broken","agent_id":"unused"}]`,
+		"foreign MAS row":           `[{"cf_agent_id":"` + cfAgentAID + `","agent_id":"a","mas_id":"other"}]`,
+		"null MAS identity":         `[{"cf_agent_id":"` + cfAgentAID + `","agent_id":"a","mas_id":null}]`,
+	}
+	for name, inventory := range cases {
+		t.Run(name, func(t *testing.T) {
+			if _, err := Decode("mas", raw(t, document(rule(1, "any"))), json.RawMessage(inventory), serverInventory); err == nil {
+				t.Fatal("invalid inventory accepted")
+			}
+		})
+	}
+	for _, runtimeID := range []string{`""`, `"\ud800"`, `"\u0000"`, `null`, `42`} {
+		inventory := json.RawMessage(`[{"cf_agent_id":"` + cfAgentAID + `","agent_id":` + runtimeID + `}]`)
+		if _, err := Decode("mas", raw(t, document(rule(1, "any"))), inventory, serverInventory); err == nil {
+			t.Fatal("malformed runtime identity accepted", runtimeID)
+		}
+	}
+	owned := json.RawMessage(`[{"cf_agent_id":"` + cfAgentAID + `","agent_id":"a","mas_id":"mas"}]`)
+	if _, err := Decode("mas", raw(t, document(rule(1, "any"))), owned, serverInventory); err != nil {
+		t.Fatal("explicit matching MAS inventory rejected", err)
 	}
 }
 
@@ -338,7 +500,7 @@ func TestCrossTypeIDOverlapUsesExplicitProtocol(t *testing.T) {
 func TestInventoryOpaqueJSONIsNotConvertedToStruct(t *testing.T) {
 	// Native configuration has different numeric constraints than policy bodies.
 	hugeInteger := strings.Repeat("9", 401)
-	agents := json.RawMessage(`[{"agent_id":"a","config":{"opaque":` + hugeInteger + `}},{"agent_id":"b"}]`)
+	agents := json.RawMessage(`[{"agent_id":"a","cf_agent_id":"` + cfAgentAID + `","config":{"opaque":` + hugeInteger + `}},{"agent_id":"b","cf_agent_id":"` + cfAgentBID + `"}]`)
 	servers := json.RawMessage(`[{"id":"` + serverID + `","config":{"opaque":` + hugeInteger + `}}]`)
 	snapshot, err := Decode("mas", raw(t, document(rule(1, "any"))), agents, servers)
 	if err != nil {
@@ -348,7 +510,7 @@ func TestInventoryOpaqueJSONIsNotConvertedToStruct(t *testing.T) {
 		t.Fatal(got)
 	}
 	for _, id := range []string{`"\ud800"`, `"\u0000"`, `null`, `42`} {
-		invalid := json.RawMessage(`[{"agent_id":` + id + `}]`)
+		invalid := json.RawMessage(`[{"cf_agent_id":"` + cfAgentAID + `","agent_id":` + id + `}]`)
 		if _, err := Decode("mas", raw(t, document(rule(1, "any"))), invalid, servers); err == nil {
 			t.Fatal("malformed identity accepted", id)
 		}
@@ -358,14 +520,18 @@ func TestInventoryOpaqueJSONIsNotConvertedToStruct(t *testing.T) {
 func TestAssignmentScopePreservesDeclaredSelectorsAndGroupName(t *testing.T) {
 	row := rule(1, "response")
 	row["source"] = map[string]any{"type": "group", "group_id": groupID}
-	row["destination"] = map[string]any{"type": "agent", "agent_id": "b"}
+	row["destination"] = map[string]any{"type": "agent", "cf_agent_id": cfAgentBID}
 	doc := document(row)
 	group := map[string]any{"id": groupID, "mas_id": "mas", "name": "Original team", "members": []string{"a"}}
 	doc["groups"] = []any{group}
 	snapshot := decode(t, doc)
 	scope, ok := snapshot.AssignmentScope(row["id"].(string))
-	if !ok || scope.PolicyID != policyID || scope.Protocol != "a2a" || scope.Coverage != "response" || scope.Source != (SelectorSnapshot{Type: "group", GroupID: groupID, GroupName: "Original team"}) || scope.Destination != (SelectorSnapshot{Type: "agent", AgentID: "b"}) {
+	if !ok || scope.PolicyID != policyID || scope.Protocol != "a2a" || scope.Coverage != "response" || scope.Source != (SelectorSnapshot{Type: "group", GroupID: groupID, GroupName: "Original team"}) || scope.Destination != (SelectorSnapshot{Type: "agent", CFAgentID: cfAgentBID}) {
 		t.Fatalf("unexpected scope: %+v", scope)
+	}
+	encoded := string(raw(t, scope.Destination))
+	if encoded != `{"type":"agent","cf_agent_id":"`+cfAgentBID+`"}` {
+		t.Fatal("declared selector identity changed in audit snapshot", encoded)
 	}
 	group["name"] = "Renamed team"
 	next := decode(t, doc)

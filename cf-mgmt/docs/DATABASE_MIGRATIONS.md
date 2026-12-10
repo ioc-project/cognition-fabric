@@ -215,10 +215,13 @@ existing MAS-details representation is unchanged in this stage.
    Do not stamp, reset, or automatically downgrade the shared database to bypass
    a preflight rejection.
 
-The new key is output-only in the API. Requests continue to identify agents by
-the MAS URL and runtime `agent_id`; supplying a `cf_agent_id` does not select or
-rename a record. Omitting `agent_id` keeps the existing generated-ID behavior.
-There are no CE protobuf or NOA changes in this stage.
+The new key is output-only in MAS create/update APIs. Those requests continue to
+identify agents by the MAS URL and runtime `agent_id`; supplying a `cf_agent_id`
+does not select or rename an agent record there. Omitting `agent_id` keeps the
+existing generated-ID behavior. Policy assignment selectors reference this key
+as input through their dedicated APIs; see the
+[policy assignment contract](../../api/mgmt/docs/POLICIES.md#assignments-and-exceptions).
+There are no CE protobuf or NOA changes in this agent-storage migration stage.
 
 ### Manual verification
 

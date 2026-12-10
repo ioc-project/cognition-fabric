@@ -172,13 +172,15 @@ export function PolicyField({
   children,
   required = false,
   name,
-  inline = false
+  inline = false,
+  helpText
 }: {
   label: string;
   children: ReactNode;
   required?: boolean;
   name?: string;
   inline?: boolean;
+  helpText?: string;
 }) {
   const id = useId();
   const errors = useContext(PolicyFieldErrors);
@@ -196,10 +198,15 @@ export function PolicyField({
         aria-required={required || undefined}
         aria-invalid={Boolean(error)}
         data-invalid={error ? 'true' : undefined}
-        aria-describedby={error ? `${id}-error` : undefined}
+        aria-describedby={[helpText ? `${id}-help` : '', error ? `${id}-error` : ''].filter(Boolean).join(' ') || undefined}
       >
         {children}
       </Slot>
+      {helpText && (
+        <p id={`${id}-help`} className="text-sm text-muted-foreground">
+          {helpText}
+        </p>
+      )}
       {error && (
         <p id={`${id}-error`} className="text-xs text-destructive !text-red-600 dark:!text-red-400">
           {error}
@@ -217,7 +224,9 @@ export function PolicySelect({
   emptyLabel,
   disabled = false,
   required = false,
-  name
+  name,
+  helpText,
+  wrapOptions = false
 }: {
   label: string;
   value: string;
@@ -228,12 +237,15 @@ export function PolicySelect({
   disabled?: boolean;
   required?: boolean;
   name?: string;
+  helpText?: string;
+  wrapOptions?: boolean;
 }) {
   const busy = useContext(PolicyFormBusy);
   const changed = useContext(PolicyFieldChange);
   let clear = '__clear__';
   while (clear === value || options.some((option) => option.value === clear)) clear += '_';
   const known = !value || options.some((option) => option.value === value);
+  const selectedLabel = options.find((option) => option.value === value)?.label ?? `Unavailable: ${value}`;
   return (
     <Select
       value={value || ''}
@@ -245,17 +257,17 @@ export function PolicySelect({
       }}
       disabled={disabled || busy}
     >
-      <PolicyField label={label} required={required} name={name}>
-        <SelectTrigger aria-label={label}>
-          <SelectValue placeholder={placeholder} />
+      <PolicyField label={label} required={required} name={name} helpText={helpText}>
+        <SelectTrigger aria-label={label} title={wrapOptions && value ? selectedLabel : undefined}>
+          <SelectValue placeholder={placeholder}>{wrapOptions && value ? selectedLabel : undefined}</SelectValue>
         </SelectTrigger>
       </PolicyField>
-      <SelectContent className="z-[300]">
+      <SelectContent className={wrapOptions ? 'z-[300] max-w-[calc(100vw-2rem)]' : 'z-[300]'}>
         {emptyLabel && <SelectItem value={clear}>{emptyLabel}</SelectItem>}
         {!known && <SelectItem value={value}>Unavailable: {value}</SelectItem>}
         {options.map((option) => (
           <SelectItem key={option.value} value={option.value}>
-            {option.label}
+            {wrapOptions ? <span className="block whitespace-normal [overflow-wrap:anywhere]">{option.label}</span> : option.label}
           </SelectItem>
         ))}
         {!options.length && !emptyLabel && <div className="py-2 px-2 text-sm text-muted-foreground">No options available</div>}

@@ -121,7 +121,7 @@ class AnySelector(BaseModel):
 class AgentSelector(BaseModel):
     model_config = ConfigDict(extra="forbid")
     type: Literal["agent"]
-    agent_id: AgentID
+    cf_agent_id: UUID
 
 
 class GroupSelector(BaseModel):

@@ -68,14 +68,14 @@ func TestGetDispositionProtocolInference(t *testing.T) {
 			defer closeCE()
 			mas := map[string]any{
 				"id": "mas-123", "workspace_id": "ws-test-123",
-				"agents":      []map[string]any{{"agent_id": "agent-target", "cf_agent_id": "storage-id"}},
+				"agents":      []map[string]any{{"agent_id": "agent-target", "cf_agent_id": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"}},
 				"mcp_servers": []map[string]any{{"id": serverID}},
 				"cognition_engines": []map[string]any{{
 					"ce_id": "test-ce", "ce_type": "CASA", "enabled": !tc.disabled, "status": "online", "enforcing_url": addr,
 				}},
 			}
 			if tc.badInventory {
-				mas["agents"] = []map[string]any{{"agent_id": "agent-target"}, {"agent_id": 42}}
+				mas["agents"] = []map[string]any{{"agent_id": "agent-target", "cf_agent_id": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"}, {"agent_id": 42, "cf_agent_id": "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"}}
 			}
 			if tc.missingInventory {
 				mas["mcp_servers"] = nil
@@ -165,7 +165,7 @@ func TestAppendAuditPreservesProducerProtocol(t *testing.T) {
 	record.DestinationAgentId = "agent-target"
 	mas := map[string]any{
 		"id": record.MasId, "workspace_id": "ws-test-123",
-		"agents": []map[string]any{{"agent_id": "agent-target"}}, "mcp_servers": []any{},
+		"agents": []map[string]any{{"agent_id": "agent-target", "cf_agent_id": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"}}, "mcp_servers": []any{},
 	}
 	var paths []string
 	cleanup, _ := setupTestEnvRecording(t, mas, &paths)

@@ -92,8 +92,8 @@ export function MultiSelect({
           contentClassName
         )}
         align={align}
-        onOpenAutoFocus={(event) => {
-          if (searchPlaceholder) {
+        onFocus={(event) => {
+          if (searchPlaceholder && event.target === event.currentTarget) {
             event.preventDefault();
             searchRef.current?.focus();
           }

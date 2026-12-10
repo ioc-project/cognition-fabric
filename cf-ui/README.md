@@ -211,6 +211,12 @@ are in the same tab. The Policies tab badge shows the assignment total, includin
 exceptions, using the same nonzero-count convention as the other tabs. Select a
 row to inspect it; use its Actions menu to edit,
 delete or add an exception. Exception rows follow their parent assignment.
+In the assignment editor, **Parent assignment (optional)** selects the existing
+assignment that this assignment is an exception to. Leave it empty for an
+independent assignment. Options identify the policy, source, destination, protocol
+and coverage; disabled parents are marked. A parent can have several exception
+assignments, while each exception selects one parent. Identical option summaries
+also show their full assignment UUID to distinguish otherwise identical scopes.
 Assign a policy to one agent, a group or any registered
 source, then an A2A agent/group/any or MCP server/any destination. Each assignment
 selects one protocol. Named groups use an agent multi-select with search inside
@@ -224,7 +230,10 @@ copy icon to copy the displayed JSON.
 
 Assignment and exception dialogs support **Form / JSON** for both create and
 update. JSON edits one [assignment request](../api/mgmt/docs/POLICIES.md#assignments-and-exceptions)
-at a time; look up/copy existing IDs in the editor. It supplies no MAS or assignment
+at a time; look up/copy existing IDs in the editor. Agent selectors use
+`cf_agent_id` CF UUIDs. The reference lookup identifies these as CF agent UUIDs,
+shows readable names/runtime IDs and copies the UUID; group membership still uses
+runtime IDs. It supplies no MAS or assignment
 ID in the body. Both modes share a draft. Switching accepts incomplete fields
 and preserves unsupported fields; Save validates the complete request. Malformed
 JSON or field types the form cannot display stay in the JSON editor with an

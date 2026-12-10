@@ -11,8 +11,15 @@ export type PolicyWrite = components['schemas']['PolicyWrite'];
 export type AgentPolicyGroup = components['schemas']['AgentPolicyGroupRead'];
 export type GroupWrite = components['schemas']['AgentPolicyGroupWrite'];
 export type PolicyAssignment = components['schemas']['PolicyAssignmentRead'];
-export type AssignmentWrite = components['schemas']['PolicyAssignmentWrite'];
+// The API accepts omitted defaults; generated types mark defaulted fields required.
+type GeneratedAssignmentWrite = components['schemas']['PolicyAssignmentWrite'];
+export type AssignmentWrite = Omit<GeneratedAssignmentWrite, 'coverage' | 'enabled'> &
+  Partial<Pick<GeneratedAssignmentWrite, 'coverage' | 'enabled'>>;
 export type Selector = AssignmentWrite['source'];
+
+function assignmentBody(body: AssignmentWrite): GeneratedAssignmentWrite {
+  return {...body, coverage: body.coverage ?? 'any', enabled: body.enabled ?? true};
+}
 
 function result<T>({data, error}: {data?: T; error?: unknown}): T {
   if (error) throw error;
@@ -95,7 +102,7 @@ export const policyApi = {
     return result(
       await apiClient.POST('/api/workspaces/{workspace_id}/multi-agentic-systems/{mas_id}/policy-assignments', {
         params: {path: {workspace_id, mas_id}},
-        body
+        body: assignmentBody(body)
       })
     );
   },
@@ -103,7 +110,7 @@ export const policyApi = {
     return result(
       await apiClient.PUT('/api/workspaces/{workspace_id}/multi-agentic-systems/{mas_id}/policy-assignments/{assignment_id}', {
         params: {path: {workspace_id, mas_id, assignment_id}},
-        body
+        body: assignmentBody(body)
       })
     );
   },

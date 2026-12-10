@@ -176,6 +176,44 @@ func TestBudgetEncodingFailureAndTerminalFallback(t *testing.T) {
 	}
 }
 
+func TestPolicySelectionAuditPreservesDeclaredCFAgentUUIDs(t *testing.T) {
+	const policyID = "11111111-1111-4111-8111-111111111111"
+	const assignmentID = "22222222-2222-4222-8222-222222222222"
+	const sourceID = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
+	const destinationID = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"
+	definition, err := structpb.NewStruct(map[string]any{"id": policyID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	scope := policy.AssignmentScope{
+		PolicyID: policyID, Protocol: "a2a", Coverage: "response",
+		Source:      policy.SelectorSnapshot{Type: "agent", CFAgentID: sourceID},
+		Destination: policy.SelectorSnapshot{Type: "agent", CFAgentID: destinationID},
+	}
+	selection := &cev1.PolicySelection{SchemaVersion: "1", Status: "matched", Policies: []*cev1.PolicyApplication{{AssignmentId: assignmentID, Coverage: "response", Policy: definition}}}
+	info := &DispositionInformation{SourceAgentID: "runtime-a", DestinationID: "runtime-b", DestinationAgentID: "runtime-b"}
+	if err := info.CapturePolicySelection(selection, func(string) (policy.AssignmentScope, bool) { return scope, true }); err != nil {
+		t.Fatal(err)
+	}
+	scope.Source.CFAgentID = destinationID
+	encoded, err := json.Marshal(info)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, expected := range []string{
+		`"source":{"type":"agent","cf_agent_id":"` + sourceID + `"}`,
+		`"destination":{"type":"agent","cf_agent_id":"` + destinationID + `"}`,
+		`"source_agent_id":"runtime-a"`, `"destination_id":"runtime-b"`, `"destination_agent_id":"runtime-b"`,
+	} {
+		if !strings.Contains(string(encoded), expected) {
+			t.Fatalf("missing declared selector or runtime metadata %s: %s", expected, encoded)
+		}
+	}
+	if strings.Contains(string(encoded), `"agent_id"`) {
+		t.Fatalf("direct selector was serialized under the runtime identity key: %s", encoded)
+	}
+}
+
 // A delivered envelope and its audit must not retain shared mutable data or
 // silently omit identifiers when the independent selection budget is exceeded.
 func TestPolicySelectionAuditSnapshotAndBounds(t *testing.T) {

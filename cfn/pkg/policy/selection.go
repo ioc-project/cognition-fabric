@@ -34,10 +34,10 @@ const (
 var ErrContext = errors.New("missing, incompatible or invalid management policy context")
 
 type selector struct {
-	Type    string `json:"type"`
-	AgentID string `json:"agent_id"`
-	GroupID string `json:"group_id"`
-	MCPID   string `json:"mcp_server_id"`
+	Type      string `json:"type"`
+	CFAgentID string `json:"cf_agent_id"`
+	GroupID   string `json:"group_id"`
+	MCPID     string `json:"mcp_server_id"`
 }
 type assignment struct {
 	ID          string   `json:"id"`
@@ -75,7 +75,7 @@ func (s *selector) UnmarshalJSON(raw []byte) error {
 	switch value.Type {
 	case "any":
 	case "agent":
-		required = "agent_id"
+		required = "cf_agent_id"
 	case "group":
 		required = "group_id"
 	case "mcp_server":
@@ -101,7 +101,7 @@ func (s *selector) UnmarshalJSON(raw []byte) error {
 // group's membership list. GroupName remains useful after the group is deleted.
 type SelectorSnapshot struct {
 	Type        string `json:"type"`
-	AgentID     string `json:"agent_id,omitempty"`
+	CFAgentID   string `json:"cf_agent_id,omitempty"`
 	GroupID     string `json:"group_id,omitempty"`
 	GroupName   string `json:"group_name,omitempty"`
 	MCPServerID string `json:"mcp_server_id,omitempty"`
@@ -164,7 +164,7 @@ func Decode(masID string, raw, agentsJSON, serversJSON json.RawMessage) (*Snapsh
 	if json.Unmarshal(raw, &doc) != nil || doc.Version != "1" || doc.MASID != masID || doc.Policies == nil || doc.Groups == nil || doc.Assignments == nil || len(doc.Assignments) > MaxAssignments || len(doc.Policies) > MaxAssignments || len(doc.Groups) > 128 {
 		return nil, ErrContext
 	}
-	agents, err := inventory(agentsJSON, "agent_id")
+	agentRuntimeByCFID, agentRuntimeIDs, err := inventoryAgents(agentsJSON, masID)
 	if err != nil {
 		return nil, err
 	}
@@ -180,7 +180,7 @@ func Decode(masID string, raw, agentsJSON, serversJSON json.RawMessage) (*Snapsh
 		}
 		members := ids{}
 		for _, id := range g.Members {
-			if !agents[id] || members[id] {
+			if !agentRuntimeIDs[id] || members[id] {
 				return nil, ErrContext
 			}
 			members[id] = true
@@ -201,7 +201,7 @@ func Decode(masID string, raw, agentsJSON, serversJSON json.RawMessage) (*Snapsh
 		snapshot.policies[id] = definition
 	}
 	snapshotSelector := func(sel selector) SelectorSnapshot {
-		return SelectorSnapshot{Type: sel.Type, AgentID: sel.AgentID, GroupID: sel.GroupID, GroupName: groupNames[sel.GroupID], MCPServerID: sel.MCPID}
+		return SelectorSnapshot{Type: sel.Type, CFAgentID: sel.CFAgentID, GroupID: sel.GroupID, GroupName: groupNames[sel.GroupID], MCPServerID: sel.MCPID}
 	}
 	rows := map[string]assignment{}
 	for _, row := range doc.Assignments {
@@ -212,16 +212,16 @@ func Decode(masID string, raw, agentsJSON, serversJSON json.RawMessage) (*Snapsh
 			return nil, ErrContext
 		}
 		rows[row.ID] = row
-		src, err := expand(row.Source, agents, groups, false)
+		src, err := expand(row.Source, agentRuntimeIDs, agentRuntimeByCFID, groups, false)
 		if err != nil {
 			return nil, err
 		}
-		dstInventory := agents
+		dstInventory := agentRuntimeIDs
 		isMCP := row.Protocol == "mcp"
 		if isMCP {
 			dstInventory = servers
 		}
-		dst, err := expand(row.Destination, dstInventory, groups, isMCP)
+		dst, err := expand(row.Destination, dstInventory, agentRuntimeByCFID, groups, isMCP)
 		if err != nil {
 			return nil, err
 		}
@@ -246,49 +246,127 @@ func validID(value string) bool {
 	id, err := uuid.Parse(value)
 	return err == nil && id.String() == value
 }
-func inventory(raw json.RawMessage, key string) (ids, error) {
+
+type inventoryObject map[string]json.RawMessage
+
+func (row *inventoryObject) UnmarshalJSON(raw []byte) error {
+	decoder := json.NewDecoder(bytes.NewReader(raw))
+	if token, err := decoder.Token(); err != nil || token != json.Delim('{') {
+		return ErrContext
+	}
+	fields := inventoryObject{}
+	for decoder.More() {
+		token, err := decoder.Token()
+		if err != nil {
+			return ErrContext
+		}
+		key, ok := token.(string)
+		if !ok || fields[key] != nil {
+			return ErrContext
+		}
+		var value json.RawMessage
+		if decoder.Decode(&value) != nil {
+			return ErrContext
+		}
+		fields[key] = value
+	}
+	if token, err := decoder.Token(); err != nil || token != json.Delim('}') {
+		return ErrContext
+	}
+	*row = fields
+	return nil
+}
+
+func inventoryRows(raw json.RawMessage) ([]inventoryObject, error) {
 	// Project identities without converting unrelated rich metadata/config to
 	// Struct: that pre-existing contract permits JSON numbers beyond float64.
-	var rows []map[string]json.RawMessage
+	var rows []inventoryObject
 	if json.Unmarshal(raw, &rows) != nil || rows == nil {
 		return nil, ErrContext
 	}
+	return rows, nil
+}
+
+func inventoryIdentity(raw json.RawMessage) (string, error) {
+	value := new(structpb.Value)
+	if protojson.Unmarshal(raw, value) != nil {
+		return "", ErrContext
+	}
+	if _, ok := value.Kind.(*structpb.Value_StringValue); !ok {
+		return "", ErrContext
+	}
+	id := value.GetStringValue()
+	if id == "" || strings.ContainsRune(id, 0) {
+		return "", ErrContext
+	}
+	return id, nil
+}
+
+// Every agent must establish both identities before any selector can be used.
+// CF UUIDs and runtime IDs are separate namespaces, even when their text overlaps.
+func inventoryAgents(raw json.RawMessage, masID string) (map[string]string, ids, error) {
+	rows, err := inventoryRows(raw)
+	if err != nil {
+		return nil, nil, err
+	}
+	runtimeByCFID := map[string]string{}
+	runtimeIDs := ids{}
+	for _, row := range rows {
+		cfID, err := inventoryIdentity(row["cf_agent_id"])
+		if err != nil || !validID(cfID) || runtimeByCFID[cfID] != "" {
+			return nil, nil, ErrContext
+		}
+		runtimeID, err := inventoryIdentity(row["agent_id"])
+		if err != nil || runtimeIDs[runtimeID] {
+			return nil, nil, ErrContext
+		}
+		if rawMASID, present := row["mas_id"]; present {
+			owner, err := inventoryIdentity(rawMASID)
+			if err != nil || owner != masID {
+				return nil, nil, ErrContext
+			}
+		}
+		runtimeByCFID[cfID] = runtimeID
+		runtimeIDs[runtimeID] = true
+	}
+	return runtimeByCFID, runtimeIDs, nil
+}
+
+func inventory(raw json.RawMessage, key string) (ids, error) {
+	rows, err := inventoryRows(raw)
+	if err != nil {
+		return nil, err
+	}
 	result := ids{}
 	for _, row := range rows {
-		value := new(structpb.Value)
-		if protojson.Unmarshal(row[key], value) != nil {
-			return nil, ErrContext
-		}
-		if _, ok := value.Kind.(*structpb.Value_StringValue); !ok {
-			return nil, ErrContext
-		}
-		id := value.GetStringValue()
-		if id == "" || strings.ContainsRune(id, 0) || result[id] {
+		id, err := inventoryIdentity(row[key])
+		if err != nil || result[id] {
 			return nil, ErrContext
 		}
 		result[id] = true
 	}
 	return result, nil
 }
-func expand(s selector, inventory ids, groups map[string]ids, mcp bool) (ids, error) {
+func expand(s selector, inventory ids, agentRuntimeByCFID map[string]string, groups map[string]ids, mcp bool) (ids, error) {
 	switch s.Type {
 	case "any":
-		if s.AgentID != "" || s.GroupID != "" || s.MCPID != "" {
+		if s.CFAgentID != "" || s.GroupID != "" || s.MCPID != "" {
 			return nil, ErrContext
 		}
 		return inventory, nil
 	case "agent":
-		if mcp || s.GroupID != "" || s.MCPID != "" || !inventory[s.AgentID] {
+		runtimeID := agentRuntimeByCFID[s.CFAgentID]
+		if mcp || s.GroupID != "" || s.MCPID != "" || !validID(s.CFAgentID) || runtimeID == "" || !inventory[runtimeID] {
 			return nil, ErrContext
 		}
-		return ids{s.AgentID: true}, nil
+		return ids{runtimeID: true}, nil
 	case "group":
-		if mcp || s.AgentID != "" || s.MCPID != "" || groups[s.GroupID] == nil {
+		if mcp || s.CFAgentID != "" || s.MCPID != "" || groups[s.GroupID] == nil {
 			return nil, ErrContext
 		}
 		return groups[s.GroupID], nil
 	case "mcp_server":
-		if !mcp || s.AgentID != "" || s.GroupID != "" || !inventory[s.MCPID] {
+		if !mcp || s.CFAgentID != "" || s.GroupID != "" || !inventory[s.MCPID] {
 			return nil, ErrContext
 		}
 		return ids{s.MCPID: true}, nil

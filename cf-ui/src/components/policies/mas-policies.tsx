@@ -60,6 +60,10 @@ import {
 const coverageLabels = {any: 'All messages', request: 'Requests', response: 'Responses'};
 type Inventory = Pick<MultiAgenticSystem, 'agents' | 'mcp_servers'>;
 
+function agentLabel(agent: NonNullable<Inventory['agents']>[number]) {
+  return agent.name && agent.name !== agent.agent_id ? `${agent.name} (${agent.agent_id})` : agent.agent_id;
+}
+
 function EndpointEditor({
   label,
   value,
@@ -89,13 +93,13 @@ function EndpointEditor({
       ? groups.map((group) => ({value: group.id, label: group.name}))
       : value.type === 'mcp_server'
         ? (inventory.mcp_servers ?? []).map((server) => ({value: server.id, label: server.name}))
-        : (inventory.agents ?? []).map((agent) => ({value: agent.agent_id, label: agent.name || agent.agent_id}));
+        : (inventory.agents ?? []).map((agent) => ({value: agent.cf_agent_id, label: agentLabel(agent)}));
   const selected =
-    value.type === 'agent' ? value.agent_id : value.type === 'group' ? value.group_id : value.type === 'mcp_server' ? value.mcp_server_id : '';
+    value.type === 'agent' ? value.cf_agent_id : value.type === 'group' ? value.group_id : value.type === 'mcp_server' ? value.mcp_server_id : '';
   const hasSelection = Boolean(value.type && ['agent', 'group', 'mcp_server'].includes(value.type));
   const choose = (type: string, id = ''): Selector =>
     type === 'agent'
-      ? {type: 'agent', agent_id: id}
+      ? {type: 'agent', cf_agent_id: id}
       : type === 'group'
         ? {type: 'group', group_id: id}
         : type === 'mcp_server'
@@ -161,6 +165,14 @@ function AssignmentEditor({
       candidate.protocol === body.protocol &&
       (candidate.coverage === 'any' || candidate.coverage === (body.coverage ?? 'any'))
   );
+  const parentOptions = roots.map((root) => ({value: root.id, label: assignmentSummary(root, policies, mas, groups)}));
+  const parentLabelCounts = new Map<string, number>();
+  for (const {label} of parentOptions) parentLabelCounts.set(label, (parentLabelCounts.get(label) ?? 0) + 1);
+  for (const option of parentOptions) {
+    if ((parentLabelCounts.get(option.label) ?? 0) > 1) {
+      option.label += ` · Assignment ${option.value}`;
+    }
+  }
   const switchMode = (next: 'form' | 'json') => {
     if (next === mode) return;
     try {
@@ -215,16 +227,24 @@ function AssignmentEditor({
     }
   };
   const referenceSets = [
-    {label: 'Policies', items: policies.map((policy) => ({name: policy.name, id: policy.id}))},
-    {label: 'Agent groups', items: groups.map((group) => ({name: group.name, id: group.id}))},
-    {label: 'Agents', items: (mas.agents ?? []).map((agent) => ({name: agent.name || agent.agent_id, id: agent.agent_id}))},
-    {label: 'MCP servers', items: (mas.mcp_servers ?? []).map((server) => ({name: server.name, id: server.id}))},
+    {label: 'Policies', idLabel: 'Policy ID', items: policies.map((policy) => ({name: policy.name, id: policy.id}))},
+    {label: 'Agent groups', idLabel: 'Group ID', items: groups.map((group) => ({name: group.name, id: group.id}))},
+    {
+      label: 'Agents',
+      idLabel: 'CF agent UUID',
+      items: (mas.agents ?? []).map((agent) => ({
+        name: `${agent.name || 'Unnamed agent'} · Runtime agent ID: ${agent.agent_id}`,
+        id: agent.cf_agent_id
+      }))
+    },
+    {label: 'MCP servers', idLabel: 'MCP server ID', items: (mas.mcp_servers ?? []).map((server) => ({name: server.name, id: server.id}))},
     {
       label: 'Root assignments',
+      idLabel: 'Assignment ID',
       items: assignments
         .filter((assignment) => !assignment.exception_to_assignment_id && assignment.id !== row?.id)
         .map((assignment) => ({
-          name: `${policies.find((policy) => policy.id === assignment.policy_id)?.name ?? assignment.policy_id} · ${assignment.protocol} · ${coverageLabels[assignment.coverage ?? 'any']}`,
+          name: assignmentSummary(assignment, policies, mas, groups),
           id: assignment.id
         }))
     }
@@ -248,7 +268,7 @@ function AssignmentEditor({
           <p className="text-sm text-muted-foreground">
             Paste one assignment request body. This page supplies the MAS and assignment URL. Updates replace editable fields; omitted
             coverage/enabled reset to defaults, and an omitted or null parent makes a root. You can switch editors with an unfinished draft; complete
-            the required fields before saving.
+            the required fields before saving. Agent selectors use the CF agent UUID in cf_agent_id; runtime agent IDs remain group member references.
           </p>
           <JsonEditor id="assignment-json" label="Policy assignment JSON" disabled={busy} value={json} onChange={setJson} initialHeight={350} />
           <details className="text-sm">
@@ -259,7 +279,7 @@ function AssignmentEditor({
                 {set.items.map((item) => (
                   <div key={item.id} className="flex flex-wrap gap-2">
                     <span>{item.name}</span>
-                    <ResourceId id={item.id} label={set.label} />
+                    <ResourceId id={item.id} label={set.idLabel} />
                   </div>
                 ))}
               </div>
@@ -315,16 +335,15 @@ function AssignmentEditor({
             options={Object.entries(coverageLabels).map(([value, label]) => ({value, label}))}
           />
           <PolicySelect
-            label="Exception to"
+            label="Parent assignment (optional)"
             name="exception_to_assignment_id"
             value={body.exception_to_assignment_id ?? ''}
             onChange={(id) => setBody({...body, exception_to_assignment_id: id || null})}
-            placeholder="None — root assignment"
-            emptyLabel="None — root assignment"
-            options={roots.map((root) => ({
-              value: root.id,
-              label: `${policies.find((policy) => policy.id === root.policy_id)?.name ?? 'Unavailable policy'} · ${root.id.slice(0, 8)}`
-            }))}
+            placeholder="No parent — independent assignment"
+            emptyLabel="No parent — independent assignment"
+            helpText="Select a parent assignment to make this assignment an exception to it. Leave empty for an independent assignment. Each exception has one parent; a parent can have multiple exceptions."
+            options={parentOptions}
+            wrapOptions
           />
           <PolicyField label="Enabled" inline>
             <Switch
@@ -428,16 +447,24 @@ function endpointName(selector: Selector, mas: Inventory, groups: AgentPolicyGro
   if (selector.type === 'group') return `Group: ${groups.find((group) => group.id === selector.group_id)?.name ?? 'Unavailable'}`;
   if (selector.type === 'mcp_server')
     return mas.mcp_servers?.find((server) => server.id === selector.mcp_server_id)?.name ?? 'Unavailable MCP server';
-  return mas.agents?.find((agent) => agent.agent_id === selector.agent_id)?.name || selector.agent_id;
+  const agent = mas.agents?.find((agent) => agent.cf_agent_id === selector.cf_agent_id);
+  return agent ? agentLabel(agent) : selector.cf_agent_id;
 }
 function endpointId(selector: Selector) {
   return selector.type === 'agent'
-    ? selector.agent_id
+    ? selector.cf_agent_id
     : selector.type === 'group'
       ? selector.group_id
       : selector.type === 'mcp_server'
         ? selector.mcp_server_id
         : undefined;
+}
+
+function assignmentSummary(row: PolicyAssignment, policies: Policy[], mas: Inventory, groups: AgentPolicyGroup[]) {
+  const policy = policies.find((policy) => policy.id === row.policy_id)?.name ?? 'Unavailable policy';
+  const source = endpointName(row.source, mas, groups);
+  const destination = endpointName(row.destination, mas, groups, row.protocol === 'mcp');
+  return `${policy} · ${source} → ${destination} · ${row.protocol.toUpperCase()} · ${coverageLabels[row.coverage]}${row.enabled ? '' : ' · Disabled'}`;
 }
 
 function AssignmentDetails({
@@ -482,7 +509,7 @@ function AssignmentDetails({
           <InfoRow key={key} label={key === 'source' ? 'Source' : 'Destination'}>
             <div className="space-y-1 min-w-0">
               <span className="text-sm">{endpointName(row[key], mas, groups, key === 'destination' && row.protocol === 'mcp')}</span>
-              {endpointId(row[key]) && <ResourceId id={endpointId(row[key])!} label={`${key} ID`} />}
+              {endpointId(row[key]) && <ResourceId id={endpointId(row[key])!} label={row[key].type === 'agent' ? 'CF agent UUID' : `${key} ID`} />}
             </div>
           </InfoRow>
         ))}
@@ -496,7 +523,7 @@ function AssignmentDetails({
           <Badge variant={row.enabled ? 'info' : 'inactive'}>{row.enabled ? 'Enabled' : 'Disabled'}</Badge>
         </InfoRow>
         {row.exception_to_assignment_id && (
-          <InfoRow label="Exception to">
+          <InfoRow label="Parent assignment">
             <ResourceId id={row.exception_to_assignment_id} label="Parent assignment ID" />
           </InfoRow>
         )}
@@ -522,7 +549,7 @@ function GroupDetails({row, mas, onClose}: {row: AgentPolicyGroup; mas: MultiAge
               (row.members ?? []).map((id) => (
                 <div key={id} className="space-y-1">
                   <span className="text-sm">{mas.agents?.find((agent) => agent.agent_id === id)?.name || id}</span>
-                  <ResourceId id={id} label="Agent ID" />
+                  <ResourceId id={id} label="Runtime agent ID" />
                 </div>
               ))
             ) : (

@@ -22,7 +22,7 @@ const text = (min: number, max: number) =>
     .refine((value) => validText(value) && [...value].length >= min && [...value].length <= max, `Use ${min}–${max} valid text characters (no NUL).`);
 const selector = z.discriminatedUnion('type', [
   z.object({type: z.literal('any')}).strict(),
-  z.object({type: z.literal('agent'), agent_id: text(1, 255)}).strict(),
+  z.object({type: z.literal('agent'), cf_agent_id: z.string().uuid()}).strict(),
   z.object({type: z.literal('group'), group_id: z.string().uuid()}).strict(),
   z.object({type: z.literal('mcp_server'), mcp_server_id: z.string().uuid()}).strict()
 ]);
@@ -80,7 +80,7 @@ export function parseAssignment(text: string): AssignmentWrite {
 // Switching editors is not a Save. Require only shapes the form can display;
 // retain incomplete values and unsupported fields for validation on Save.
 const draftSelector = z
-  .object({type: z.string().optional(), agent_id: z.string().optional(), group_id: z.string().optional(), mcp_server_id: z.string().optional()})
+  .object({type: z.string().optional(), cf_agent_id: z.string().optional(), group_id: z.string().optional(), mcp_server_id: z.string().optional()})
   .passthrough();
 const AssignmentDraftSchema = z
   .object({
@@ -171,7 +171,9 @@ export function policyFieldErrors(issues: {path: (string | number)[]; message: s
               : key === 'protocol'
                 ? 'Select a supported protocol'
                 : key === 'source' || key === 'destination'
-                  ? `Check the ${label.toLowerCase()} selection`
+                  ? issue.path[1] === 'cf_agent_id'
+                    ? `Select a valid CF agent UUID for the ${label.toLowerCase()}`
+                    : `Check the ${label.toLowerCase()} selection`
                   : key === 'members'
                     ? 'Select each registered agent only once'
                     : key === 'coverage'

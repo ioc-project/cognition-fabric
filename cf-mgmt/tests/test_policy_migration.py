@@ -22,7 +22,11 @@ def test_policy_upgrade_preserves_inventory_and_seeds_once(legacy_database):  # 
     with engine.begin() as connection:
         assert connection.scalar(sa.text("SELECT version_num FROM alembic_version")) == "policy_management_0012"
         seeds = (
-            connection.execute(sa.text("SELECT id, name, readonly, effect, workspace_id FROM policy ORDER BY id"))
+            connection.execute(
+                sa.text(
+                    "SELECT id, name, readonly, effect, workspace_id, created_by, updated_by FROM policy ORDER BY id"
+                )
+            )
             .mappings()
             .all()
         )
@@ -31,6 +35,7 @@ def test_policy_upgrade_preserves_inventory_and_seeds_once(legacy_database):  # 
             "6ed85c24-a550-4dc0-b97a-d72122e41c02",
         ]
         assert all(row["readonly"] and row["effect"] == "deny" and row["workspace_id"] is None for row in seeds)
+        assert all(row["created_by"] == row["updated_by"] == "00000000-0000-0000-0000-000000000000" for row in seeds)
         assert next(c for c in sa.inspect(connection).get_columns("policy") if c["name"] == "workspace_id")["nullable"]
         assert any(
             fk["constrained_columns"] == ["workspace_id"] and fk["referred_table"] == "workspace"
@@ -64,4 +69,8 @@ def test_fresh_database_upgrade_to_policy_head(legacy_database):  # noqa: F811
     command.upgrade(config, "head")
     with engine.connect() as connection:
         assert connection.scalar(sa.text("SELECT count(*) FROM policy WHERE readonly")) == 2
+        actors = connection.execute(sa.text("SELECT created_by, updated_by FROM policy")).all()
+        assert all(
+            created_by == updated_by == "00000000-0000-0000-0000-000000000000" for created_by, updated_by in actors
+        )
         assert connection.scalar(sa.text("SELECT count(*) FROM policy_assignment")) == 0

@@ -143,28 +143,13 @@ def group_read(session, row):
     return AgentPolicyGroupRead(**fields, members=[item[0] for item in members])
 
 
-def assignment_agents(session, mas_id, rows):
-    identifiers = {
-        identity for row in rows for identity in (row.source_agent_id, row.destination_agent_id) if identity is not None
-    }
-    if not identifiers:
-        return {}
-    return {
-        agent.cf_agent_id: agent.agent_id
-        for agent in session.query(Agent).filter(
-            Agent.mas_id == mas_id,
-            Agent.cf_agent_id.in_(identifiers),
-        )
-    }
-
-
-def assignment_read(row, agents):
+def assignment_read(row):
 
     def selector(prefix):
         kind = getattr(row, f"{prefix}_type")
         result = {"type": kind}
         if kind == "agent":
-            result["agent_id"] = agents[getattr(row, f"{prefix}_agent_id")]
+            result["cf_agent_id"] = getattr(row, f"{prefix}_agent_id")
         elif kind == "group":
             result["group_id"] = getattr(row, f"{prefix}_group_id")
         elif kind == "mcp_server":
@@ -375,8 +360,7 @@ class PolicyService:
             if resource == "groups":
                 items = [group_read(session, row) for row in rows]
             else:
-                agents = assignment_agents(session, mas_id, rows)
-                items = [assignment_read(row, agents) for row in rows]
+                items = [assignment_read(row) for row in rows]
             return wrapper(total=total, **{field: items})
 
     def get_owned(self, workspace_id, mas_id, row_id, user, resource):
@@ -386,7 +370,7 @@ class PolicyService:
             row = owned_row(session, model, mas_id, row_id)
             if resource == "groups":
                 return group_read(session, row)
-            return assignment_read(row, assignment_agents(session, mas_id, [row]))
+            return assignment_read(row)
 
     def save_group(self, workspace_id, mas_id, data, user, group_id=None):
         with transaction(write=True) as session:
@@ -398,7 +382,11 @@ class PolicyService:
         if prefix == "destination":
             result["destination_mcp_server_id"] = None
         if selector.type == "agent":
-            agent = session.query(Agent).filter(Agent.mas_id == mas_id, Agent.agent_id == selector.agent_id).first()
+            agent = (
+                session.query(Agent)
+                .filter(Agent.mas_id == mas_id, Agent.cf_agent_id == str(selector.cf_agent_id))
+                .first()
+            )
             if not agent:
                 invalid("Selected agent is not registered in this MAS")
             result[f"{prefix}_agent_id"] = agent.cf_agent_id
@@ -473,7 +461,7 @@ class PolicyService:
                 touch(row, user["id"])
             session.flush()
             validate_policy_scopes(session, mas_id)
-            return assignment_read(row, assignment_agents(session, mas_id, [row]))
+            return assignment_read(row)
 
     def delete_owned(self, workspace_id, mas_id, row_id, user, resource):
         with transaction(write=True) as session:
@@ -546,7 +534,6 @@ def enforcement_context(session, mas_id):
     )
     for group_id, agent_id in member_rows:
         members[group_id].append(agent_id)
-    agents = assignment_agents(session, mas_id, assignments)
     return PolicyContextRead(
         mas_id=mas_id,
         policies=[policy_read(row) for row in policies],
@@ -557,5 +544,5 @@ def enforcement_context(session, mas_id):
             )
             for row in groups
         ],
-        assignments=[assignment_read(row, agents) for row in assignments],
+        assignments=[assignment_read(row) for row in assignments],
     )

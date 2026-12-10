@@ -35,7 +35,14 @@ MCP destination must be a registered MCP server ID. `any` is bounded by these
 inventories; unknown endpoints cannot match a wildcard. Agent groups are explicit
 sets of runtime `agent_id` values in this snapshot; an empty group matches none.
 Group endpoints match their cross product, without inventing agent lists on
-assignments. Direct selectors use exact runtime IDs, not CF storage UUIDs.
+assignments. Direct assignment selectors use `cf_agent_id` UUIDs. CFN resolves
+these through the same snapshot's agent inventory to match runtime request IDs;
+the two namespaces remain distinct even when a runtime ID looks like a UUID.
+Every agent inventory row must have a unique runtime `agent_id` and canonical CF
+UUID. Missing, malformed or duplicate identities invalidate the context. Incoming
+GetDisposition and outgoing Evaluate endpoint metadata continue to use runtime IDs.
+Management, CFN and UI must use compatible assignment-selector contracts; legacy
+`agent_id` assignment selectors are rejected rather than guessed or converted.
 
 | Assignment coverage | Unknown direction | Request | Response |
 | --- | --- | --- | --- |
@@ -121,7 +128,8 @@ custom CE with a larger receive limit might previously have accepted.
 CFN audit records `policy_selection` schema version, status and root/exception
 assignment and policy IDs from the prepared CE request. Each application also
 preserves its filtering `source`, `destination`, `protocol` and `coverage` from
-the same validated Management snapshot. Group selectors include `group_id` and
+the same validated Management snapshot. Agent selectors preserve `cf_agent_id`;
+group selectors include `group_id` and
 `group_name` at selection time. These fields survive later assignment/group edits
 or deletion without a live Management lookup. Actual request `direction` remains
 on the outer audit record; assignment `coverage` is `any`, `request` or `response`.

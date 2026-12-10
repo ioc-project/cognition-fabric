@@ -335,7 +335,8 @@ CFN adds `policy_selection` after preparing the CE request. It contains
 in the same form. Each application includes `assignment_id`, `policy_id`,
 `source`, `destination`, `protocol` and `coverage`. Source/destination retain
 the declared tagged selector (`any`, `agent`, `group`, or MCP destination
-`mcp_server`); group selectors add the historical `group_name` alongside
+`mcp_server`); agent selectors contain the declared `cf_agent_id` UUID, while
+the outer request source/destination remain runtime IDs. Group selectors add the historical `group_name` alongside
 `group_id`. Coverage is the assignment's `any`/`request`/`response` setting;
 actual request direction stays on the outer record.
 
@@ -347,7 +348,8 @@ Policy bodies, extensions, group membership lists and definition history remain
 excluded. A separate 512 KiB encoded-JSON budget covers at most 128 assignments,
 including worst-case escaped 255-character agent/group labels. Nothing is
 silently truncated. Older identifier-only records remain valid and are not
-backfilled; no database migration is needed for these additive JSONB fields.
+backfilled; historical selectors with runtime `agent_id` values also remain
+unchanged. No database migration or historical rewrite is needed.
 
 Missing/incompatible/malformed Management context uses `POLICY_CONTEXT_INVALID`;
 request size, serialization or summary preparation failures use

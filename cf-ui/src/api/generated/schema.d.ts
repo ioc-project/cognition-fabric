@@ -1082,8 +1082,11 @@ export interface components {
              * @enum {string}
              */
             type: "agent";
-            /** Agent Id */
-            agent_id: string;
+            /**
+             * Cf Agent Id
+             * Format: uuid
+             */
+            cf_agent_id: string;
         };
         /** AnySelector */
         AnySelector: {

@@ -112,7 +112,9 @@ class MultiAgenticSystemRequest(MetadataWrite):
     agent_policy_groups: list[AgentPolicyGroupWrite] = Field(
         default_factory=list,
         max_length=MAX_GROUPS,
-        description="Initial agent policy groups; members reference explicit agent_id values in this request. Create only.",
+        description=(
+            "Initial agent policy groups; members reference explicit agent_id values in this request. Create only."
+        ),
     )
 
     @model_validator(mode="after")

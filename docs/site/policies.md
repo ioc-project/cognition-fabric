@@ -14,6 +14,9 @@ policy decisions require a CE implementing the new selection contract.
 The [REST contract and complete setup examples](https://github.com/ioc-project/cognition-fabric/blob/main/api/mgmt/docs/POLICIES.md)
 cover the migration, catalogue CRUD, direct/group/any agent selectors, MCP
 server UUIDs, request/response coverage, exceptions and dependency errors.
+Direct agent selectors use the MAS inventory's `cf_agent_id` UUIDs; the assignment
+reference lookup copies these UUIDs alongside readable names/runtime IDs.
+GetDisposition and group membership/onboarding retain runtime agent IDs.
 For source startup, use the
 [local workflow](https://github.com/ioc-project/cognition-fabric/blob/main/dev/README.md);
 the contract also links to a standalone Management setup using only public

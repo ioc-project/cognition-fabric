@@ -29,14 +29,16 @@ func TestGetDispositionPolicyDeliveryFreshnessAndAudit(t *testing.T) {
 	const rootID = "22222222-2222-4222-8222-222222222222"
 	const childID = "33333333-3333-4333-8333-333333333333"
 	const groupID = "44444444-4444-4444-8444-444444444444"
+	const cfAgentAID = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
+	const cfAgentBID = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"
 	address, ce, stop := startMockCASACE(t, &cev1.EvaluateResponse{Outcome: cev1.Decision_DECISION_ALLOW}, nil)
 	defer stop()
 	definition := map[string]any{"id": definitionID, "schema_version": "1", "name": "PII", "description": "Protect data", "effect": "deny", "readonly": false, "extensions": map[string]any{"opaque": []any{true, 1.5, "☃", nil}}, "created_at": "2026-12-08T00:00:00Z", "updated_at": "2026-12-08T00:00:00Z", "created_by": "admin", "updated_by": "admin"}
-	root := map[string]any{"id": rootID, "mas_id": "mas-123", "policy_id": definitionID, "protocol": "a2a", "coverage": "any", "enabled": true, "source": map[string]any{"type": "group", "group_id": groupID}, "destination": map[string]any{"type": "agent", "agent_id": "b"}}
-	child := map[string]any{"id": childID, "mas_id": "mas-123", "policy_id": definitionID, "protocol": "a2a", "coverage": "response", "enabled": true, "exception_to_assignment_id": rootID, "source": map[string]any{"type": "agent", "agent_id": "a"}, "destination": map[string]any{"type": "agent", "agent_id": "b"}}
+	root := map[string]any{"id": rootID, "mas_id": "mas-123", "policy_id": definitionID, "protocol": "a2a", "coverage": "any", "enabled": true, "source": map[string]any{"type": "group", "group_id": groupID}, "destination": map[string]any{"type": "agent", "cf_agent_id": cfAgentBID}}
+	child := map[string]any{"id": childID, "mas_id": "mas-123", "policy_id": definitionID, "protocol": "a2a", "coverage": "response", "enabled": true, "exception_to_assignment_id": rootID, "source": map[string]any{"type": "agent", "cf_agent_id": cfAgentAID}, "destination": map[string]any{"type": "agent", "cf_agent_id": cfAgentBID}}
 	group := map[string]any{"name": "Travel team", "id": groupID, "mas_id": "mas-123", "members": []string{"a"}}
 	contextDoc := map[string]any{"schema_version": "1", "mas_id": "mas-123", "policies": []any{definition}, "groups": []any{group}, "assignments": []any{child, root}}
-	mas := map[string]any{"id": "mas-123", "workspace_id": "ws-test-123", "updated_at": "2026-12-08T00:00:00Z", "agents": []any{map[string]any{"agent_id": "a"}, map[string]any{"agent_id": "b"}}, "mcp_servers": []any{}, "policy_context": contextDoc, "cognition_engines": []any{map[string]any{"ce_id": "ce", "ce_type": "CASA", "enabled": true, "status": "online", "enforcing_url": address}}}
+	mas := map[string]any{"id": "mas-123", "workspace_id": "ws-test-123", "updated_at": "2026-12-08T00:00:00Z", "agents": []any{map[string]any{"agent_id": "a", "cf_agent_id": cfAgentAID}, map[string]any{"agent_id": "b", "cf_agent_id": cfAgentBID}}, "mcp_servers": []any{}, "policy_context": contextDoc, "cognition_engines": []any{map[string]any{"ce_id": "ce", "ce_type": "CASA", "enabled": true, "status": "online", "enforcing_url": address}}}
 	var body atomic.Pointer[[]byte]
 	publish := func() {
 		t.Helper()
@@ -91,6 +93,9 @@ func TestGetDispositionPolicyDeliveryFreshnessAndAudit(t *testing.T) {
 			t.Fatal(err)
 		}
 		lastAudit = info
+		if info.SourceAgentID != "a" || info.DestinationID != "b" || info.DestinationAgentID != "b" {
+			t.Fatalf("outer audit runtime identities changed: %+v", info)
+		}
 		received := ce.lastReq.Load()
 		if want != codes.OK {
 			if received != nil || info.CEInvoked || events.Data[0].AuditType != audit.AuditTypeCENotInvoked || info.FailureCategory == "" {
@@ -106,15 +111,18 @@ func TestGetDispositionPolicyDeliveryFreshnessAndAudit(t *testing.T) {
 			t.Fatal("audit and CE selection differ")
 		}
 		if received.PolicySelection.Status == "matched" {
+			if !strings.Contains(string(actualJSON), `"cf_agent_id":"`+cfAgentBID+`"`) || strings.Contains(string(actualJSON), `"agent_id"`) {
+				t.Fatalf("audit did not retain the declared CF selector: %s", actualJSON)
+			}
 			rootAudit := info.PolicySelection.Policies[0]
-			if rootAudit.AssignmentID != rootID || rootAudit.PolicyID != definitionID || rootAudit.Protocol != "a2a" || rootAudit.Coverage != "any" || rootAudit.Source != (policy.SelectorSnapshot{Type: "group", GroupID: groupID, GroupName: group["name"].(string)}) || rootAudit.Destination != (policy.SelectorSnapshot{Type: "agent", AgentID: "b"}) {
+			if rootAudit.AssignmentID != rootID || rootAudit.PolicyID != definitionID || rootAudit.Protocol != "a2a" || rootAudit.Coverage != "any" || rootAudit.Source != (policy.SelectorSnapshot{Type: "group", GroupID: groupID, GroupName: group["name"].(string)}) || rootAudit.Destination != (policy.SelectorSnapshot{Type: "agent", CFAgentID: cfAgentBID}) {
 				t.Fatalf("wrong filtering snapshot: %+v", rootAudit)
 			}
 			if len(rootAudit.Exceptions) != len(received.PolicySelection.Policies[0].Exceptions) {
 				t.Fatal("audit exceptions differ from CE")
 			}
 			for _, childAudit := range rootAudit.Exceptions {
-				if childAudit.AssignmentID != childID || childAudit.PolicyID != definitionID || childAudit.Protocol != "a2a" || childAudit.Coverage != "response" || childAudit.Source != (policy.SelectorSnapshot{Type: "agent", AgentID: "a"}) || childAudit.Destination != (policy.SelectorSnapshot{Type: "agent", AgentID: "b"}) {
+				if childAudit.AssignmentID != childID || childAudit.PolicyID != definitionID || childAudit.Protocol != "a2a" || childAudit.Coverage != "response" || childAudit.Source != (policy.SelectorSnapshot{Type: "agent", CFAgentID: cfAgentAID}) || childAudit.Destination != (policy.SelectorSnapshot{Type: "agent", CFAgentID: cfAgentBID}) {
 					t.Fatalf("wrong exception scope: %+v", childAudit)
 				}
 			}
@@ -148,6 +156,22 @@ func TestGetDispositionPolicyDeliveryFreshnessAndAudit(t *testing.T) {
 	if received.PolicySelection.Policies[0].Policy.Fields["name"].GetStringValue() != "Updated immediately" {
 		t.Fatal(received)
 	}
+	// Legacy, mixed and unknown CF selectors fail before invoking the CE even
+	// when an otherwise valid runtime inventory would have matched the request.
+	for _, selector := range []map[string]any{
+		{"type": "agent", "agent_id": "b"},
+		{"type": "agent", "cf_agent_id": cfAgentBID, "agent_id": "b"},
+		{"type": "agent", "cf_agent_id": "cccccccc-cccc-4ccc-8ccc-cccccccccccc"},
+	} {
+		root["destination"] = selector
+		publish()
+		invoke(2, 1, nil, codes.Internal)
+		if lastAudit.FailureCategory != audit.FailurePolicyContext || lastAudit.PolicySelection != nil {
+			t.Fatalf("invalid selector was not a policy-context failure: %+v", lastAudit)
+		}
+	}
+	root["destination"] = map[string]any{"type": "agent", "cf_agent_id": cfAgentBID}
+	publish()
 	// Group/assignment edits take effect with the same MAS updated_at. Remove the
 	// child too so the edited root retains valid exception containment.
 	group["members"] = []string{}

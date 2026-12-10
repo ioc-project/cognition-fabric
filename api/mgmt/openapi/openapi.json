@@ -3823,18 +3823,17 @@
             "const": "agent",
             "title": "Type"
           },
-          "agent_id": {
+          "cf_agent_id": {
             "type": "string",
-            "maxLength": 255,
-            "minLength": 1,
-            "title": "Agent Id"
+            "format": "uuid",
+            "title": "Cf Agent Id"
           }
         },
         "additionalProperties": false,
         "type": "object",
         "required": [
           "type",
-          "agent_id"
+          "cf_agent_id"
         ],
         "title": "AgentSelector"
       },

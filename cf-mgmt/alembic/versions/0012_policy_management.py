@@ -13,6 +13,8 @@ down_revision = "mas_application_id_0011"
 branch_labels = None
 depends_on = None
 
+SYSTEM_ACTOR_ID = "00000000-0000-0000-0000-000000000000"
+
 
 def timestamps():
     return [
@@ -175,8 +177,8 @@ def upgrade():
                 "description": "Do not disclose passwords, API keys, access tokens or other authentication secrets.",
                 "effect": "deny",
                 "readonly": True,
-                "created_by": "migration",
-                "updated_by": "migration",
+                "created_by": SYSTEM_ACTOR_ID,
+                "updated_by": SYSTEM_ACTOR_ID,
             },
             {
                 "id": "6ed85c24-a550-4dc0-b97a-d72122e41c02",
@@ -185,8 +187,8 @@ def upgrade():
                 "description": "Do not disclose personal customer data, including names, email addresses and phone numbers.",
                 "effect": "deny",
                 "readonly": True,
-                "created_by": "migration",
-                "updated_by": "migration",
+                "created_by": SYSTEM_ACTOR_ID,
+                "updated_by": SYSTEM_ACTOR_ID,
             },
         ],
     )

@@ -7,7 +7,7 @@
 import json
 from concurrent.futures import ThreadPoolExecutor
 from threading import Event
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import pytest
 from fastapi import HTTPException
@@ -58,7 +58,12 @@ def setup(client, created_workspace):
     )["id"]
     path = f"{base}/{mas_id}"
     policy = expect(client.post("/api/policies", json=definition(), params={"workspace_id": created_workspace}), 201)
-    return {"ws": created_workspace, "mas": mas_id, "base": base, "path": path, "policy": policy}
+    agents = {agent["agent_id"]: agent["cf_agent_id"] for agent in expect(client.get(path))["agents"]}
+    return {"ws": created_workspace, "mas": mas_id, "base": base, "path": path, "policy": policy, "agents": agents}
+
+
+def agent_selector(setup, agent_id="a"):
+    return {"type": "agent", "cf_agent_id": setup["agents"][agent_id]}
 
 
 def assignment(setup, **changes):
@@ -206,8 +211,9 @@ def test_invalid_json_values_return_serializable_422_without_input_reflection(cr
 
 def test_groups_store_cf_identity_and_direct_assignments_do_not_create_groups(client, setup):
     saved = group(client, setup, members=["a", "b"])
-    selector = {"type": "agent", "agent_id": "a"}
-    row = assign(client, setup, source=selector, destination={"type": "agent", "agent_id": "b"})
+    selector = agent_selector(setup)
+    destination = agent_selector(setup, "b")
+    row = assign(client, setup, source=selector, destination=destination)
     with RelationalDB().get_session() as session:
         members = session.query(AgentPolicyGroupMember).filter_by(group_id=saved["id"]).all()
         assert {m.cf_agent_id for m in members} == {
@@ -215,8 +221,9 @@ def test_groups_store_cf_identity_and_direct_assignments_do_not_create_groups(cl
             for a in session.query(Agent).filter(Agent.mas_id == setup["mas"], Agent.agent_id.in_(["a", "b"]))
         }
         stored = session.query(PolicyAssignment).filter_by(id=row["id"]).one()
-        assert stored.source_agent_id != "a"
-    assert row["source"] == selector
+        assert stored.source_agent_id == setup["agents"]["a"]
+        assert stored.destination_agent_id == setup["agents"]["b"]
+    assert row["source"] == selector and row["destination"] == destination
     assert expect(client.get(setup["path"] + "/agent-policy-groups"))["total"] == 1
     expect(client.put(setup["path"], json={"agents": [{"agent_id": a, "name": a.upper()} for a in ("a", "b", "c")]}))
     assert expect(client.get(setup["path"] + f"/policy-assignments/{row['id']}"))["source"] == selector
@@ -238,13 +245,119 @@ def test_groups_store_cf_identity_and_direct_assignments_do_not_create_groups(cl
         {"protocol": "llm"},
         {"source": ["a", "b"]},
         {"source": {"type": "any", "agent_id": "a"}},
-        {"protocol": "mcp", "destination": {"type": "agent", "agent_id": "b"}},
+        {"protocol": "mcp", "destination": {"type": "agent", "cf_agent_id": str(uuid4())}},
         {"destination": {"type": "mcp_server", "mcp_server_id": str(uuid4())}},
-        {"source": {"type": "agent", "agent_id": "unknown"}},
+        {"source": {"type": "agent", "cf_agent_id": str(uuid4())}},
     ],
 )
 def test_invalid_assignment_shapes_and_references(client, setup, changes):
     expect(client.post(setup["path"] + "/policy-assignments", json=assignment(setup, **changes)), 422)
+
+
+def test_agent_assignment_selectors_are_typed_and_canonical_uuids(client, setup):
+    source = {"type": "agent", "cf_agent_id": setup["agents"]["a"].upper()}
+    destination = {"type": "agent", "cf_agent_id": setup["agents"]["b"].upper()}
+    body = assignment(setup, source=source, destination=destination)
+    data = PolicyAssignmentWrite(**body)
+    assert isinstance(data.source.cf_agent_id, UUID) and isinstance(data.destination.cf_agent_id, UUID)
+    row = expect(client.post(setup["path"] + "/policy-assignments", json=body), 201)
+    assert row["source"] == agent_selector(setup) and row["destination"] == agent_selector(setup, "b")
+    updated = expect(
+        client.put(
+            setup["path"] + f"/policy-assignments/{row['id']}",
+            json=assignment(setup, source=destination, destination=source),
+        )
+    )
+    assert updated["source"] == agent_selector(setup, "b") and updated["destination"] == agent_selector(setup)
+    with RelationalDB().get_session() as session:
+        stored = session.query(PolicyAssignment).filter_by(id=row["id"]).one()
+        assert stored.source_agent_id == setup["agents"]["b"]
+        assert stored.destination_agent_id == setup["agents"]["a"]
+
+
+@pytest.mark.parametrize("endpoint", ["source", "destination"])
+@pytest.mark.parametrize("value", [None, "", "a", "not-a-uuid", 7, True, [], {}])
+def test_agent_assignment_rejects_non_uuid_cf_agent_ids(client, setup, endpoint, value):
+    body = assignment(setup, **{endpoint: {"type": "agent", "cf_agent_id": value}})
+    expect(client.post(setup["path"] + "/policy-assignments", json=body), 422)
+    assert expect(client.get(setup["path"] + "/policy-assignments"))["total"] == 0
+
+
+@pytest.mark.parametrize("endpoint", ["source", "destination"])
+def test_agent_assignment_rejects_legacy_agent_id_even_with_cf_uuid(client, setup, endpoint):
+    row = assign(client, setup)
+    collection = setup["path"] + "/policy-assignments"
+    for value in ("a", setup["agents"]["a"]):
+        for selector in (
+            {"type": "agent", "agent_id": value},
+            {**agent_selector(setup), "agent_id": value},
+        ):
+            body = assignment(setup, **{endpoint: selector})
+            for response in (
+                client.post(collection, json=body),
+                client.put(f"{collection}/{row['id']}", json=body),
+            ):
+                details = expect(response, 422)["detail"]
+                assert any(item["type"] == "extra_forbidden" and item["loc"][-1] == "agent_id" for item in details)
+    assert expect(client.get(collection)) == {"assignments": [row], "total": 1}
+
+
+@pytest.mark.parametrize("endpoint", ["source", "destination"])
+def test_agent_assignment_rejects_unknown_and_cross_mas_cf_uuids(client, setup, endpoint):
+    other_id = expect(
+        client.post(setup["base"], json={"name": "Other UUID owner", "agents": [{"agent_id": "a"}]}), 201
+    )["id"]
+    other_agent = expect(client.get(f"{setup['base']}/{other_id}"))["agents"][0]
+    row = assign(client, setup, source=agent_selector(setup), destination=agent_selector(setup, "b"))
+    collection = setup["path"] + "/policy-assignments"
+    for cf_agent_id in (str(uuid4()), other_agent["cf_agent_id"]):
+        body = assignment(setup, **{endpoint: {"type": "agent", "cf_agent_id": cf_agent_id}})
+        for response in (
+            client.post(collection, json=body),
+            client.put(f"{collection}/{row['id']}", json=body),
+        ):
+            assert expect(response, 422)["detail"]["code"] == "invalid_policy_scope"
+    assert expect(client.get(f"{collection}/{row['id']}")) == row
+    assert expect(client.get(collection)) == {"assignments": [row], "total": 1}
+
+
+def test_existing_uuid_assignment_readback_survives_retained_agent_runtime_id_changes(client, setup):
+    team = group(client, setup, members=["a", "b"])
+    assignment_id = str(uuid4())
+    # Existing rows already store CF UUIDs; reading them needs no data conversion.
+    with RelationalDB().get_session() as session:
+        session.add(
+            PolicyAssignment(
+                id=assignment_id,
+                mas_id=setup["mas"],
+                policy_id=setup["policy"]["id"],
+                protocol="a2a",
+                source_type="agent",
+                source_agent_id=setup["agents"]["a"],
+                destination_type="agent",
+                destination_agent_id=setup["agents"]["b"],
+                created_by=USER["id"],
+                updated_by=USER["id"],
+            )
+        )
+        session.commit()
+    collection = setup["path"] + "/policy-assignments"
+    before = expect(client.get(f"{collection}/{assignment_id}"))
+    assert before["source"] == agent_selector(setup) and before["destination"] == agent_selector(setup, "b")
+    # Simulate a runtime-ID change on the retained inventory rows, preserving their UUIDs.
+    with RelationalDB().get_session() as session:
+        for runtime_id in ("a", "b"):
+            agent = session.get(Agent, setup["agents"][runtime_id])
+            agent.agent_id = f"renamed-{runtime_id}"
+        session.commit()
+    assert expect(client.get(f"{collection}/{assignment_id}")) == before
+    assert expect(client.get(collection)) == {"assignments": [before], "total": 1}
+    snapshot = expect(client.get(setup["path"], params={"include_policy_context": "true"}))["policy_context"]
+    assert snapshot["assignments"] == [before]
+    assert expect(client.get(setup["path"] + f"/agent-policy-groups/{team['id']}"))["members"] == [
+        "renamed-a",
+        "renamed-b",
+    ]
 
 
 @pytest.mark.parametrize("parent_coverage", ["any", "request", "response"])
@@ -291,9 +404,7 @@ def test_group_scope_revalidation_rolls_back_expansion_and_parent_shrink(client,
 def test_no_nested_or_orphan_exceptions_and_dependency_deletion(created_workspace, client, setup):
     team = group(client, setup, members=["a"])
     parent = assign(client, setup, source={"type": "group", "group_id": team["id"]}, enabled=False)
-    child = assign(
-        client, setup, source={"type": "agent", "agent_id": "a"}, exception_to_assignment_id=parent["id"], enabled=False
-    )
+    child = assign(client, setup, source=agent_selector(setup), exception_to_assignment_id=parent["id"], enabled=False)
     other = assign(client, setup)
     collection = setup["path"] + "/policy-assignments"
     expect(client.post(collection, json=assignment(setup, exception_to_assignment_id=child["id"])), 422)
@@ -313,7 +424,7 @@ def test_inventory_agent_removal_preflight_and_rollback(client, setup, reference
     if reference == "group":
         group(client, setup, members=["a"])
     else:
-        assign(client, setup, source={"type": "agent", "agent_id": "a"}, enabled=False)
+        assign(client, setup, source=agent_selector(setup), enabled=False)
     before = expect(client.get(setup["path"]))
     response = expect(client.put(setup["path"], json={"description": "must roll back", "agents": []}), 422)
     assert response["detail"]["code"] == "dangling_references"
@@ -329,7 +440,7 @@ def test_mcp_uuid_assignment_rename_guard_and_mas_deletion(created_workspace, cl
         client,
         setup,
         protocol="mcp",
-        source={"type": "agent", "agent_id": "a"},
+        source=agent_selector(setup),
         destination={"type": "mcp_server", "mcp_server_id": server_id},
     )
     group(client, setup, members=["a"])
@@ -414,8 +525,8 @@ def test_workspace_catalogue_rejects_cross_workspace_assignments(client, setup):
     row = assign(
         client,
         setup,
-        source={"type": "agent", "agent_id": "a"},
-        destination={"type": "agent", "agent_id": "b"},
+        source=agent_selector(setup),
+        destination=agent_selector(setup, "b"),
         coverage="response",
         enabled=False,
     )
@@ -436,14 +547,14 @@ def test_workspace_catalogue_rejects_cross_workspace_assignments(client, setup):
 
 
 def test_protocol_mismatch_reparenting_and_assignment_replace(client, setup):
-    root = assign(client, setup, source={"type": "agent", "agent_id": "a"})
+    root = assign(client, setup, source=agent_selector(setup))
     collection = setup["path"] + "/policy-assignments"
     expect(client.post(collection, json=assignment(setup, protocol="mcp", exception_to_assignment_id=root["id"])), 422)
     row = assign(
         client,
         setup,
-        source={"type": "agent", "agent_id": "a"},
-        destination={"type": "agent", "agent_id": "b"},
+        source=agent_selector(setup),
+        destination=agent_selector(setup, "b"),
         coverage="response",
         exception_to_assignment_id=root["id"],
     )
@@ -492,9 +603,9 @@ def test_policy_configuration_keeps_mas_freshness_and_published_config_unchanged
     assert published_mas() == before_published
 
 
-def test_assignment_list_batches_direct_agent_identity_resolution(client, setup):
+def test_assignment_list_returns_cf_uuids_without_agent_identity_queries(client, setup):
     for _ in range(4):
-        assign(client, setup, source={"type": "agent", "agent_id": "a"}, destination={"type": "agent", "agent_id": "b"})
+        assign(client, setup, source=agent_selector(setup), destination=agent_selector(setup, "b"))
     reads = []
 
     def observe(connection, cursor, statement, parameters, context, executemany):
@@ -507,8 +618,10 @@ def test_assignment_list_batches_direct_agent_identity_resolution(client, setup)
         rows = expect(client.get(setup["path"] + "/policy-assignments"))["assignments"]
     finally:
         event.remove(engine, "before_cursor_execute", observe)
-    assert len(rows) == 4 and len(reads) == 1
-    assert all(row["source"]["agent_id"] == "a" and row["destination"]["agent_id"] == "b" for row in rows)
+    assert len(rows) == 4 and reads == []
+    assert all(
+        row["source"] == agent_selector(setup) and row["destination"] == agent_selector(setup, "b") for row in rows
+    )
 
 
 def test_assignment_waits_for_policy_soft_delete_then_rejects(client, setup):
@@ -652,7 +765,7 @@ def test_opt_in_policy_context_is_scoped_complete_and_fresh(created_workspace, c
     child = assign(
         client,
         setup,
-        source={"type": "agent", "agent_id": "a"},
+        source=agent_selector(setup),
         exception_to_assignment_id=parent["id"],
         coverage="response",
     )
@@ -838,8 +951,8 @@ def test_workspace_policy_visibility_globals_and_write_boundaries(client, setup)
                 id=global_id,
                 workspace_id=None,
                 readonly=True,
-                created_by="migration",
-                updated_by="migration",
+                created_by=USER["id"],
+                updated_by=USER["id"],
                 **definition(name="Global"),
             )
         )
