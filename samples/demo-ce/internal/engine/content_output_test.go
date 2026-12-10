@@ -343,3 +343,21 @@ func TestTypedA2AResponseBoundaries(t *testing.T) {
 		t.Fatalf("legacy return pair: %v %v", out, err)
 	}
 }
+
+func TestResponseDirectionRequiresA2A(t *testing.T) {
+	e := typedA2AEngine(t, "valid", time.Second, nil)
+	for _, protocol := range []cev1.InteractionProtocol{
+		cev1.InteractionProtocol_INTERACTION_PROTOCOL_UNSPECIFIED,
+		cev1.InteractionProtocol_INTERACTION_PROTOCOL_MCP,
+		cev1.InteractionProtocol_INTERACTION_PROTOCOL_LLM,
+	} {
+		t.Run(protocol.String(), func(t *testing.T) {
+			r := typedA2ARequest(1, cev1.Direction_DIRECTION_RESPONSE)
+			r.Protocol = protocol
+			out, err := e.Evaluate(context.Background(), r)
+			if err != nil || out.GetOutcome() != cev1.Decision_DECISION_DENY || diagnostics(t, out).GetMissingContextCause() != cev1.MissingContextCause_MISSING_CONTEXT_CAUSE_GAP {
+				t.Fatalf("unsupported response protocol: %v %v", out, err)
+			}
+		})
+	}
+}

@@ -94,11 +94,16 @@ func (s *contentEngine) Evaluate(ctx context.Context, r *cev1.EvaluateRequest) (
 			return nil, err
 		}
 	}
-	if out.Outcome == cev1.Decision_DECISION_ALLOW {
+	isResponse := r.Direction == cev1.Direction_DIRECTION_RESPONSE
+	switch {
+	case out.Outcome != cev1.Decision_DECISION_ALLOW:
+		logging.FromContext(ctx).InfoContext(ctx, "Identity denied route; content evaluation skipped", "event", "content.skipped", "stage", "CONTENT")
+	case isResponse && r.Protocol != cev1.InteractionProtocol_INTERACTION_PROTOCOL_A2A:
+		out = evidence.MissingContext(out, cev1.MissingContextCause_MISSING_CONTEXT_CAUSE_GAP, "response direction is supported only for A2A")
+	default:
 		phase := r.Extra[config.ResponsePhaseKey]
 		legacyResponse := phase == config.ResponsePhase && r.Direction == cev1.Direction_DIRECTION_UNSPECIFIED
-		typedResponse := r.Protocol == cev1.InteractionProtocol_INTERACTION_PROTOCOL_A2A && r.Direction == cev1.Direction_DIRECTION_RESPONSE
-		response := typedResponse || legacyResponse
+		response := isResponse || legacyResponse
 		source, destination := identity.PolicyRoute(r)
 		rules := s.rulesFor(source, destination, response)
 		logging.FromContext(ctx).InfoContext(ctx, "Content checks selected from demo config", "event", "content.start", "stage", "CONTENT", "rule_count", len(rules))
@@ -111,8 +116,6 @@ func (s *contentEngine) Evaluate(ctx context.Context, r *cev1.EvaluateRequest) (
 		} else {
 			logging.FromContext(ctx).InfoContext(ctx, "Content evaluation skipped; retaining identity decision", "event", "content.skipped", "stage", "CONTENT", "rule_count", len(rules), "action_class", r.ActionClass.String())
 		}
-	} else {
-		logging.FromContext(ctx).InfoContext(ctx, "Identity denied route; content evaluation skipped", "event", "content.skipped", "stage", "CONTENT")
 	}
 	// The final check identifies the layer responsible for this response. In
 	// particular, a content/context denial must not be attributed to identity ALLOW.
