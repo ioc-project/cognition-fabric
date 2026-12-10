@@ -587,10 +587,9 @@ tasks:
       - helm uninstall "${HELM_TEMPLATE_CE_RELEASE:-template-ce}" --namespace "${HELM_NAMESPACE:-default}" --ignore-not-found
 
   helm:down:
-    desc: Uninstall the cognition-fabric Helm release (and leftover per-chart releases)
+    desc: Uninstall the cognition-fabric Helm release (and leftover per-chart releases); keeps Template CE
     cmds:
       - helm uninstall "${HELM_RELEASE:-cognition-fabric}" --namespace "${HELM_NAMESPACE:-default}" --ignore-not-found
-      - task: helm:template-ce:down
       - task: helm:ui:down
       - task: helm:cfn:down
       - task: helm:mgmt:down

@@ -157,8 +157,9 @@ Override `CF_REGISTRY`, `IOC_SCALE_DB_TAG` (default `0.2.0`),
 Management can attach Default Workspace.
 
 Stop with `task helm:down`. That uninstalls `${HELM_RELEASE:-cognition-fabric}`
-in `${HELM_NAMESPACE:-default}`, then Template CE and any leftover
-per-chart releases (`--ignore-not-found`). Compose is left running.
+in `${HELM_NAMESPACE:-default}`, then any leftover per-chart releases
+(`--ignore-not-found`). Template CE is a separate release and is left
+running; stop it with `task helm:template-ce:down`. Compose is left running.
 
 `helm:down` keeps the Postgres volume (`data-ioc-scale-db-0`). Before
 reinstalling with a different `IOC_SCALE_DB_PASSWORD`, or if a reused volume
