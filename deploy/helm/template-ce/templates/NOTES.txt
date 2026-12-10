@@ -5,10 +5,10 @@ SPDX-License-Identifier: Apache-2.0
 */}}
 Cognition Fabric Template CE (sample).
 
-This chart is not part of the cognition-fabric umbrella and is not
+This chart is not part of cognition-fabric and is not
 installed by `task helm:up`. Run it after CFN is Ready:
 
-  task helm:cfn:up
+  task helm:up
   task helm:template-ce:up
 
 The CE registers with CFN at {{ .Values.cfn.url }} and advertises
@@ -20,8 +20,9 @@ That host must be reachable from the CFN pod (in-cluster Service DNS).
 Cognition Store: {{ .Values.cognitionStore.url }}
 {{- else }}
 Cognition Store is unset (HELM_COGNITION_STORE_URL empty). Evaluate still
-works. For in-cluster SCOPE API use
-http://scope-api.scope.svc.cluster.local:8000.
+works. For in-cluster SCOPE API
+(https://github.com/ioc-project/scope/tree/main/deploy/k8s/charts/scope)
+use http://scope-api.scope.svc.cluster.local:8000.
 {{- end }}
 TEMPLATE_CE_DECISION={{ .Values.ce.decision }}.
 

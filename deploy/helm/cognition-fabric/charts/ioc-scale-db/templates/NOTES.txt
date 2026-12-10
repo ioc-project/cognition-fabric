@@ -14,8 +14,12 @@ PVC is reused.
 
 Management expects postgres.host={{ include "ioc-scale-db.fullname" . }}
 and POSTGRES_DB=cfn_mgmt. Install this release with --wait before cf-mgmt.
-SCOPE is not this chart; point a SCOPE API at
+SCOPE is not this chart
+(https://github.com/ioc-project/scope/tree/main/deploy/k8s/charts/scope).
+Point a SCOPE API at
 {{ include "ioc-scale-db.fullname" . }}.{{ .Release.Namespace }}.svc.cluster.local
 and database cognition_store.
 
-Do not install the umbrella chart in the same namespace as this release.
+{{- if not .Values.enabled }}
+Do not also run `task helm:up` in the same namespace as this release.
+{{- end }}

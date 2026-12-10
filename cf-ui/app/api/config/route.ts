@@ -10,16 +10,17 @@ function durationSeconds(value: string | undefined, fallback: number): number {
   return Number.isSafeInteger(seconds) && seconds >= 0 && seconds <= Math.floor(2_147_483_647 / 1000) ? seconds : fallback;
 }
 
+export const dynamic = 'force-dynamic';
+
 /**
  * Runtime configuration endpoint.
  * Serves the browser-facing Management URL and audit panel timers.
  * apiBaseUrl is NEXT_PUBLIC_CFN_UI_API_BASE_URL only; do not fall back to
  * CFN_UI_API_BASE_URL (in-cluster DNS is unreachable from the browser).
- * Bracket lookup keeps Next from inlining NEXT_PUBLIC_* at image build so
- * Helm mgmt.publicUrl from the ConfigMap is used.
+ * force-dynamic reads the value at request time. Do not set
+ * NEXT_PUBLIC_CFN_UI_API_BASE_URL when building the image: Next would inline
+ * it and ignore Helm mgmt.publicUrl.
  */
-export const dynamic = 'force-dynamic';
-
 export function GET() {
   const apiBaseUrl = process.env['NEXT_PUBLIC_CFN_UI_API_BASE_URL']?.trim() || '';
   const refreshSeconds = durationSeconds(process.env.CFN_UI_AUDIT_REFRESH_INTERVAL_SECONDS, 30);

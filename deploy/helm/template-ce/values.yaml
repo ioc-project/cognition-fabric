@@ -2,7 +2,7 @@
 #
 # SPDX-License-Identifier: Apache-2.0
 
-# Sample Template CE. Not part of the cognition-fabric umbrella.
+# Sample Template CE. Not part of the cognition-fabric chart.
 # cfn.url is required at install. Omit cognitionStore.url unless the
 # CE should call SCOPE; registration and Evaluate work without it.
 

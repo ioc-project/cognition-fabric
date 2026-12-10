@@ -32,6 +32,10 @@ postgres:
 
 mgmt:
   url: ""
+  # When true, an initContainer waits until Management /health answers before
+  # CFN starts (helm:up installs all workloads at once). helm:cfn:up leaves
+  # this false because Management is already --wait Ready.
+  waitForReady: false
 
 cfn:
   name: My Cognition Fabric Node

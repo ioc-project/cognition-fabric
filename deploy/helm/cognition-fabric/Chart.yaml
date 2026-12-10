@@ -4,7 +4,7 @@
 
 apiVersion: v2
 name: cognition-fabric
-description: Umbrella chart for Cognition Fabric application components
+description: Cognition Fabric application components (ioc-scale-db, cf-mgmt, cfn, cf-ui)
 type: application
 version: 0.1.0
 appVersion: "1.0.0"

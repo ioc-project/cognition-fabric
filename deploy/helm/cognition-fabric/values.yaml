@@ -2,10 +2,10 @@
 #
 # SPDX-License-Identifier: Apache-2.0
 
-# Umbrella values. Nested keys pass through to each application chart.
-# Local `task helm:*:up` installs each subchart as its own release instead
-# of this umbrella (fullnameOverride would collide). Use this chart for
-# helm lint / helm template.
+# Parent-chart values. Nested keys pass through to each application chart.
+# Install with `task helm:up`. Do not also run helm:db|mgmt|cfn|ui:up in the
+# same namespace (fullnameOverride would collide). CFN waits for Management
+# via mgmt.waitForReady.
 
 ioc-scale-db:
   enabled: true
@@ -21,6 +21,7 @@ cf-mgmt:
     database: cfn_mgmt
   cfn:
     url: http://cfn:9002
+    name: My Cognition Fabric Node
 
 cfn:
   enabled: true
@@ -32,6 +33,7 @@ cfn:
     database: cfn_audit
   mgmt:
     url: http://cf-mgmt:9000
+    waitForReady: true
 
 cf-ui:
   enabled: true

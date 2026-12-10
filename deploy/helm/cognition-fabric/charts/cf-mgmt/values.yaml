@@ -30,6 +30,8 @@ postgres:
 
 cfn:
   url: ""
+  # Must match the CFN chart cfn.name / root CFN_NAME for Default Workspace.
+  name: My Cognition Fabric Node
 
 auth:
   adminPassword: ""

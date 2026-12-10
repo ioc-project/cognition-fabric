@@ -7,8 +7,7 @@
 set -e
 
 # Runs inside the ioc-scale-db container on first init (empty PGDATA).
-# Idempotent: the ensure-databases Job can race the official entrypoint's
-# temporary server and create these databases first.
+# Idempotent: safe to re-run if a database already exists.
 ensure_db() {
   db_name="$1"
   if psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -tAc \

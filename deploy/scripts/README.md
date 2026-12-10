@@ -2,11 +2,16 @@
 
 [`init-multi-db.sh`](init-multi-db.sh) runs automatically on the first init of
 `ioc-scale-db` and creates the `cfn_mgmt`, `cognition_store`, and `cfn_audit`
-databases.
+databases. It is idempotent (safe if those databases already exist). Keep it
+byte-identical to
+[`../helm/cognition-fabric/charts/ioc-scale-db/files/init-multi-db.sh`](../helm/cognition-fabric/charts/ioc-scale-db/files/init-multi-db.sh);
+`task helm:lint` diffs them.
 
 [`ensure-databases.sh`](ensure-databases.sh) runs as one-shot service
 `ioc-scale-db-init` on every `docker compose --env-file ../.env up`, ensuring those same databases
-exist even when reusing an existing Postgres volume.
+exist even when reusing an existing Postgres volume. Keep it byte-identical to
+[`../helm/cognition-fabric/charts/ioc-scale-db/files/ensure-databases.sh`](../helm/cognition-fabric/charts/ioc-scale-db/files/ensure-databases.sh);
+`task helm:lint` diffs both scripts.
 
 The rest of this page is the end-to-end run: app → ClickHouse → RabbitMQ →
 Neo4j.

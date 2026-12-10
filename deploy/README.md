@@ -12,7 +12,8 @@ the NOA sample as well, follow its additional
 [Python, uv and Proxy prerequisites](../docs/site/getting-started/quickstart.md#prerequisites).
 Kubernetes install of the database, Management, CFN, UI, and optional Template
 CE uses Helm 3.18.4 and kubectl; see [`helm/`](helm/README.md). SCOPE is a
-separate Helm chart.
+separate Helm chart
+([ioc-project/scope](https://github.com/ioc-project/scope/tree/main/deploy/k8s/charts/scope)).
 
 1. Copy the root environment template:
    ```bash
@@ -71,18 +72,21 @@ Helm charts live in [`helm/`](helm/README.md). `task cluster:up` creates a kind
 cluster with the host-native `kindest/node` image (it ignores Compose
 `DOCKER_DEFAULT_PLATFORM`); `task cluster:down` deletes it. Skip `cluster:up` if you already use
 Docker Desktop Kubernetes or another cluster. `task helm:up` installs
-`ioc-scale-db`, then `cf-mgmt`, then `cfn`, then `cf-ui` as four Helm
-releases (not the umbrella). Optional `task helm:template-ce:up` installs
-the sample Template CE as a fifth, standalone release. SCOPE is a separate
-Helm chart (SCOPE repository), not this umbrella. Compose remains the path
+`ioc-scale-db`, `cf-mgmt`, `cfn`, and `cf-ui` as one Helm release. Optional
+`task helm:template-ce:up` installs the sample Template CE as a separate
+release. SCOPE is a separate Helm chart
+([ioc-project/scope](https://github.com/ioc-project/scope/tree/main/deploy/k8s/charts/scope)),
+not this chart. Compose remains the path
 for the Demo CE and Enforcement. Helm Postgres also hosts `cognition_store`
 for an in-cluster SCOPE API.
 
-Stop Compose Management, UI, and CFN before port-forwarding in-cluster
-ports 9000, 9001, and 9002 (Compose CFN also holds 9003):
+If Compose Management, UI, or CFN is using host ports 9000, 9001, or 9002
+(Compose CFN also holds 9003), stop those containers before port-forwarding
+(no-op if they are not running):
 
 ```bash
-docker stop ioc-scale-cf-mgmt-svc ioc-scale-cf-mgmt-plane-ui ioc-scale-cfn-svc
+docker stop ioc-scale-cf-mgmt-svc ioc-scale-cf-mgmt-plane-ui ioc-scale-cfn-svc \
+  2>/dev/null || true
 task helm:pf
 ```
 

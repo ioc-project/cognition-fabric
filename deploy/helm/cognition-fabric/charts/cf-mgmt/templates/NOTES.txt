@@ -8,7 +8,9 @@ Cognition Fabric Management (cf-mgmt).
 Install ioc-scale-db with --wait before this release. There is no initContainer;
 Alembic runs in the entrypoint, then uvicorn on port {{ .Values.service.port }}.
 
-  docker stop ioc-scale-cf-mgmt-svc
+If Compose Management is using the host port, stop it first (no-op otherwise):
+
+  docker stop ioc-scale-cf-mgmt-svc 2>/dev/null || true
   kubectl --namespace {{ .Release.Namespace }} port-forward svc/{{ include "cf-mgmt.fullname" . }} {{ .Values.service.port }}:{{ .Values.service.port }}
 
 Health: GET /api/internal/diagnostics/health
@@ -16,8 +18,12 @@ postgres.host: {{ .Values.postgres.host }}
 cfn.url: {{ .Values.cfn.url }}
 
 Default cfn.url is in-cluster http://cfn:9002 (`task helm:cfn:up`). Set
-HELM_CFN_URL only for leftover Compose CFN. Sample Template CE is
-`task helm:template-ce:up`. SCOPE is a separate Helm install.
+HELM_CFN_URL only for leftover Compose CFN. CFN_NAME: {{ .Values.cfn.name }}
+(must match the CFN chart). Sample Template CE is
+`task helm:template-ce:up`. SCOPE is a separate Helm install
+(https://github.com/ioc-project/scope/tree/main/deploy/k8s/charts/scope).
 
-Do not install the umbrella chart in the same namespace as this release.
+{{- if not .Values.enabled }}
+Do not also run `task helm:up` in the same namespace as this release.
+{{- end }}
 replicaCount is 1; the entrypoint is not multi-replica safe.

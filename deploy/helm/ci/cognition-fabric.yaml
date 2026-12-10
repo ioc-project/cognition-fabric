@@ -20,6 +20,7 @@ cf-mgmt:
     password: ci-fixture-not-for-use
   cfn:
     url: http://cfn.example.invalid:9002
+    name: ci-fixture-not-for-use
   auth:
     adminPassword: ci-fixture-not-for-use
     jwtSecret: ci-fixture-not-for-use
@@ -33,6 +34,7 @@ cfn:
     password: ci-fixture-not-for-use
   mgmt:
     url: http://cf-mgmt.example.invalid:9000
+    waitForReady: true
   cfn:
     name: ci-fixture-not-for-use
 

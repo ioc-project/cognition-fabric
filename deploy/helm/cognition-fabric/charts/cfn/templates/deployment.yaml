@@ -32,6 +32,21 @@ spec:
       {{- end }}
       securityContext:
         {{- toYaml .Values.podSecurityContext | nindent 8 }}
+      {{- if .Values.mgmt.waitForReady }}
+      initContainers:
+        - name: wait-for-mgmt
+          securityContext:
+            {{- toYaml .Values.securityContext | nindent 12 }}
+          image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          env:
+            - name: MGMT_HEALTH_URL
+              value: {{ printf "%s/api/internal/diagnostics/health" (required "mgmt.url is required" .Values.mgmt.url) | quote }}
+          command:
+            - /bin/sh
+            - -c
+            - until wget -q -O /dev/null "$MGMT_HEALTH_URL"; do echo "waiting for Management at $MGMT_HEALTH_URL"; sleep 2; done
+      {{- end }}
       containers:
         - name: cfn
           securityContext:

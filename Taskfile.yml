@@ -329,6 +329,8 @@ tasks:
   helm:lint:
     desc: Lint the CF Helm charts
     cmds:
+      - diff -q deploy/scripts/init-multi-db.sh deploy/helm/cognition-fabric/charts/ioc-scale-db/files/init-multi-db.sh
+      - diff -q deploy/scripts/ensure-databases.sh deploy/helm/cognition-fabric/charts/ioc-scale-db/files/ensure-databases.sh
       - helm lint deploy/helm/cognition-fabric/charts/ioc-scale-db -f deploy/helm/ci/ioc-scale-db.yaml
       - helm lint deploy/helm/cognition-fabric/charts/cf-mgmt -f deploy/helm/ci/cf-mgmt.yaml
       - helm lint deploy/helm/cognition-fabric/charts/cfn -f deploy/helm/ci/cfn.yaml
@@ -355,6 +357,7 @@ tasks:
           --create-namespace \
           --wait \
           --timeout 10m \
+          --set-string "fullnameOverride=ioc-scale-db" \
           --set-string "image.repository=${CF_REGISTRY:-ghcr.io/ioc-project}/ioc-scale-db" \
           --set-string "image.tag=${tag}" \
           --set-string "image.pullPolicy=${pull_policy}" \
@@ -388,6 +391,7 @@ tasks:
           --create-namespace \
           --wait \
           --timeout 10m \
+          --set-string "fullnameOverride=cf-mgmt" \
           --set-string "image.repository=${CF_REGISTRY:-ghcr.io/ioc-project}/ioc-scale-cf-mgmt-svc" \
           --set-string "image.tag=${tag}" \
           --set-string "image.pullPolicy=${pull_policy}" \
@@ -396,7 +400,8 @@ tasks:
           --set-string "postgres.password=${IOC_SCALE_DB_PASSWORD}" \
           --set-string "auth.adminPassword=${ADMIN_USER_PASSWORD}" \
           --set-string "auth.jwtSecret=${JWT_SECRET_KEY}" \
-          --set-string "cfn.url=${HELM_CFN_URL:-http://cfn:9002}"
+          --set-string "cfn.url=${HELM_CFN_URL:-http://cfn:9002}" \
+          --set-string "cfn.name=${CFN_NAME:-My Cognition Fabric Node}"
 
   helm:cfn:up:
     desc: Install the cfn Helm release (run helm:db:up and helm:mgmt:up first)
@@ -418,6 +423,7 @@ tasks:
           --create-namespace \
           --wait \
           --timeout 10m \
+          --set-string "fullnameOverride=cfn" \
           --set-string "image.repository=${CF_REGISTRY:-ghcr.io/ioc-project}/ioc-scale-cfn-svc" \
           --set-string "image.tag=${tag}" \
           --set-string "image.pullPolicy=${pull_policy}" \
@@ -447,6 +453,7 @@ tasks:
           --create-namespace \
           --wait \
           --timeout 180s \
+          --set-string "fullnameOverride=cf-ui" \
           --set-string "image.repository=${CF_REGISTRY:-ghcr.io/ioc-project}/ioc-scale-cf-ui" \
           --set-string "image.tag=${tag}" \
           --set-string "image.pullPolicy=${pull_policy}" \
@@ -456,7 +463,7 @@ tasks:
           --set-string "auth.secret=${NEXTAUTH_SECRET}"
 
   helm:template-ce:up:
-    desc: Install the Template CE Helm release (run helm:cfn:up first; not part of helm:up)
+    desc: Install the Template CE Helm release (run helm:up or helm:cfn:up first; not part of helm:up)
     cmds:
       - |
         set -e
@@ -471,6 +478,7 @@ tasks:
           --create-namespace \
           --wait \
           --timeout 180s \
+          --set-string "fullnameOverride=template-ce" \
           --set-string "image.repository=${CF_REGISTRY:-ghcr.io/ioc-project}/ioc-scale-cf-demo-ce/template-ce" \
           --set-string "image.tag=${tag}" \
           --set-string "image.pullPolicy=${pull_policy}" \
@@ -480,12 +488,78 @@ tasks:
           --set-string "cognitionStore.url=${HELM_COGNITION_STORE_URL:-}"
 
   helm:up:
-    desc: Install db, Management, CFN, and UI Helm releases (sequential)
+    desc: Install db, Management, CFN, and UI as one Helm release
     cmds:
-      - task: helm:db:up
-      - task: helm:mgmt:up
-      - task: helm:cfn:up
-      - task: helm:ui:up
+      - |
+        set -e
+        if [ -z "${IOC_SCALE_DB_USER:-}" ] || [ -z "${IOC_SCALE_DB_PASSWORD:-}" ]; then
+          printf '%s\n' 'IOC_SCALE_DB_USER and IOC_SCALE_DB_PASSWORD must be set (root .env)' >&2
+          exit 2
+        fi
+        if [ -z "${ADMIN_USER_PASSWORD:-}" ]; then
+          printf '%s\n' 'ADMIN_USER_PASSWORD must be set (root .env)' >&2
+          exit 2
+        fi
+        if [ -z "${JWT_SECRET_KEY:-}" ]; then
+          printf '%s\n' 'JWT_SECRET_KEY must be set (root .env)' >&2
+          exit 2
+        fi
+        if [ -z "${NEXTAUTH_SECRET:-}" ]; then
+          printf '%s\n' 'NEXTAUTH_SECRET must be set (root .env)' >&2
+          exit 2
+        fi
+        ns="${HELM_NAMESPACE:-default}"
+        db_tag="${IOC_SCALE_DB_TAG:-0.2.0}"
+        db_pull=IfNotPresent
+        if [ "$db_tag" = latest ]; then
+          db_pull=Always
+        fi
+        mgmt_tag="${CF_MGMT_SVC_TAG:-latest}"
+        mgmt_pull=IfNotPresent
+        if [ "$mgmt_tag" = latest ]; then
+          mgmt_pull=Always
+        fi
+        cfn_tag="${CFN_SVC_TAG:-latest}"
+        cfn_pull=IfNotPresent
+        if [ "$cfn_tag" = latest ]; then
+          cfn_pull=Always
+        fi
+        ui_tag="${CF_UI_TAG:-latest}"
+        ui_pull=IfNotPresent
+        if [ "$ui_tag" = latest ]; then
+          ui_pull=Always
+        fi
+        helm upgrade --install "${HELM_RELEASE:-cognition-fabric}" deploy/helm/cognition-fabric \
+          --namespace "$ns" \
+          --create-namespace \
+          --wait \
+          --timeout 10m \
+          --set-string "ioc-scale-db.image.repository=${CF_REGISTRY:-ghcr.io/ioc-project}/ioc-scale-db" \
+          --set-string "ioc-scale-db.image.tag=${db_tag}" \
+          --set-string "ioc-scale-db.image.pullPolicy=${db_pull}" \
+          --set-string "ioc-scale-db.auth.username=${IOC_SCALE_DB_USER}" \
+          --set-string "ioc-scale-db.auth.password=${IOC_SCALE_DB_PASSWORD}" \
+          --set-string "cf-mgmt.image.repository=${CF_REGISTRY:-ghcr.io/ioc-project}/ioc-scale-cf-mgmt-svc" \
+          --set-string "cf-mgmt.image.tag=${mgmt_tag}" \
+          --set-string "cf-mgmt.image.pullPolicy=${mgmt_pull}" \
+          --set-string "cf-mgmt.postgres.username=${IOC_SCALE_DB_USER}" \
+          --set-string "cf-mgmt.postgres.password=${IOC_SCALE_DB_PASSWORD}" \
+          --set-string "cf-mgmt.auth.adminPassword=${ADMIN_USER_PASSWORD}" \
+          --set-string "cf-mgmt.auth.jwtSecret=${JWT_SECRET_KEY}" \
+          --set-string "cf-mgmt.cfn.name=${CFN_NAME:-My Cognition Fabric Node}" \
+          --set-string "cfn.image.repository=${CF_REGISTRY:-ghcr.io/ioc-project}/ioc-scale-cfn-svc" \
+          --set-string "cfn.image.tag=${cfn_tag}" \
+          --set-string "cfn.image.pullPolicy=${cfn_pull}" \
+          --set-string "cfn.postgres.username=${IOC_SCALE_DB_USER}" \
+          --set-string "cfn.postgres.password=${IOC_SCALE_DB_PASSWORD}" \
+          --set-string "cfn.cfn.name=${CFN_NAME:-My Cognition Fabric Node}" \
+          --set-string "cf-ui.image.repository=${CF_REGISTRY:-ghcr.io/ioc-project}/ioc-scale-cf-ui" \
+          --set-string "cf-ui.image.tag=${ui_tag}" \
+          --set-string "cf-ui.image.pullPolicy=${ui_pull}" \
+          --set-string "cf-ui.mgmt.internalUrl=http://cf-mgmt:9000" \
+          --set-string "cf-ui.mgmt.publicUrl=${HELM_MGMT_PUBLIC_URL:-http://localhost:9000}" \
+          --set-string "cf-ui.auth.url=${NEXTAUTH_URL:-http://localhost:9001}" \
+          --set-string "cf-ui.auth.secret=${NEXTAUTH_SECRET}"
 
   helm:db:down:
     desc: Uninstall the ioc-scale-db Helm release
@@ -513,14 +587,14 @@ tasks:
       - helm uninstall "${HELM_TEMPLATE_CE_RELEASE:-template-ce}" --namespace "${HELM_NAMESPACE:-default}" --ignore-not-found
 
   helm:down:
-    desc: Uninstall Template CE (if present), UI, CFN, Management, and db Helm releases
+    desc: Uninstall the cognition-fabric Helm release (and leftover per-chart releases)
     cmds:
+      - helm uninstall "${HELM_RELEASE:-cognition-fabric}" --namespace "${HELM_NAMESPACE:-default}" --ignore-not-found
       - task: helm:template-ce:down
       - task: helm:ui:down
       - task: helm:cfn:down
       - task: helm:mgmt:down
       - task: helm:db:down
-      - helm uninstall "${HELM_RELEASE:-cognition-fabric}" --namespace "${HELM_NAMESPACE:-default}" --ignore-not-found
 
   helm:db:pf:
     desc: Port-forward svc/ioc-scale-db to localhost:5456 (stop Compose ioc-scale-db first if it holds 5456)

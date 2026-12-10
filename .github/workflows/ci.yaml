@@ -291,6 +291,8 @@ jobs:
           version: v3.18.4
       - name: Lint charts
         run: |
+          diff -q deploy/scripts/init-multi-db.sh deploy/helm/cognition-fabric/charts/ioc-scale-db/files/init-multi-db.sh
+          diff -q deploy/scripts/ensure-databases.sh deploy/helm/cognition-fabric/charts/ioc-scale-db/files/ensure-databases.sh
           helm lint deploy/helm/cognition-fabric/charts/ioc-scale-db -f deploy/helm/ci/ioc-scale-db.yaml
           helm lint deploy/helm/cognition-fabric/charts/cf-mgmt -f deploy/helm/ci/cf-mgmt.yaml
           helm lint deploy/helm/cognition-fabric/charts/cfn -f deploy/helm/ci/cfn.yaml
@@ -321,6 +323,10 @@ jobs:
           fi
           if helm template cf-ui deploy/helm/cognition-fabric/charts/cf-ui; then
             echo 'helm template cf-ui without required values should fail' >&2
+            exit 1
+          fi
+          if helm template cognition-fabric deploy/helm/cognition-fabric; then
+            echo 'helm template cognition-fabric without required values should fail' >&2
             exit 1
           fi
           if helm template template-ce deploy/helm/template-ce; then

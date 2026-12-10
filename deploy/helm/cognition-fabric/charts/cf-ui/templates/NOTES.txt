@@ -5,17 +5,24 @@ SPDX-License-Identifier: Apache-2.0
 */}}
 Cognition Fabric UI (cf-ui).
 
-This chart deploys the management UI. For in-cluster Management use
-`task helm:db:up` then `task helm:mgmt:up` (or `task helm:up`) and leave
-`mgmt.internalUrl` at http://cf-mgmt:9000. For Compose Management, set
-`HELM_MGMT_INTERNAL_URL`. In-cluster CFN is `task helm:cfn:up`. Optional
-sample Template CE is `task helm:template-ce:up` (not this chart).
-SCOPE is a separate Helm install. Demo CE stays on Compose.
+This chart deploys the management UI.
+{{- if not .Values.enabled }}
 
-Compose also binds host {{ .Values.service.port }} for its UI. Stop that
-container before port-forwarding this Service:
+For in-cluster Management use `task helm:up`, or `task helm:db:up` then
+`task helm:mgmt:up`, and leave `mgmt.internalUrl` at http://cf-mgmt:9000.
+For Compose Management, set `HELM_MGMT_INTERNAL_URL`. Do not also run
+`task helm:up` in the same namespace as this release.
+{{- end }}
 
-  docker stop ioc-scale-cf-mgmt-plane-ui
+Optional sample Template CE is `task helm:template-ce:up` (not this chart).
+SCOPE is a separate Helm install
+(https://github.com/ioc-project/scope/tree/main/deploy/k8s/charts/scope).
+Demo CE stays on Compose.
+
+Compose may bind host {{ .Values.service.port }} for its UI. If that
+container is running, stop it before port-forwarding (no-op otherwise):
+
+  docker stop ioc-scale-cf-mgmt-plane-ui 2>/dev/null || true
   kubectl --namespace {{ .Release.Namespace }} port-forward svc/{{ include "cf-ui.fullname" . }} {{ .Values.service.port }}:{{ .Values.service.port }}
 
 Then open http://localhost:{{ .Values.service.port }}

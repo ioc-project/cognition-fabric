@@ -4,40 +4,52 @@ Kubernetes packaging for the Cognition Fabric application components. Charts
 live here with the Compose stack ([ADR 0004](../../docs/decisions/0004-include-deployment-in-monorepo.md)).
 
 This is not a replacement for `task deploy:up`. Helm covers `ioc-scale-db`,
-Management, CFN, and the UI. The Python Template CE has a **standalone**
+Management, CFN, and the UI. `task helm:up` installs those as **one** Helm
+release of `cognition-fabric/`. CFN waits for Management
+(`cfn.mgmt.waitForReady`) so registerOnStartup does not exit while
+Management is still starting. The Python Template CE has a **standalone**
 chart at `deploy/helm/template-ce/` (`task helm:template-ce:up`); it is not
-an umbrella subchart and is not part of `task helm:up`. SCOPE is a separate
-Helm chart in the SCOPE repository (not this umbrella). Compose remains the
-path for the Go Demo CE and the Enforcement Proxy.
+part of `task helm:up`. SCOPE is a separate Helm chart
+([ioc-project/scope](https://github.com/ioc-project/scope/tree/main/deploy/k8s/charts/scope)).
+Compose remains the path for the Go Demo CE and the Enforcement Proxy.
+Do not also run `task helm:db:up` / `helm:mgmt:up` / `helm:cfn:up` /
+`helm:ui:up` in the same namespace (`fullnameOverride` would collide).
 
 ## Layout
 
 ```
 deploy/helm/
   README.md                  # operator guide (this file)
-  cognition-fabric/          # umbrella (lint / template only for local tasks)
+  cognition-fabric/          # parent chart (`task helm:up`)
     README.md
     charts/ioc-scale-db/
     charts/cf-mgmt/
     charts/cfn/
     charts/cf-ui/
-  template-ce/               # sample CE; not an umbrella subchart
+  template-ce/               # sample CE; not part of helm:up
     README.md
   ci/                        # lint/template fixtures (not packaged)
 ```
 
-`task helm:*:up` installs each unpacked subchart as its **own Helm release**.
-Do not also `helm upgrade` the umbrella in the same namespace;
-`fullnameOverride` would collide. SCOPE, the Demo CE, and the Enforcement
-Proxy stay outside this umbrella. Prefer in-cluster Template CE over
-Compose Template CE so CFN can dial ClusterIP `template-ce`.
+`task helm:up` installs the parent chart as one release in
+`${HELM_NAMESPACE:-default}`. Per-chart tasks (`helm:db:up`, `helm:mgmt:up`,
+`helm:cfn:up`, `helm:ui:up`, `helm:template-ce:up`) install an unpacked
+subchart as its **own Helm release** for hybrid or partial installs. Each
+sets a fixed `fullnameOverride` so ClusterIP names stay `ioc-scale-db`,
+`cf-mgmt`, `cfn`, `cf-ui`, and `template-ce` even if `HELM_*_RELEASE`
+changes. Do not mix `task helm:up` with those per-chart tasks in the same
+namespace. SCOPE, the Demo CE, and the Enforcement Proxy stay outside
+`cognition-fabric/`.
+Prefer in-cluster Template CE over Compose Template CE so CFN can dial
+ClusterIP `template-ce`.
 
 ## Prerequisites
 
-- Helm 3.18.4 (the version CI installs)
-- kubectl
-- A kube-context (Docker Desktop Kubernetes, kind, or k3d). For kind, install
-  the `kind` CLI and run `task cluster:up`.
+- [Helm](https://helm.sh/docs/intro/install/) 3.18.4 (the version CI installs)
+- [kubectl](https://kubernetes.io/docs/tasks/tools/)
+- A kube-context (Docker Desktop Kubernetes, [kind](https://kind.sigs.k8s.io/docs/user/quick-start/#installation),
+  or k3d). For kind, install the CLI (**v0.33.0 or newer**; required for
+  `kindest/node:v1.37.0`) and run `task cluster:up`.
 - Published image access (`ghcr.io/ioc-project/ioc-scale-db`,
   `ioc-scale-cf-mgmt-svc`, `ioc-scale-cfn-svc`, `ioc-scale-cf-ui`, and
   `ioc-scale-cf-demo-ce/template-ce` for the optional Template CE chart),
@@ -50,7 +62,10 @@ Install Helm and kubectl in addition to the Compose toolchain in
 
 1. Copy root `.env.example` to `.env` and set `NEXTAUTH_SECRET`,
    `IOC_SCALE_DB_USER`, `IOC_SCALE_DB_PASSWORD`, `ADMIN_USER_PASSWORD`, and
-   `JWT_SECRET_KEY`.
+   `JWT_SECRET_KEY`. Generate the JWT and NextAuth secrets with
+   `openssl rand -base64 32`. Root `.env.example` keeps `JWT_SECRET_KEY`
+   commented out so `helm:up` and `helm:mgmt:up` fail closed until you
+   uncomment and set it in `.env`.
 2. If you do not already have a kube-context, create a kind cluster:
 
    ```bash
@@ -68,21 +83,25 @@ Install Helm and kubectl in addition to the Compose toolchain in
    UI, and CFN). Compose Demo CE is not a verify gate: an in-cluster CFN
    pod cannot resolve Docker DNS (`ioc-scale-cf-demo-ce`) without a
    host-gateway rewrite (`getent ahostsv4` on kind).
-4. Install db, then Management, then CFN, then UI:
+4. Install db, Management, CFN, and UI as one release:
 
    ```bash
    task helm:up
    ```
 
-   That only calls `task helm:db:up`, `task helm:mgmt:up`, `task helm:cfn:up`,
-   and `task helm:ui:up` in that order. CFN registers with Management at
-   startup and exits if Management is down, so do not run `helm:cfn:up`
-   first. Each uses `--wait`.
-5. Stop Compose Management, UI, and CFN if they hold host ports 9000, 9001,
-   and 9002:
+   That is `helm upgrade --install` of `deploy/helm/cognition-fabric`
+   (`${HELM_RELEASE:-cognition-fabric}` in `${HELM_NAMESPACE:-default}`).
+   CFN waits for Management `/health` before registerOnStartup. For a
+   hybrid or partial install, use `task helm:db:up`, `helm:mgmt:up`,
+   `helm:cfn:up`, or `helm:ui:up` instead — not in the same namespace as
+   `helm:up`. Run `task helm:down` first if the namespace already has
+   per-chart releases.
+5. If Compose Management, UI, or CFN is using host ports 9000, 9001, or
+   9002, stop those containers (no-op if they are not running):
 
    ```bash
-   docker stop ioc-scale-cf-mgmt-svc ioc-scale-cf-mgmt-plane-ui ioc-scale-cfn-svc
+   docker stop ioc-scale-cf-mgmt-svc ioc-scale-cf-mgmt-plane-ui ioc-scale-cfn-svc \
+     2>/dev/null || true
    ```
 
 6. Port-forward ClusterIP Services (blocking; Ctrl-C stops all):
@@ -97,8 +116,10 @@ Install Helm and kubectl in addition to the Compose toolchain in
    The UI pod talks to Management at `http://cf-mgmt:9000`. Management talks
    to CFN at `http://cfn:9002`. CFN talks to Management at
    `http://cf-mgmt:9000` and Postgres at `ioc-scale-db:5432` (`cfn_audit`).
-8. Optional: install SCOPE from the SCOPE repository into namespace
-   `scope` after `task helm:db:up` (`helm:db:up` creates `cognition_store`).
+8. Optional: install SCOPE from the
+   [SCOPE Helm chart](https://github.com/ioc-project/scope/tree/main/deploy/k8s/charts/scope)
+   into namespace `scope` after `task helm:up` (or `task helm:db:up`; both
+   create `cognition_store`).
    Point the SCOPE API at `ioc-scale-db.default.svc.cluster.local` /
    `cognition_store` and use the CF-flavored API image
    (`scope-cognition-fabric-ioc-analytics-api` plus
@@ -131,13 +152,27 @@ Install Helm and kubectl in addition to the Compose toolchain in
 `task helm:up` uses published images. It does not build from this checkout.
 Override `CF_REGISTRY`, `IOC_SCALE_DB_TAG` (default `0.2.0`),
 `CF_MGMT_SVC_TAG`, `CFN_SVC_TAG`, `CF_UI_TAG`, and `CF_TEMPLATE_CE_TAG` in
-`.env` the same way as Compose. `CFN_NAME` defaults to `My Cognition Fabric Node` so Management
-can attach Default Workspace.
+`.env` the same way as Compose. `helm:up` (and `helm:mgmt:up` /
+`helm:cfn:up`) pass `CFN_NAME` (default `My Cognition Fabric Node`) so
+Management can attach Default Workspace.
 
-Stop the Helm releases with `task helm:down` (Template CE if present, then
-UI, then CFN, then Management, then db). That also `helm uninstall`s a
-leftover umbrella release named `${HELM_RELEASE:-cognition-fabric}`
-(`--ignore-not-found`). Compose is left running.
+Stop with `task helm:down`. That uninstalls `${HELM_RELEASE:-cognition-fabric}`
+in `${HELM_NAMESPACE:-default}`, then Template CE and any leftover
+per-chart releases (`--ignore-not-found`). Compose is left running.
+
+`helm:down` keeps the Postgres volume (`data-ioc-scale-db-0`). Before
+reinstalling with a different `IOC_SCALE_DB_PASSWORD`, or if a reused volume
+is missing `cfn_mgmt` / `cfn_audit`, delete it:
+
+```bash
+kubectl --namespace "${HELM_NAMESPACE:-default}" delete pvc data-ioc-scale-db-0
+```
+
+`task cluster:down` also removes it.
+
+Helm `--set-string` treats `,` and `\` in a value as separators or escapes,
+so avoid them in `IOC_SCALE_DB_PASSWORD`, `ADMIN_USER_PASSWORD`,
+`JWT_SECRET_KEY`, and `NEXTAUTH_SECRET`. `openssl rand -base64 32` is safe.
 
 ### UI only (Compose Management)
 
@@ -155,38 +190,15 @@ HELM_MGMT_INTERNAL_URL="http://${gw}:9000" task helm:ui:up
 ```
 
 `HELM_MGMT_INTERNAL_URL` is applied only when set. The default for
-`helm:ui:up` is in-cluster `http://cf-mgmt:9000`.
+`helm:ui:up` is in-cluster `http://cf-mgmt:9000`. `task helm:up` ignores it
+and always uses the in-cluster URL.
 
-### leftover Compose CFN
+### Leftover Compose CFN
 
 `helm:mgmt:up` defaults `cfn.url` to in-cluster `http://cfn:9002`. Set
 `HELM_CFN_URL` only when Management should still call Compose CFN. On kind
-that must be an IPv4 host IP (`getent ahostsv4`).
-
-To point Compose CFN at the in-cluster Helm database instead of charting CFN
-(`cfn_audit` is created on first `helm:db:up`):
-
-```bash
-docker stop ioc-scale-db
-task helm:db:pf
-```
-
-In root `.env`:
-
-```bash
-CFN_POSTGRES_HOST=host.docker.internal
-CFN_POSTGRES_PORT=5456
-```
-
-Recreate CFN without starting Compose Postgres (`depends_on` would bring it back):
-
-```bash
-docker compose --env-file .env -f deploy/docker-compose.yml up -d --no-deps --force-recreate ioc-scale-cfn-svc
-```
-
-Skip `task cluster:up` if you already use Docker Desktop Kubernetes or another
-cluster you intend to keep as the current kube-context.
-`task cluster:down` deletes that cluster.
+that must be an IPv4 host IP (`getent ahostsv4`). `task helm:up` always uses
+the in-cluster URLs.
 
 ## Values
 
@@ -206,20 +218,25 @@ cluster you intend to keep as the current kube-context.
 |---|---|---|
 | `postgres.host` | `POSTGRES_HOST` | Required. Default `ioc-scale-db` from `helm:mgmt:up`. |
 | `cfn.url` | `CFN_SVC_URL` | Required. Default `http://cfn:9002` from `helm:mgmt:up`. |
+| `cfn.name` | `CFN_NAME` | Default `My Cognition Fabric Node`. Must match the CFN chart `cfn.name`. |
 | `auth.adminPassword` | `ADMIN_USER_PASSWORD` | Required unless `auth.existingSecret`. Hashed only when admin is first created. |
 | `auth.jwtSecret` | `JWT_SECRET_KEY` | Required unless `auth.existingSecret`. |
 | `auth.existingSecret` | | Optional. Must contain keys `POSTGRES_USER`, `POSTGRES_PASSWORD`, `ADMIN_USER_PASSWORD`, `JWT_SECRET_KEY`. |
 | `replicaCount` | | Keep `1`. Alembic runs in the entrypoint. Deployment strategy is `Recreate`. |
 
-No initContainer. `task helm:db:up --wait` (StatefulSet Ready plus the
-ensure-databases hook Job) must succeed before `helm:mgmt:up`. A long
-startupProbe covers Alembic before uvicorn listens.
+No initContainer. Run `task helm:db:up` (it uses `helm --wait`) before
+`helm:mgmt:up`. StatefulSet Ready is `pg_isready` only. On a fresh volume the
+init script creates `cfn_mgmt` before the pod is Ready. The ensure-databases
+Job is a `post-install` hook that runs after `--wait`, so it only repairs a
+reused volume and does not gate Management. A long startupProbe covers
+Alembic before uvicorn listens.
 
 ### cfn
 
 | Key | Maps to | Notes |
 |---|---|---|
 | `mgmt.url` | `MGMT_URL` | Required. Default `http://cf-mgmt:9000`. Override with `HELM_MGMT_INTERNAL_URL` (same name as UI). |
+| `mgmt.waitForReady` | | Default `false` for `helm:cfn:up`. `task helm:up` sets `true` so CFN waits for Management `/health`. |
 | `postgres.host` | `POSTGRES_HOST` | Required. Default `ioc-scale-db`. |
 | `postgres.database` | `POSTGRES_AUDIT_DB` | `cfn_audit` (not `POSTGRES_DB`). |
 | `cfn.name` | `CFN_NAME` | Default `My Cognition Fabric Node`. Must match Management `CFN_NAME` for Default Workspace. |
@@ -227,13 +244,15 @@ startupProbe covers Alembic before uvicorn listens.
 | `auth.existingSecret` | | Optional. Keys `POSTGRES_USER`, `POSTGRES_PASSWORD`. |
 | `replicaCount` | | Keep `1`. Strategy is `Recreate`. |
 
-No initContainer. Run `helm:mgmt:up --wait` first: registration fatals if
-Management is down. A long startupProbe covers migrate + register + HTTP bind.
+`helm:cfn:up` has no initContainer: run `task helm:mgmt:up` first (it waits);
+registration fatals if Management is down. `task helm:up` sets
+`mgmt.waitForReady` so CFN waits. A long startupProbe covers migrate +
+register + HTTP bind.
 Do not copy uid 1001 from cf-mgmt; CFN image `appuser` is uid 1000.
 
 ### template-ce
 
-Standalone chart at `deploy/helm/template-ce/`. Not an umbrella subchart.
+Standalone chart at `deploy/helm/template-ce/`. Not part of `task helm:up`.
 
 | Key | Maps to | Notes |
 |---|---|---|
@@ -246,7 +265,8 @@ Standalone chart at `deploy/helm/template-ce/`. Not an umbrella subchart.
 | `service.healthPort` | `HEALTH_PORT` | `8081` (image default). `task helm:template-ce:pf` is `8082:8081` so it does not collide with Compose SCOPE on host `8081`. |
 
 Image uid is `1001`. Do not pin a container `platform`. Apply
-`HELM_COGNITION_STORE_URL` only when set. Run after `helm:cfn:up --wait`.
+`HELM_COGNITION_STORE_URL` only when set. Run after `task helm:up` or
+`task helm:cfn:up` has finished.
 
 ### ioc-scale-db
 
@@ -278,7 +298,7 @@ PodSecurity admission may need a later follow-up.
 task helm:lint
 ```
 
-That runs `helm lint` on each subchart, the umbrella, and standalone
+That runs `helm lint` on each subchart, the parent chart, and standalone
 `template-ce`, using fixture values in `deploy/helm/ci/` (outside the
 charts so they are not packaged). CI job `helm` in
 `.github/workflows/ci.yaml` runs the same lints plus `helm template` and

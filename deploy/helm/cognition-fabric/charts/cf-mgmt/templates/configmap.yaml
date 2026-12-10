@@ -18,6 +18,7 @@ data:
   POSTGRES_PORT: {{ .Values.postgres.port | quote }}
   POSTGRES_DB: {{ .Values.postgres.database | quote }}
   CFN_SVC_URL: {{ required "cfn.url is required (Management -> CFN)" .Values.cfn.url | quote }}
+  CFN_NAME: {{ .Values.cfn.name | quote }}
   CE_PROBE_INTERVAL_SECONDS: {{ .Values.ceProbe.intervalSeconds | quote }}
   CE_PROBE_TIMEOUT_SECONDS: {{ .Values.ceProbe.timeoutSeconds | quote }}
   CE_OFFLINE_THRESHOLD_SECONDS: {{ .Values.ceProbe.offlineThresholdSeconds | quote }}

@@ -5,11 +5,18 @@ SPDX-License-Identifier: Apache-2.0
 */}}
 Cognition Fabric Node (cfn).
 
+{{ if .Values.mgmt.waitForReady -}}
+CFN waits for Management /health (initContainer wait-for-mgmt) before
+registerOnStartup.
+{{ else -}}
 Install ioc-scale-db and cf-mgmt with --wait before this release. CFN
 registers with Management at startup and exits if that call fails.
 There is no initContainer; a long startupProbe covers migrate + register.
+{{ end }}
 
-  docker stop ioc-scale-cfn-svc
+If Compose CFN is using the host port, stop it first (no-op otherwise):
+
+  docker stop ioc-scale-cfn-svc 2>/dev/null || true
   kubectl --namespace {{ .Release.Namespace }} port-forward svc/{{ include "cfn.fullname" . }} {{ .Values.service.port }}:{{ .Values.service.port }}
 
 HTTP :{{ .Values.service.port }} (health GET /api/internal/diagnostics/health).
@@ -18,11 +25,15 @@ gRPC for host NOA or Enforcement is a second forward:
   kubectl --namespace {{ .Release.Namespace }} port-forward svc/{{ include "cfn.fullname" . }} {{ .Values.service.grpcPort }}:{{ .Values.service.grpcPort }}
 
 Sample Template CE is `task helm:template-ce:up` (not this chart). SCOPE is a
-separate Helm install. Demo CE stays on Compose.
+separate Helm install
+(https://github.com/ioc-project/scope/tree/main/deploy/k8s/charts/scope).
+Demo CE stays on Compose.
 
 mgmt.url: {{ .Values.mgmt.url }}
 postgres.host: {{ .Values.postgres.host }}
 CFN_NAME: {{ .Values.cfn.name }}
 
-Do not install the umbrella chart in the same namespace as this release.
+{{ if not .Values.enabled }}
+Do not also run `task helm:up` in the same namespace as this release.
+{{ end -}}
 replicaCount is 1; strategy is Recreate so two pods do not double-register.
