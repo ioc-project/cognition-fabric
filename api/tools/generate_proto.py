@@ -19,9 +19,13 @@ PROTOS = [API / "ce/proto/ce/v1/ce.proto", API / "enforcement/proto/enforcement/
 
 
 def check_tool(command, expected):
-    found = subprocess.check_output([command, "--version"], text=True).strip()
+    setup = "See api/README.md#install-the-protobuf-tools for setup."
+    try:
+        found = subprocess.check_output([command, "--version"], text=True).strip()
+    except FileNotFoundError:
+        raise SystemExit(f"Missing required tool: {command}. {setup}") from None
     if found != expected:
-        raise SystemExit(f"Expected {command}: {expected}; found {found}")
+        raise SystemExit(f"Expected {command}: {expected}; found {found}. {setup}")
 
 
 def synchronize(target, generated, check):
@@ -30,7 +34,7 @@ def synchronize(target, generated, check):
             before = target.read_text() if target.exists() else ""
             after = generated.decode()
             print("".join(difflib.unified_diff(before.splitlines(True), after.splitlines(True), fromfile=str(target), tofile="regenerated")))
-            raise SystemExit(f"{target.relative_to(ROOT)} is stale; run make -C api proto")
+            raise SystemExit(f"{target.relative_to(ROOT)} is stale; run task api:proto")
     else:
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_bytes(generated)

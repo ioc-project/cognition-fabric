@@ -27,5 +27,5 @@ with tempfile.TemporaryDirectory(prefix="cf-swagger-") as temporary:
         current = root / "docs/api" / name
         generated = output / name
         if not current.exists() or current.read_bytes() != generated.read_bytes():
-            raise SystemExit(f"{current.relative_to(root)} is stale; run make -C cfn docs")
+            raise SystemExit(f"{current.relative_to(root)} is stale; run task cfn:docs")
 print("CFN internal Swagger is current.")

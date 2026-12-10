@@ -135,8 +135,9 @@ valid inventory is retained in audits of subsequent policy-context failures.
 CFN records the same effective classification in its own disposition audit.
 There is no inference from UUID formatting, display names, `action_class` or
 message direction. See the [complete resolution rules](../../enforcement/docs/proxy-audit-ingestion.md#protocol-and-destination-metadata).
-Bundled CE-owned demo rules do not use this metadata; CFN uses it to select
-Management policy assignments.
+Demo CE uses typed protocol/direction to classify A2A responses and evaluate
+their delivery route. CFN also uses this metadata to select Management policy
+assignments.
 Optional `destination_id` (20) identifies an agent, model endpoint or MCP server.
 CFN resolves it against deprecated `destination_agent_id` (3), requires a nonempty
 destination and rejects conflicting nonempty aliases with INVALID_ARGUMENT.

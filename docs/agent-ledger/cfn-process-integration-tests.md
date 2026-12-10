@@ -1,7 +1,7 @@
 # CFN process-level integration tests
 
 **Scope:** CFN process-level tests in `cfn/test/integration/` (`//go:build integration`).
-**Guidance:** Run them from the repository root with `task test:integration` only. Do not fold them into `make test` or `task test`. Locally the root Taskfile starts a throwaway Postgres 17 container on `127.0.0.1:55432` via `cfn/test/integration/compose.yaml` (same `localdev` / `cfn_audit_test` credentials as CI unit tests) and tears it down with a Task `cmds` `defer` after the suite. GitHub Actions supplies `services.postgres` and sets `INTEGRATION_SKIP_DB=true` so Compose is not used in CI. Do not call `task infra:up`. A task-level `defer:` key is ignored; cleanup must be a `cmds` entry.
+**Guidance:** Run them from the repository root with `task test:integration` only. Do not fold them into `task cfn:test` or `task test`. Locally the root Taskfile starts a throwaway Postgres 17 container on `127.0.0.1:55432` via `cfn/test/integration/compose.yaml` (same `localdev` / `cfn_audit_test` credentials as CI unit tests) and tears it down with a Task `cmds` `defer` after the suite. GitHub Actions supplies `services.postgres` and sets `INTEGRATION_SKIP_DB=true` so Compose is not used in CI. Do not call `task infra:up`. A task-level `defer:` key is ignored; cleanup must be a `cmds` entry.
 
 The suite starts CFN with `go run ./cmd/cfn` from `cfn/` and mocks neighbors at the network edge (management HTTP, CE gRPC Evaluate, CE HTTP health/notification). Do not introduce production Go interfaces or DI just for these tests, and do not use `database.MockDatabase`: `go run` always uses GORM Postgres.
 

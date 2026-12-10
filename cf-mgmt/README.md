@@ -23,12 +23,16 @@ attaches selected policies to CE requests. The [policy UI](../cf-ui/README.md#po
   Verify with `docker version` and, for shared-stack flows, `docker compose version`.
   On Windows, use [Docker Desktop's WSL2 backend/integration](https://docs.docker.com/desktop/features/wsl/)
   and run the shell examples inside WSL2; Docker is not installed with uv.
-- Task for the shared stack and component task commands:
+- [Task v3](https://taskfile.dev/docs/installation) for the shared stack and component task commands:
   - **macOS**: `brew install go-task`
   - **Linux**: `apt install task`, `dnf install go-task`, or `snap install task --classic`
   - **Cross-platform**: `npm install -g @go-task/cli`
   - **Go users**: `go install github.com/go-task/task/v3/cmd/task@latest`
   - **Manual install**: `sh -c "$(curl --location https://taskfile.dev/install.sh)" -- -d -b ~/.local/bin`
+
+Use the [shared prerequisite guide](../dev/README.md#layout-and-prerequisites)
+for host-tool setup. `uv sync --locked` installs Management's runtime and
+development tools, including Alembic, pytest, Black and Flake8.
 
 ### Shared-stack environment configuration
 
@@ -47,10 +51,9 @@ Management's database connection from the shared PostgreSQL settings.
 
 ### Dependencies for the Relational DB
 
-For details please refer to the [README](src/server/database/relational_db/README.md)
-
-- [PostgreSQL 17 Alpine](https://hub.docker.com/_/postgres)
-- Alembic, installed with the locked Python dependencies.
+`task infra:up` provides PostgreSQL in Docker. `task run:cfn-mgmt` applies
+Alembic migrations using the locked uv environment. See the
+[database setup](src/server/database/relational_db/README.md).
 
 ## Quick Start
 

@@ -19,9 +19,14 @@ policy judgment. Restart the template CE after changing the setting.
 
 ## Run Locally (without Docker)
 
+Install Python 3.11+ and [uv](https://docs.astral.sh/uv/getting-started/installation/).
+The sync command below includes the test dependencies and the locked Python
+protobuf generator. For the shared stack, follow the
+[development prerequisites](../../dev/README.md#layout-and-prerequisites).
+
 ```bash
 cd samples/template-ce
-uv sync --extra test
+uv sync --frozen --extra test
 uv run python -m src
 ```
 
@@ -29,9 +34,12 @@ Server runs on `localhost:50051` (gRPC), notifications on `8080`, health on `808
 
 ### With integrations
 
+SCOPE uses host port `8081`, so use `8082` for the CE's health endpoint:
+
 ```bash
 export CFN_URL="http://localhost:9002"
 export COGNITION_STORE_URL="http://localhost:8081"
+export HEALTH_PORT=8082
 uv run python -m src
 ```
 

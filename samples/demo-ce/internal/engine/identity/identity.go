@@ -33,6 +33,14 @@ func (s *Engine) Evaluate(ctx context.Context, r *cev1.EvaluateRequest) (*cev1.E
 	return out, err
 }
 
+// PolicyRoute returns the producer and recipient for policy matching only.
+func PolicyRoute(r *cev1.EvaluateRequest) (string, string) {
+	if r.GetProtocol() == cev1.InteractionProtocol_INTERACTION_PROTOCOL_A2A && r.GetDirection() == cev1.Direction_DIRECTION_RESPONSE {
+		return r.GetDestinationId(), r.GetSourceAgentId()
+	}
+	return r.GetSourceAgentId(), r.GetDestinationId()
+}
+
 // Decide also returns whether the request belongs to this MAS. Store access must
 // use that resolved scope, without rereading a potentially changing MAS file.
 func (s *Engine) Decide(ctx context.Context, r *cev1.EvaluateRequest) (*cev1.EvaluateResponse, bool, error) {
@@ -43,7 +51,7 @@ func (s *Engine) Decide(ctx context.Context, r *cev1.EvaluateRequest) (*cev1.Eva
 	if err != nil || mas == "" {
 		return nil, false, status.Error(codes.Unavailable, "configured MAS identity unavailable")
 	}
-	selected := s.Config.Decide(r.SourceAgentId, r.GetDestinationId())
+	selected := s.Config.Decide(PolicyRoute(r))
 	if r.MasId != mas {
 		selected = config.Rule{ID: "MAS_SCOPE", Effect: "DENY", Reason: "MAS is outside this CE's configured scope"}
 	}

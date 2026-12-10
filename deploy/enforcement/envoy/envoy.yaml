@@ -2,7 +2,7 @@
 #
 # SPDX-License-Identifier: Apache-2.0
 
-# Bootstrap template; make doctor/up binds the spec digest. Activation defaults to
+# Bootstrap template; deployment doctor/up binds the spec digest. Activation defaults to
 # unprovisioned: only the MAS owner's controller may issue/renew a real lease.
 # Two listeners (inbound 18080,
 # outbound 18081), each running the traceparent Wasm filter, then the Go sidecar

@@ -15,9 +15,16 @@ Cognition Fabric Node Management UI Service.
 
 ### Prerequisites
 
-- [Node.js](https://nodejs.org/en/download) >= 20.9.0 (Node 20 in `.nvmrc`) with its bundled npm.
-- [Git](https://git-scm.com/downloads) and [Task 3](https://taskfile.dev/installation/) for the documented source launcher.
+- [Node.js](https://nodejs.org/en/download) >= 20.9.0 (Node 20 is the repository default in `.nvmrc`)
+- npm compatible with your Node.js version
+- [Git](https://git-scm.com/downloads)
+- OpenSSL for generating `NEXTAUTH_SECRET`
+- Task v3 and Docker with Compose 2.24.4+ for the shared local workflow
 - On Windows, run shell examples in WSL2; use the platform notes in the [Management setup](../cf-mgmt/README.md#prerequisites) for Docker/PostgreSQL.
+
+Follow the [shared prerequisite guide](../dev/README.md#layout-and-prerequisites)
+for host-tool setup. `npm ci` installs the UI's lint, formatting, type-check and
+test dependencies.
 
 ## Development
 
@@ -36,7 +43,7 @@ cp .env.example .env
 Generate a `NEXTAUTH_SECRET` and put it in root `.env`:
 
 ```bash
-node -e "console.log(require('node:crypto').randomBytes(32).toString('base64'))"
+openssl rand -base64 32
 ```
 
 Use the Node version in [`.nvmrc`](.nvmrc). From the repository root, install

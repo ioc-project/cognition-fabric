@@ -39,8 +39,9 @@ Optional `protocol` is UNSPECIFIED (0), LLM (1), A2A (2) or MCP (3). Known expli
 values take precedence. When omitted/zero, CFN uses the already-fetched MAS
 inventory: an exact destination match to an agent's runtime `agent_id` infers A2A;
 a match to an MCP server's `id` infers MCP. Unmatched or ambiguous IDs and unknown
-nonzero enum values remain unspecified. Upgraded CFN validates the opt-in context
-before inference: missing, null or malformed inventories produce
+nonzero enum values remain unspecified. Upgraded CFN verifies the returned
+MAS/workspace identity before inference and validates the opt-in policy context
+before CE invocation: missing, null or malformed inventories produce
 `POLICY_CONTEXT_INVALID` before CE invocation, including for explicit protocols
 and LLM requests.
 CFN uses the same resolved protocol for the CE request and its own audit;

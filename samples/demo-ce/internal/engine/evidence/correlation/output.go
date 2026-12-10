@@ -15,13 +15,12 @@ import (
 	cev1 "github.com/ioc-project/cognition-fabric/api/ce/v1"
 	"github.com/ioc-project/cognition-fabric/samples/demo-ce/internal/engine/evidence"
 	"github.com/ioc-project/cognition-fabric/samples/demo-ce/internal/oxp"
-	"github.com/ioc-project/cognition-fabric/samples/demo-ce/pkg/config"
 )
 
 func outputInvalid(reason string) error { return fmt.Errorf("%w: %s", oxp.ErrInvalidContext, reason) }
 
 func (j *Judge) evaluateOutput(ctx context.Context, r *cev1.EvaluateRequest, out *cev1.EvaluateResponse, rules []evidence.Rule) *cev1.EvaluateResponse {
-	if j.Client == nil || r.Extra[config.ResponsePhaseKey] != config.ResponsePhase || r.Extra["ioc.item.kind"] != "l9_message" || r.Extra["ioc.observe.session_id"] == "" || r.Extra[ExtraEventID] == "" || r.Extra["ioc.observe.message_id"] == "" {
+	if j.Client == nil || r.Extra["ioc.item.kind"] != "l9_message" || r.Extra["ioc.observe.session_id"] == "" || r.Extra[ExtraEventID] == "" || r.Extra["ioc.observe.message_id"] == "" {
 		return evidence.MissingContext(out, cev1.MissingContextCause_MISSING_CONTEXT_CAUSE_GAP, "response requires SCOPE and exact SDK request references")
 	}
 	wait, cancel := context.WithTimeout(ctx, j.Wait)
