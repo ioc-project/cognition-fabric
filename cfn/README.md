@@ -215,10 +215,11 @@ Optional protocol and destination metadata are described in the existing
 and [CE request notes](../api/ce/docs/ce-evaluation-response.md#request-metadata).
 For omitted/zero protocol, CFN infers A2A or MCP from an exact destination match
 in the already-fetched MAS agent/MCP inventories and uses that value in the CE
-request and its own audit. Known explicit protocols take precedence. Unknown,
-ambiguous or unavailable classifications stay unspecified; no additional
-Management lookup or request rejection is introduced. Proxy audit evidence is
-stored without reclassifying its protocol.
+request and its own audit. Known explicit protocols take precedence. Unknown or
+ambiguous destinations stay unspecified, without an additional Management lookup.
+Missing or malformed inventory or policy context fails before CE invocation;
+see [policy selection](../api/ce/docs/policy-selection.md#management-snapshot-and-freshness).
+Proxy audit evidence is stored without reclassifying its protocol.
 
 Optional `direction` is UNSPECIFIED (0), REQUEST (1) or RESPONSE (2). CFN always
 assigns the CE direction, mapping omission/zero/unknown values to UNSPECIFIED
@@ -269,3 +270,25 @@ Unless required by applicable law or agreed to in writing, software distributed 
 ## Third-Party Notices
 
 This project uses third-party open source components. See [THIRD-PARTY-NOTICES](../THIRD-PARTY-NOTICES) for copyright and license information.
+
+## Runtime policy selection
+
+CFN selects REST-managed assignments; policy content evaluation remains CE-owned.
+The [policy selection contract](../api/ce/docs/policy-selection.md) defines
+freshness, filtering, failure precedence, delivery, bounded audit and upgrades.
+Use the [policy UI](../cf-ui/README.md#policies) or REST APIs to manage configuration.
+
+### Policy processing benchmarks
+
+After the Go setup above, run from the monorepo root:
+
+```bash
+go -C cfn test ./pkg/policy -run '^$' -bench '^BenchmarkPolicyProcessing$' -benchmem
+```
+
+The benchmark covers the shared REST fixture, 128 assignments, and a context near
+the size limit with 128 groups and long runtime IDs. It reports allocations and
+context bytes for decoding alone and for decoding, selection and CE request
+serialization together. Fixture setup is outside the measurement. Management
+network/database time, CE execution and audit persistence are excluded. Compare
+results on the same runner before changing parsing or freshness behavior.

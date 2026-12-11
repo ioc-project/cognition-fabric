@@ -21,6 +21,7 @@ import (
 
 // MASResponse represents a Multi-Agentic System from the management plane.
 type MASResponse struct {
+	PolicyContext         json.RawMessage      `json:"policy_context,omitempty" swaggertype:"object"`
 	ApplicationID         *string              `json:"application_id,omitempty"`
 	Description           json.RawMessage      `json:"description,omitempty" swaggertype:"string"`
 	MetadataSchemaVersion *string              `json:"metadata_schema_version,omitempty"`
@@ -75,7 +76,20 @@ func New(baseURL string, timeout time.Duration) *Client {
 
 // GetMAS fetches a MAS by workspace ID and MAS ID.
 func (c *Client) GetMAS(ctx context.Context, workspaceID, masID string) (*MASResponse, error) {
+	return c.getMAS(ctx, workspaceID, masID, false)
+}
+
+// GetMASWithPolicyContext requests fresh policy configuration on the existing
+// enforcement read. Metadata-only callers keep the original representation.
+func (c *Client) GetMASWithPolicyContext(ctx context.Context, workspaceID, masID string) (*MASResponse, error) {
+	return c.getMAS(ctx, workspaceID, masID, true)
+}
+
+func (c *Client) getMAS(ctx context.Context, workspaceID, masID string, includePolicies bool) (*MASResponse, error) {
 	url := fmt.Sprintf("%s/api/workspaces/%s/multi-agentic-systems/%s", c.baseURL, workspaceID, masID)
+	if includePolicies {
+		url += "?include_policy_context=true"
+	}
 
 	headers := map[string]string{
 		"Accept": "application/json",
@@ -91,11 +105,24 @@ func (c *Client) GetMAS(ctx context.Context, workspaceID, masID string) (*MASRes
 		return nil, ErrNotFound
 	}
 
-	respBody, err := io.ReadAll(resp.Body)
+	// Bound the whole opt-in response, including rich MAS metadata. Never use a
+	// truncated context or include policy content in errors/logs.
+	var reader io.Reader = resp.Body
+	const maxResponseBytes = 32 * 1024 * 1024
+	if includePolicies {
+		reader = io.LimitReader(resp.Body, maxResponseBytes+1)
+	}
+	respBody, err := io.ReadAll(reader)
 	if err != nil {
 		return nil, fmt.Errorf("failed to read response body: %w", err)
 	}
 
+	if includePolicies && len(respBody) > maxResponseBytes {
+		return nil, fmt.Errorf("management policy response exceeds size limit")
+	}
+	if includePolicies && (resp.StatusCode < 200 || resp.StatusCode >= 300) {
+		return nil, fmt.Errorf("management plane returned status=%d", resp.StatusCode)
+	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		return nil, fmt.Errorf("management plane returned error: status=%d body=%s", resp.StatusCode, string(respBody))
 	}

@@ -194,8 +194,12 @@ or MCP (3). CFN preserves known explicit values. On omission/zero, it uses the
 already-fetched MAS inventory to classify the effective destination: an exact
 match to `agents[].agent_id` only means A2A; a match to `mcp_servers[].id` only
 means MCP. Both inventories must be complete arrays (empty arrays are valid).
-Missing, null or malformed inventories, no match, or a match in both inventories
-leave the protocol unspecified without failing the request. Classification uses
+No match or a match in both inventories leaves the protocol unspecified.
+Upgraded CFN verifies the returned MAS/workspace identity before inference and
+validates the complete opt-in policy context before selection or CE invocation.
+Missing, null or malformed inventories fail with `POLICY_CONTEXT_INVALID`,
+including for explicit protocols and LLM requests. An inferred protocol from
+valid inventory is retained in audits of later policy-context failures. Classification uses
 runtime agent IDs, not `cf_agent_id`, names, UUID formatting or a literal `llm`
 convention. It does not infer message direction or change identifier bytes.
 
@@ -230,7 +234,8 @@ callback is not automatically RESPONSE because its sender was the callee.
 CFN's own audit stores `direction: "request"` or `"response"`; unknown/unspecified
 direction omits this field. Mapping happens before validation and Management
 lookup so known direction survives failure audits. Historical rows are unchanged.
-This branch transports metadata; policy coverage filtering is separate work.
+CFN uses direction for [policy coverage filtering](../../ce/docs/policy-selection.md#matching),
+including the unknown-direction coverage matrix.
 
 Proxy `AuditRecord.direction` (optional field 30) uses the same enum, but is
 producer evidence. CFN stores its original value and presence, including explicit

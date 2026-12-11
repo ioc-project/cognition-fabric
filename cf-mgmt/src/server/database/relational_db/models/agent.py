@@ -37,6 +37,7 @@ class Agent(Base):
         Index("idx_agent_mas_id", "mas_id"),
         Index("idx_agent_identity_type", "identity_type"),
         UniqueConstraint("mas_id", "agent_id", name="uq_agent_mas_agent_id"),
+        UniqueConstraint("mas_id", "cf_agent_id", name="uq_agent_mas_cf_agent_id"),
         UniqueConstraint("mas_id", "name", name="uq_agent_mas_name"),
     )
 

@@ -22,6 +22,7 @@ retained as producer evidence. See [direction semantics and compatibility](enfor
 | [GetDisposition/AppendAuditRecord gRPC](enforcement/proto/enforcement/v1/enforcement.proto) | CFN | Enforcement Proxy; direct-enforcement MAS runtimes | External v1 wire contract |
 | [Management REST](mgmt/openapi/openapi.json) | cf-mgmt | cf-ui, CFN, CI and local tooling | Internal for now; onboarding/management may become external later |
 | [MAS onboarding declaration](mgmt/docs/MAS_METADATA.md) | cf-mgmt | cf-ui, CI and local tooling | Internal for now |
+| [Policy configuration REST](mgmt/docs/POLICIES.md) | cf-mgmt | Management clients | Workspace policies, global defaults, MAS scopes and opt-in enforcement context |
 
 Management endpoints `/api/cognition-fabric-nodes/register`,
 `/api/cognition-fabric-nodes/{id}`, `/api/cognition-fabric-nodes/{id}/heartbeat`, and
@@ -55,6 +56,22 @@ Template CE `tests/fixtures/legacy-ce.protoset`, and Demo CE
 `internal/engine/testdata/legacy-ce.protoset` are frozen compatibility evidence.
 Never regenerate or modify them when refreshing current bindings. Their old
 source paths and module options are intentional provenance.
+
+CE `EvaluateRequest.policy_selection` (field 22) carries authoritative selected
+assignments, complete REST policy objects and matched exceptions. It is always
+present from upgraded CFN, including empty selections. See the
+[policy selection contract](ce/docs/policy-selection.md) for filtering, bounds,
+audit, legacy absence and the Management-before-CFN upgrade order.
+
+The shared [policy context fixture](mgmt/testdata/policy-context-v1.json) locks the
+Management REST producer to the CFN consumer. Management's
+`tests/test_policy_context_contract.py` verifies actual API output, normalizing
+generated UUIDs and UTC timestamps. CFN's policy tests decode the same fixture
+and check A2A/MCP selection, groups, direction, exceptions and complete policy
+delivery. The process integration suite also sends this context through a CFN
+process to a mock CE. Run the normal Management and CFN test suites and
+`task test:integration` when changing this contract; see the
+[development guide](../dev/README.md) for setup.
 
 Root `task proto` and `task proto:check` are aliases for the shared generators.
 Tool overrides such as `GO=/path/to/go task api:test` or

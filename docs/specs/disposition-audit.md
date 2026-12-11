@@ -66,6 +66,8 @@ status. Returned actions are absent. CFN preserves its existing status/message m
 | Missing workspace or Management URL | `CFN_CONFIGURATION_ERROR` | `CE_NOT_INVOKED` |
 | MAS missing | `MAS_NOT_FOUND` | `CE_NOT_INVOKED` |
 | Management lookup fails | `MANAGEMENT_LOOKUP_FAILED` | `CE_NOT_INVOKED` |
+| Missing, invalid or incompatible policy context | `POLICY_CONTEXT_INVALID` | `CE_NOT_INVOKED` |
+| Request or policy summary preparation fails | `POLICY_PREPARATION_FAILED` | `CE_NOT_INVOKED` |
 | No associated CASA CE | `NO_ASSOCIATED_CE` | `CE_NOT_INVOKED` |
 | All candidates disabled | `CE_DISABLED` | `CE_NOT_INVOKED` |
 | All candidates excluded as offline | `CE_OFFLINE` | `CE_NOT_INVOKED` |
@@ -90,6 +92,7 @@ Constants live in `pkg/audit/disposition.go`; no environment settings are added.
 | Checks | First 50 |
 | Each `check_id` | 128 UTF-8 bytes |
 | Optional `ce_response` object | 16 KiB of encoded JSON |
+| Prepared `policy_selection` filtering snapshot | 512 KiB of encoded JSON; no truncation |
 
 Text truncation preserves UTF-8 boundaries and marks the affected field path. The
 main reason and request identifiers are bounded before encoding new records.
@@ -323,3 +326,37 @@ Before a successful lookup, only an explicit known protocol can be captured.
 The recorded effective classification matches the CE request when one is sent.
 Proxy records keep their producer-supplied protocol; historical rows are never
 reclassified using today's inventory.
+
+## Selected policy evidence
+
+CFN adds `policy_selection` after preparing the CE request. It contains
+`schema_version: "1"`, status (`matched`, `none`, `protocol_unresolved`) and
+`policies`, an array of selected root applications with matching `exceptions`
+in the same form. Each application includes `assignment_id`, `policy_id`,
+`source`, `destination`, `protocol` and `coverage`. Source/destination retain
+the declared tagged selector (`any`, `agent`, `group`, or MCP destination
+`mcp_server`); agent selectors contain the declared `cf_agent_id` UUID, while
+the outer request source/destination remain runtime IDs. Group selectors add the historical `group_name` alongside
+`group_id`. Coverage is the assignment's `any`/`request`/`response` setting;
+actual request direction stays on the outer record.
+
+IDs and ordering come from the actual prepared EvaluateRequest. Scope is copied
+from the same validated Management snapshot, checking policy ID, coverage and
+root/exception relationships against that request. There is no second query.
+This preserves readable scope after assignments/groups are edited or deleted.
+Policy bodies, extensions, group membership lists and definition history remain
+excluded. A separate 512 KiB encoded-JSON budget covers at most 128 assignments,
+including worst-case escaped 255-character agent/group labels. Nothing is
+silently truncated. Records produced by CFN builds without policy selection omit
+this optional envelope. This snapshot cannot reconstruct historical policy text;
+`schema_version` identifies the envelope format, not a policy content revision.
+
+Missing/incompatible/malformed Management context uses `POLICY_CONTEXT_INVALID`;
+request size, serialization or summary preparation failures use
+`POLICY_PREPARATION_FAILED`. These failures precede Evaluate and produce
+CE_NOT_INVOKED with an operational error. A Management transport/response error
+continues to use `MANAGEMENT_LOOKUP_FAILED`. No selection is claimed when context
+validation fails. A prepared selection can appear on a CE connection/evaluation
+failure; `ce_invoked` and the audit type retain their existing meanings.
+[Policy selection semantics](../../api/ce/docs/policy-selection.md) define matching,
+empty/unresolved statuses and bounds. Proxy-produced records are unchanged.

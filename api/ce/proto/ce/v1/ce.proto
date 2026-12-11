@@ -123,6 +123,23 @@ enum InteractionProtocol {
   INTERACTION_PROTOCOL_MCP = 3;
 }
 
+// One selected assignment, including its complete Management PolicyRead JSON.
+// Exceptions are matched children of this root, with at most one level.
+message PolicyApplication {
+  string assignment_id = 1;
+  string coverage = 2; // any | request | response
+  google.protobuf.Struct policy = 3;
+  repeated PolicyApplication exceptions = 4;
+}
+
+// Presence distinguishes upgraded CFN selection from a legacy absent field.
+// An empty selection is authoritative; CEs must not load/filter all MAS policies.
+message PolicySelection {
+  string schema_version = 1; // "1"
+  string status = 2; // matched | none | protocol_unresolved
+  repeated PolicyApplication policies = 3;
+}
+
 // Request for the Evaluate RPC
 message EvaluateRequest {
   // Core identifiers
@@ -168,6 +185,8 @@ message EvaluateRequest {
   // Observe/SCOPE application identifier. CFN always sends the configured MAS
   // application_id, or the canonical MAS UUID when unset or blank.
   optional string application_id = 21;
+  // Always present from upgraded CFN, including when policies is empty.
+  PolicySelection policy_selection = 22;
 }
 
 // Response for the Evaluate RPC

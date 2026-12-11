@@ -14,6 +14,10 @@ export const swrKeys = {
 
   mas: (workspaceId: string) => ['mas-list', workspaceId] as const,
   masDetails: (workspaceId: string, masId: string) => ['mas-details', workspaceId, masId] as const,
+  policyOptions: (workspaceId: string) => ['policies', 'options', workspaceId] as const,
+  policyDetails: (workspaceId: string, policyId: string) => ['policy-details', workspaceId, policyId] as const,
+  masPolicies: (workspaceId: string, masId: string) => ['mas-policies', workspaceId, masId] as const,
+  masPolicyAssignmentCount: (workspaceId: string, masId: string) => ['mas-policy-assignment-count', workspaceId, masId] as const,
 
   cognitionEngines: () => ['cognition-engines'] as const,
   cognitionEngineDetails: (cognitionEngineId: string) => ['cognition-engine-details', cognitionEngineId] as const,

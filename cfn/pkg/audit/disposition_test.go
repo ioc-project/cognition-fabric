@@ -6,6 +6,7 @@ package audit
 
 import (
 	"encoding/json"
+	"fmt"
 	"math"
 	"reflect"
 	"slices"
@@ -13,6 +14,7 @@ import (
 	"testing"
 
 	cev1 "github.com/ioc-project/cognition-fabric/api/ce/v1"
+	"github.com/ioc-project/cognition-fabric/cfn/pkg/policy"
 	"google.golang.org/protobuf/types/known/structpb"
 )
 
@@ -171,5 +173,121 @@ func TestBudgetEncodingFailureAndTerminalFallback(t *testing.T) {
 	got, err = d.boundCEResponse(&CEResponse{DenialReason: strings.Repeat("x", MaxCEResponseBytes+1)})
 	if err == nil || got != nil || !slices.Contains(d.TruncatedFields, "ce_response") {
 		t.Fatal("terminal fallback did not omit optional envelope")
+	}
+}
+
+func TestPolicySelectionAuditPreservesDeclaredCFAgentUUIDs(t *testing.T) {
+	const policyID = "11111111-1111-4111-8111-111111111111"
+	const assignmentID = "22222222-2222-4222-8222-222222222222"
+	const sourceID = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
+	const destinationID = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"
+	definition, err := structpb.NewStruct(map[string]any{"id": policyID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	scope := policy.AssignmentScope{
+		PolicyID: policyID, Protocol: "a2a", Coverage: "response",
+		Source:      policy.SelectorSnapshot{Type: "agent", CFAgentID: sourceID},
+		Destination: policy.SelectorSnapshot{Type: "agent", CFAgentID: destinationID},
+	}
+	selection := &cev1.PolicySelection{SchemaVersion: "1", Status: "matched", Policies: []*cev1.PolicyApplication{{AssignmentId: assignmentID, Coverage: "response", Policy: definition}}}
+	info := &DispositionInformation{SourceAgentID: "runtime-a", DestinationID: "runtime-b", DestinationAgentID: "runtime-b"}
+	if err := info.CapturePolicySelection(selection, func(string) (policy.AssignmentScope, bool) { return scope, true }); err != nil {
+		t.Fatal(err)
+	}
+	scope.Source.CFAgentID = destinationID
+	encoded, err := json.Marshal(info)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, expected := range []string{
+		`"source":{"type":"agent","cf_agent_id":"` + sourceID + `"}`,
+		`"destination":{"type":"agent","cf_agent_id":"` + destinationID + `"}`,
+		`"source_agent_id":"runtime-a"`, `"destination_id":"runtime-b"`, `"destination_agent_id":"runtime-b"`,
+	} {
+		if !strings.Contains(string(encoded), expected) {
+			t.Fatalf("missing declared selector or runtime metadata %s: %s", expected, encoded)
+		}
+	}
+	if strings.Contains(string(encoded), `"agent_id"`) {
+		t.Fatalf("direct selector was serialized under the runtime identity key: %s", encoded)
+	}
+}
+
+// A delivered envelope and its audit must not retain shared mutable data or
+// silently omit identifiers when the independent selection budget is exceeded.
+func TestPolicySelectionAuditSnapshotAndBounds(t *testing.T) {
+	const id = "11111111-1111-4111-8111-111111111111"
+	makeApplication := func(n int) *cev1.PolicyApplication {
+		definition, _ := structpb.NewStruct(map[string]any{"id": id, "extensions": map[string]any{"secret": "not for audit"}})
+		return &cev1.PolicyApplication{AssignmentId: fmt.Sprintf("22222222-2222-4222-8222-%012d", n), Coverage: "any", Policy: definition}
+	}
+	scope := policy.AssignmentScope{PolicyID: id, Protocol: "a2a", Coverage: "any", Source: policy.SelectorSnapshot{Type: "group", GroupID: id, GroupName: strings.Repeat("<", 255)}, Destination: policy.SelectorSnapshot{Type: "group", GroupID: id, GroupName: strings.Repeat("<", 255)}}
+	lookup := func(string) (policy.AssignmentScope, bool) { return scope, true }
+	selection := &cev1.PolicySelection{SchemaVersion: "1", Status: "matched", Policies: []*cev1.PolicyApplication{makeApplication(0)}}
+	originalID := selection.Policies[0].AssignmentId
+	info := new(DispositionInformation)
+	if err := info.CapturePolicySelection(selection, lookup); err != nil {
+		t.Fatal(err)
+	}
+	selection.Policies[0].AssignmentId = "changed"
+	scope.Source.GroupName = "renamed after selection"
+	encoded, err := json.Marshal(info.PolicySelection)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(encoded), "changed") || strings.Contains(string(encoded), "secret") || info.PolicySelection.Policies[0].AssignmentID != originalID || info.PolicySelection.Policies[0].Source.GroupName != strings.Repeat("<", 255) {
+		t.Fatal("audit snapshot retained mutable input")
+	}
+	scope.Source.GroupName = strings.Repeat("<", 255)
+	selection.Policies = nil
+	for n := 0; n < 128; n++ {
+		selection.Policies = append(selection.Policies, makeApplication(n))
+	}
+	if err := info.CapturePolicySelection(selection, lookup); err != nil {
+		t.Fatal(err)
+	}
+	encoded, err = json.Marshal(info.PolicySelection)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(info.PolicySelection.Policies) != 128 || len(encoded) > MaxPolicySelectionBytes {
+		t.Fatal("truncated valid maximum-label selection")
+	}
+	selection.Policies = append(selection.Policies, makeApplication(128))
+	if err := new(DispositionInformation).CapturePolicySelection(selection, lookup); err == nil {
+		t.Fatal("oversized selection accepted")
+	}
+	if err := new(DispositionInformation).CapturePolicySelection(nil, lookup); err == nil {
+		t.Fatal("absent selection accepted")
+	}
+	selection = &cev1.PolicySelection{SchemaVersion: "1", Status: "none"}
+	if err := info.CapturePolicySelection(selection, nil); err != nil {
+		t.Fatal(err)
+	}
+	if info.PolicySelection.Policies == nil {
+		t.Fatal("empty audit must encode an array")
+	}
+	selection = &cev1.PolicySelection{SchemaVersion: "1", Status: "matched", Policies: []*cev1.PolicyApplication{makeApplication(0)}}
+	for _, tc := range []struct {
+		name   string
+		lookup func(string) (policy.AssignmentScope, bool)
+	}{
+		{"missing lookup", nil},
+		{"missing assignment", func(string) (policy.AssignmentScope, bool) { return policy.AssignmentScope{}, false }},
+		{"different policy", func(string) (policy.AssignmentScope, bool) { s := scope; s.PolicyID = "other"; return s, true }},
+		{"different coverage", func(string) (policy.AssignmentScope, bool) { s := scope; s.Coverage = "response"; return s, true }},
+		{"wrong parent", func(string) (policy.AssignmentScope, bool) { s := scope; s.ParentID = id; return s, true }},
+		{"over byte budget", func(string) (policy.AssignmentScope, bool) {
+			s := scope
+			s.Source.GroupName = strings.Repeat("x", MaxPolicySelectionBytes)
+			return s, true
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if err := new(DispositionInformation).CapturePolicySelection(selection, tc.lookup); err == nil {
+				t.Fatal("invalid snapshot accepted")
+			}
+		})
 	}
 }

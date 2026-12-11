@@ -50,6 +50,7 @@ type mockMgmt struct {
 	registerBody  string // "invalid-json" forces 201 with a non-JSON body
 	lastRegister  map[string]any
 	emptySnapshot bool
+	policyFixture map[string]any
 }
 
 func startMockMgmt(ids fixtureIDs) *mockMgmt {
@@ -81,6 +82,7 @@ func (m *mockMgmt) Reset(ids fixtureIDs) {
 	m.registerBody = ""
 	m.lastRegister = nil
 	m.emptySnapshot = false
+	m.policyFixture = nil
 	m.configVersion++
 }
 
@@ -107,6 +109,13 @@ func (m *mockMgmt) SetMASGetStatus(code int) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.masGetStatus = code
+}
+
+// SetPolicyFixture installs an immutable MAS response from the shared REST fixture.
+func (m *mockMgmt) SetPolicyFixture(fixture map[string]any) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.policyFixture = fixture
 }
 
 func (m *mockMgmt) FailNextRegisterJSON() {
@@ -382,6 +391,7 @@ func (m *mockMgmt) handleGetMAS(w http.ResponseWriter, r *http.Request) {
 	m.mu.Lock()
 	status := m.masGetStatus
 	ids := m.ids
+	policyFixture := m.policyFixture
 	engines := make([]map[string]any, 0, len(m.engines))
 	for _, e := range m.engines {
 		if !e.MASAutoAssociate {
@@ -406,12 +416,20 @@ func (m *mockMgmt) handleGetMAS(w http.ResponseWriter, r *http.Request) {
 		m.writeJSON(w, http.StatusNotFound, map[string]any{"error": "MAS not found"})
 		return
 	}
-	m.writeJSON(w, http.StatusOK, map[string]any{
-		"id":                ids.masID,
-		"workspace_id":      ids.workspaceID,
-		"name":              fixtureMASName,
-		"cognition_engines": engines,
-	})
+	response := map[string]any{
+		"id": ids.masID, "workspace_id": ids.workspaceID, "name": fixtureMASName, "cognition_engines": engines,
+	}
+	if r.URL.Query().Get("include_policy_context") == "true" {
+		response["agents"] = []any{map[string]any{"agent_id": "agent-src", "cf_agent_id": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"}, map[string]any{"agent_id": "agent-dst", "cf_agent_id": "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"}}
+		response["mcp_servers"] = []any{}
+		response["policy_context"] = map[string]any{"schema_version": "1", "mas_id": ids.masID, "policies": []any{}, "groups": []any{}, "assignments": []any{}}
+		if policyFixture != nil {
+			for _, key := range []string{"agents", "mcp_servers", "policy_context"} {
+				response[key] = policyFixture[key]
+			}
+		}
+	}
+	m.writeJSON(w, http.StatusOK, response)
 }
 
 func (m *mockMgmt) writeJSON(w http.ResponseWriter, status int, body any) {

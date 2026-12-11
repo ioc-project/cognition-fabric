@@ -175,3 +175,10 @@ template-ce/
 ├── pyproject.toml
 └── Dockerfile
 ```
+
+Policy receipt logs distinguish an absent legacy `policy_selection` from
+`matched`, `none` and `protocol_unresolved` envelopes and include correlated
+root/exception assignment and policy IDs. They exclude policy bodies and group
+memberships. This sample still returns its configured demonstration decision;
+it does not evaluate these policies. See the
+[selection contract and upgrade order](../../api/ce/docs/policy-selection.md).

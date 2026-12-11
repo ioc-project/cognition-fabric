@@ -14,7 +14,9 @@ function sourceModule(relative) {
     compilerOptions: {module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022}
   }).outputText;
   const module = {exports: {}};
-  new Function('require', 'module', 'exports', compiled)(createRequire(url), module, module.exports);
+  const require = createRequire(url);
+  const load = (specifier) => (specifier.startsWith('.') ? sourceModule(new URL(`${specifier}.ts`, url)) : require(specifier));
+  new Function('require', 'module', 'exports', compiled)(load, module, module.exports);
   return module.exports;
 }
 
@@ -747,4 +749,22 @@ test('tool claim objects, empty claims and explicit null claims retain their wri
     assert.deepEqual(supportedRequest(value, 'update').mcp_servers[0].tools[0].provenance, claims);
     assert.deepEqual(value.tools[0].provenance, claims);
   }
+});
+
+test('create-only onboarding groups survive Form/JSON projection and are rejected by update', () => {
+  const request = {
+    name: 'With groups',
+    agents: [{agent_id: 'a'}, {agent_id: 'b'}],
+    agent_policy_groups: [{name: 'Team', description: 'Shared', members: ['a', 'b']}]
+  };
+  const baseline = requestToForm(request);
+  const form = clone(baseline);
+  form.description = 'Edited in form';
+  const merged = mergeFormRequest(request, form, baseline);
+  assert.deepEqual(merged.agent_policy_groups, request.agent_policy_groups);
+  const restored = parseRequestDraft(JSON.stringify(merged));
+  assert.deepEqual(supportedRequest(restored, 'create').agent_policy_groups, request.agent_policy_groups);
+  assert.throws(() => supportedRequest(restored, 'update'), /agent_policy_groups/);
+  assert.throws(() => supportedRequest({...request, agent_policy_groups: null}, 'create'));
+  assert.throws(() => supportedRequest({...request, agent_policy_groups: [{name: 'Team', members: ['a', 'a']}]}, 'create'));
 });

@@ -15,6 +15,7 @@ import (
 
 	"github.com/ioc-project/cognition-fabric/cfn/pkg/audit"
 	"github.com/ioc-project/cognition-fabric/cfn/pkg/client/database"
+	"gorm.io/datatypes"
 )
 
 func newTestApp() *App {
@@ -58,6 +59,42 @@ func TestGetAuditEventHandler(t *testing.T) {
 	}
 	if resp.ID != event.ID {
 		t.Errorf("expected ID %s, got %s", event.ID, resp.ID)
+	}
+}
+
+func TestAuditReadbackPreservesStoredPolicySelectorVersions(t *testing.T) {
+	for name, stored := range map[string]string{
+		"identifier only":  `{"policy_selection":{"schema_version":"1","status":"matched","policies":[{"assignment_id":"22222222-2222-4222-8222-222222222222","policy_id":"11111111-1111-4111-8111-111111111111"}]}}`,
+		"runtime selector": `{"policy_selection":{"schema_version":"1","status":"matched","policies":[{"source":{"type":"agent","agent_id":"runtime-a"},"destination":{"type":"any"},"assignment_id":"22222222-2222-4222-8222-222222222222","policy_id":"11111111-1111-4111-8111-111111111111"}]}}`,
+		"CF UUID selector": `{"policy_selection":{"schema_version":"1","status":"matched","policies":[{"source":{"type":"agent","cf_agent_id":"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"},"destination":{"type":"any"},"assignment_id":"22222222-2222-4222-8222-222222222222","policy_id":"11111111-1111-4111-8111-111111111111"}]}}`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			a := newTestApp()
+			event := &audit.Audit{
+				Source: audit.SourceCFN, ResourceType: audit.ResourceTypeCognitionEngine,
+				ResourceIdentifier: "ce-1", AuditType: audit.AuditTypeCEInvoked, AuditResourceIdentifier: "mas-1",
+				CreatedBy: uuid.New(), LastModifiedBy: uuid.New(), AuditInformation: datatypes.JSON(stored),
+			}
+			requireNoError(t, a.db.CreateAuditEvent(context.Background(), event))
+			req := httptest.NewRequest(http.MethodGet, "/api/internal/mgmt/audit/"+event.ID.String(), nil)
+			req.SetPathValue("eventId", event.ID.String())
+			rr := httptest.NewRecorder()
+			code, err := a.getAuditEventHandler(rr, req)
+			requireNoError(t, err)
+			var detail audit.Audit
+			requireNoError(t, json.NewDecoder(rr.Body).Decode(&detail))
+			if code != http.StatusOK || string(detail.AuditInformation) != stored {
+				t.Fatalf("detail rewrote historical selector data: %s", detail.AuditInformation)
+			}
+			rr = httptest.NewRecorder()
+			code, err = a.listAuditEventsHandler(rr, httptest.NewRequest(http.MethodGet, "/api/internal/mgmt/audit", nil))
+			requireNoError(t, err)
+			var list audit.AuditListResponse
+			requireNoError(t, json.NewDecoder(rr.Body).Decode(&list))
+			if code != http.StatusOK || len(list.Data) != 1 || string(list.Data[0].AuditInformation) != stored {
+				t.Fatalf("list rewrote historical selector data: %+v", list.Data)
+			}
+		})
 	}
 }
 

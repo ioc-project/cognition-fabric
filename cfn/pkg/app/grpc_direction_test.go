@@ -58,7 +58,7 @@ func TestGetDispositionDirection(t *testing.T) {
 			defer stop()
 			mas := map[string]any{
 				"id": "mas-123", "workspace_id": "ws-test-123",
-				"agents": []map[string]any{{"agent_id": "target"}}, "mcp_servers": []map[string]any{},
+				"agents": []map[string]any{{"agent_id": "target", "cf_agent_id": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"}}, "mcp_servers": []map[string]any{},
 				"cognition_engines": []map[string]any{{"ce_id": "test-ce", "ce_type": "CASA", "enabled": !tc.disabled, "status": "online", "enforcing_url": address}},
 			}
 			var paths []string

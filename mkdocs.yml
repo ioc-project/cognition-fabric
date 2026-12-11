@@ -100,6 +100,7 @@ nav:
   - Analytics: analytics.md
   - Active: active.md
   - Enforcement: enforcement.md
+  - Policy configuration: policies.md
   - Getting Started:
       - getting-started/index.md
       - Quickstart: getting-started/quickstart.md

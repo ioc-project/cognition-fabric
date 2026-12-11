@@ -2,6 +2,10 @@
 
 Deployment configurations for the IOC Scale - Cognition Fabric (CF) stack.
 
+For policy support, upgrade Management (including `policy_management_0012`)
+before CFN and the UI. Follow the [compatibility and CE adoption requirements](../api/ce/docs/policy-selection.md#limits-audit-and-upgrades)
+and the [policy REST setup and verification](../api/mgmt/docs/POLICIES.md).
+
 ## Quick Start
 
 Run these commands from the monorepo root in a Bash-capable environment. Install

@@ -147,6 +147,11 @@ func TestExistingDescriptorsPreserved(t *testing.T) {
 				Proto3Optional: proto.Bool(true), OneofIndex: proto.Int32(int32(len(want.OneofDecl))),
 			})
 			want.OneofDecl = append(want.OneofDecl, &descriptorpb.OneofDescriptorProto{Name: proto.String("_application_id")})
+			want.Field = append(want.Field, &descriptorpb.FieldDescriptorProto{
+				Name: proto.String("policy_selection"), JsonName: proto.String("policySelection"), Number: proto.Int32(22),
+				Label: descriptorpb.FieldDescriptorProto_LABEL_OPTIONAL.Enum(),
+				Type:  descriptorpb.FieldDescriptorProto_TYPE_MESSAGE.Enum(), TypeName: proto.String(".ioc.ce.v1.PolicySelection"),
+			})
 			for _, field := range want.Field {
 				if field.GetName() == "destination_agent_id" {
 					field.Options = &descriptorpb.FieldOptions{Deprecated: proto.Bool(true)}
@@ -183,5 +188,34 @@ func TestExistingDescriptorsPreserved(t *testing.T) {
 	}
 	if fields.ByNumber(10).Message().FullName() != "google.protobuf.Struct" {
 		t.Fatal("details type/tag changed")
+	}
+}
+
+func TestPolicySelectionLegacyRequestCompatibility(t *testing.T) {
+	descriptor := legacyResponse(t).Descriptor().ParentFile().Messages().ByName("EvaluateRequest")
+	for _, selection := range []*cev1.PolicySelection{nil, {SchemaVersion: "1", Status: "none"}, {SchemaVersion: "1", Status: "protocol_unresolved"}} {
+		request := &cev1.EvaluateRequest{MasId: "mas", SourceAgentId: "a", PolicySelection: selection}
+		wire, err := proto.Marshal(request)
+		if err != nil {
+			t.Fatal(err)
+		}
+		old := dynamicpb.NewMessage(descriptor)
+		if err := proto.Unmarshal(wire, old); err != nil {
+			t.Fatal(err)
+		}
+		if old.Get(descriptor.Fields().ByName("mas_id")).String() != "mas" {
+			t.Fatal("legacy core field changed")
+		}
+		restored, err := proto.Marshal(old)
+		if err != nil {
+			t.Fatal(err)
+		}
+		current := new(cev1.EvaluateRequest)
+		if err := proto.Unmarshal(restored, current); err != nil {
+			t.Fatal(err)
+		}
+		if !proto.Equal(request, current) {
+			t.Fatalf("new envelope lost through old wire binding: %v", current)
+		}
 	}
 }

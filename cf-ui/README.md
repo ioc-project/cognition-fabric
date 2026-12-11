@@ -4,7 +4,7 @@ Cognition Fabric Node Management UI Service.
 
 ## Tech Stack
 
-- **Next.js 15.5.6** - React framework with App Router
+- **Next.js 16.2.6** - React framework with App Router
 - **TypeScript** - Type safety
 - **shadcn/ui** - UI components built on Radix UI
 - **Tailwind CSS 4** - Styling
@@ -15,10 +15,12 @@ Cognition Fabric Node Management UI Service.
 
 ### Prerequisites
 
-- Node.js >= 20.9.0 (Node 20 is the repository default in `.nvmrc`)
+- [Node.js](https://nodejs.org/en/download) >= 20.9.0 (Node 20 is the repository default in `.nvmrc`)
 - npm compatible with your Node.js version
+- [Git](https://git-scm.com/downloads)
 - OpenSSL for generating `NEXTAUTH_SECRET`
 - Task v3 and Docker with Compose 2.24.4+ for the shared local workflow
+- On Windows, run shell examples in WSL2; use the platform notes in the [Management setup](../cf-mgmt/README.md#prerequisites) for Docker/PostgreSQL.
 
 Follow the [shared prerequisite guide](../dev/README.md#layout-and-prerequisites)
 for host-tool setup. `npm ci` installs the UI's lint, formatting, type-check and
@@ -30,9 +32,11 @@ Use the repository root's [`.env.example`](../.env.example). Its Management UI
 section contains authentication and audit display settings. Follow the
 [local workflow](../dev/README.md) for infrastructure and Management startup.
 
-From the repository root, create `.env`:
+From a fresh machine, install the prerequisites, then clone and create root `.env`:
 
 ```bash
+git clone https://github.com/ioc-project/cognition-fabric.git
+cd cognition-fabric
 cp .env.example .env
 ```
 
@@ -48,6 +52,8 @@ the locked dependencies:
 ```bash
 npm --prefix cf-ui ci
 ```
+
+For policy CRUD without the full stack, use the public PostgreSQL [standalone Management setup](../cf-mgmt/README.md#standalone-management-with-public-postgresql) instead. Verify `http://localhost:9000/health`. For MAS screens, register a CFN record and create a workspace using the [policy setup examples](../api/mgmt/docs/POLICIES.md#mas-configuration-and-agent-groups), naming the workspace `Default Workspace` for the current UI shortcut. No running CE is needed for configuration; enforcement verification uses the full local workflow.
 
 Once Management is ready, run the development server from the repository root:
 
@@ -181,7 +187,7 @@ explains its tracing ID and the separate `NOA_MAS_ID` setting.
 
 Create and edit accept the full Management request as JSON. Form edits preserve
 opaque rich metadata, omit unchanged graph/inventory fields and send explicit
-clears. The fifth Topology tab displays the stored provided graph with directed
+clears. The Topology tab displays the stored provided graph with directed
 relationships and optional Start/End markers. Agent nodes follow the fabric view:
 circular nodes, a dashed outline on hover/selection, and a right-hand Inspect
 panel on click. The panel shows the selected agent’s details and only its assigned
@@ -202,3 +208,73 @@ See the [CFN metadata contract](../docs/discussions/0006-mas-onboarding-metadata
 and [NOA pasteable declaration](../samples/noa-trip-planner-a2a/mas/README.md).
 
 Generate Management API types with `npm run generate:api`; `npm run check:api` compares without rewriting files. Both consume the committed [canonical schema](../api/mgmt/openapi/openapi.json), so no running Management service is needed. Runtime Management URLs stay as above (`CFN_UI_API_BASE_URL` for the server, `NEXT_PUBLIC_CFN_UI_API_BASE_URL` for the browser).
+
+Generated types include the [policy configuration APIs](../api/mgmt/docs/POLICIES.md).
+The workspace Policies page and MAS Policies tab use these APIs. CFN
+selects REST-managed assignments and attaches policies to CE requests; the
+generated types include the opt-in Management context contract.
+
+
+## Policies
+
+Complete the [source setup](#setup), with compatible Management and UI builds.
+Upgrade Management before using the initial group field: older builds may ignore
+unknown MAS POST fields. Management requires migration `policy_management_0012`; verify
+Management `/health`, then open `http://localhost:9001/policies`.
+
+**Policies** in the sidebar, immediately below Cognition Engines, manages the
+current workspace’s policies and global defaults, using the same Default Workspace context as the other MAS screens. Create/edit name, description and allow/deny effect; opaque
+extension fields are preserved. View global seeded definitions; their edit/delete actions are unavailable. Workspace ownership and the read-only flag are independent. Policies from other workspaces are not shown or assignable. Read-only definitions can still be assigned.
+Search by name, description or ID, select a row to open its `/policies/{policyId}`
+details page, and use its Actions
+menu to edit or delete. Descriptions are abbreviated in their own table column;
+full descriptions and copyable IDs are in the details view.
+
+Open any MAS and the **Policies** tab between Cognition Engines and Topology.
+Assignments appear first, with exceptions under their roots; reusable agent groups
+are in the same tab. The Policies tab badge shows the assignment total, including
+exceptions, using the same nonzero-count convention as the other tabs. Select a
+row to inspect it; use its Actions menu to edit,
+delete or add an exception. Exception rows follow their parent assignment.
+In the assignment editor, **Parent assignment (optional)** selects the existing
+assignment that this assignment is an exception to. Leave it empty for an
+independent assignment. Options identify the policy, source, destination, protocol
+and coverage; disabled parents are marked. A parent can have several exception
+assignments, while each exception selects one parent. Identical option summaries
+also show their full assignment UUID to distinguish otherwise identical scopes.
+Assign a policy to one agent, a group or any registered
+source, then an A2A agent/group/any or MCP server/any destination. Each assignment
+selects one protocol. Named groups use an agent multi-select with search inside
+the dropdown and a compact summary for multiple selections; an empty
+group matches none. Changes to shared definitions/membership affect subsequent
+evaluations. Referenced resources cannot be deleted until dependencies are removed.
+
+The policy details page and assignment/group detail dialogs include a collapsible, read-only JSON
+viewer of the saved resource, including IDs and metadata. Expand it and use the
+copy icon to copy the displayed JSON.
+
+Assignment and exception dialogs support **Form / JSON** for both create and
+update. JSON edits one [assignment request](../api/mgmt/docs/POLICIES.md#assignments-and-exceptions)
+at a time; look up/copy existing IDs in the editor. Agent selectors use
+`cf_agent_id` CF UUIDs. The reference lookup identifies these as CF agent UUIDs,
+shows readable names/runtime IDs and copies the UUID; group membership still uses
+runtime IDs. It supplies no MAS or assignment
+ID in the body. Both modes share a draft. Switching accepts incomplete fields
+and preserves unsupported fields; Save validates the complete request. Malformed
+JSON or field types the form cannot display stay in the JSON editor with an
+error, preserving the text. PUT replaces editable state: omitted coverage/enabled use
+defaults and an omitted/null parent makes a root. Edit is seeded with the saved
+values. Each dialog saves through its dedicated API, independently of the MAS
+metadata Save/Cancel flow; pending MAS metadata drafts are retained.
+
+Coverage is All messages (`any`), Requests or Responses. Source/destination are
+the initiating caller/callee; Responses covers the callee's reply. Missing direction
+selects only All messages: narrow roots/exceptions, including denies, do not apply.
+CF selects applicability; CE content decisions require an implementing CE.
+
+MAS create **JSON** also accepts `agent_policy_groups` as shown in the
+[complete onboarding example](../api/mgmt/docs/POLICIES.md#mas-configuration-and-agent-groups).
+Use explicit member agent IDs declared in the same request. Form/JSON switching
+preserves these groups, even though the basic create form has no group controls.
+Creation is atomic; use the Policies tab/group API for subsequent group edits.
+MAS edit JSON rejects this create-only field. Assignments remain separate.

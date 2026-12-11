@@ -4,6 +4,11 @@ Start CF and SCOPE from published images, onboard an example multi-agent system
 (MAS) called NOA A2A Trip Planner, and follow a mediated interaction in the
 Management UI.
 
+The [policy configuration APIs](../policies.md) have a separate standalone setup
+and REST walkthrough. Compatible UI builds expose the top-level **Policies** menu and the MAS **Policies** tab; see the [UI guide](https://github.com/ioc-project/cognition-fabric/blob/main/cf-ui/README.md#policies). CFN attaches selected policies to CE requests,
+but Template CE logs receipt only and Demo CE uses separate CE-owned rules.
+Use a CE implementing the selection contract for content evaluation.
+
 ## Prerequisites
 
 - Docker with Compose 2.24.4 or newer. The NOA sample uses the Proxy's Envoy
