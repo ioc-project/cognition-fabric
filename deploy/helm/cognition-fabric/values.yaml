@@ -1,0 +1,43 @@
+# Copyright 2026 Cisco Systems, Inc. and its affiliates
+#
+# SPDX-License-Identifier: Apache-2.0
+
+# Parent-chart values. Nested keys pass through to each application chart.
+# Install with `task helm:up`. Do not also run helm:db|mgmt|cfn|ui:up in the
+# same namespace (fullnameOverride would collide). CFN waits for Management
+# via mgmt.waitForReady.
+
+ioc-scale-db:
+  enabled: true
+  fullnameOverride: ioc-scale-db
+
+cf-mgmt:
+  enabled: true
+  fullnameOverride: cf-mgmt
+  replicaCount: 1
+  postgres:
+    host: ioc-scale-db
+    port: 5432
+    database: cfn_mgmt
+  cfn:
+    url: http://cfn:9002
+    name: My Cognition Fabric Node
+
+cfn:
+  enabled: true
+  fullnameOverride: cfn
+  replicaCount: 1
+  postgres:
+    host: ioc-scale-db
+    port: 5432
+    database: cfn_audit
+  mgmt:
+    url: http://cf-mgmt:9000
+    waitForReady: true
+
+cf-ui:
+  enabled: true
+  fullnameOverride: cf-ui
+  mgmt:
+    internalUrl: http://cf-mgmt:9000
+    publicUrl: http://localhost:9000

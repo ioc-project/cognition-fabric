@@ -16,7 +16,7 @@ import unittest
 WORKFLOWS = Path(__file__).resolve().parents[1] / "workflows"
 SUITES = (
     "api", "cfn", "management", "ui", "demo-ce", "template-ce", "noa",
-    "generation", "automation", "docs",
+    "generation", "automation", "docs", "helm",
 )
 
 

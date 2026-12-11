@@ -1,0 +1,66 @@
+{{/*
+Copyright 2026 Cisco Systems, Inc. and its affiliates
+
+SPDX-License-Identifier: Apache-2.0
+*/}}
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ include "ioc-scale-db.fullname" . }}-init
+  labels:
+    {{- include "ioc-scale-db.labels" . | nindent 4 }}
+  annotations:
+    helm.sh/hook: post-install,post-upgrade
+    helm.sh/hook-delete-policy: before-hook-creation,hook-succeeded
+    helm.sh/hook-weight: "1"
+spec:
+  backoffLimit: 12
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/component: db-init
+        app.kubernetes.io/managed-by: {{ .Release.Service }}
+    spec:
+      restartPolicy: OnFailure
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      containers:
+        - name: ensure-databases
+          image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          command:
+            - /bin/sh
+            - /scripts/ensure-databases.sh
+          env:
+            - name: DB_HOST
+              value: {{ include "ioc-scale-db.fullname" . | quote }}
+            - name: DB_PORT
+              value: {{ .Values.service.port | quote }}
+            - name: POSTGRES_DB
+              valueFrom:
+                configMapKeyRef:
+                  name: {{ include "ioc-scale-db.fullname" . }}
+                  key: POSTGRES_DB
+            - name: POSTGRES_USER
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "ioc-scale-db.secretName" . }}
+                  key: POSTGRES_USER
+            - name: POSTGRES_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "ioc-scale-db.secretName" . }}
+                  key: POSTGRES_PASSWORD
+          volumeMounts:
+            - name: scripts
+              mountPath: /scripts/ensure-databases.sh
+              subPath: ensure-databases.sh
+      volumes:
+        - name: scripts
+          configMap:
+            name: {{ include "ioc-scale-db.fullname" . }}
+            items:
+              - key: ensure-databases.sh
+                path: ensure-databases.sh
