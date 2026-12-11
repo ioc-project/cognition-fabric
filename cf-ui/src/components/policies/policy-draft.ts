@@ -5,6 +5,8 @@
 import {z} from 'zod';
 import type {AssignmentWrite, PolicyAssignment, Policy, PolicyWrite} from '@/api/endpoints/policy';
 
+export const coverageLabels = {any: 'All messages', request: 'Requests', response: 'Responses'};
+
 function validText(value: string) {
   for (let i = 0; i < value.length; i++) {
     const code = value.charCodeAt(i);
@@ -135,6 +137,38 @@ export function assignmentWrite(row?: PolicyAssignment): AssignmentWrite {
 export function policyWrite(row?: Policy): PolicyWrite {
   if (!row) return {schema_version: '1', name: '', description: '', effect: 'deny', extensions: {}};
   return {schema_version: row.schema_version, name: row.name, description: row.description, effect: row.effect, extensions: row.extensions};
+}
+
+export function selectAssignmentParent(body: AssignmentDraft, parent: PolicyAssignment | null): AssignmentDraft {
+  if (!parent) return {...body, exception_to_assignment_id: null};
+  return {
+    ...body,
+    exception_to_assignment_id: parent.id,
+    protocol: parent.protocol,
+    coverage: parent.coverage === 'any' ? (body.coverage ?? 'any') : parent.coverage
+  };
+}
+
+export function assignmentParentErrors(body: AssignmentDraft, assignments: PolicyAssignment[], selfId?: string): Record<string, string> {
+  if (!body.exception_to_assignment_id) return {};
+  const parent = assignments.find((candidate) => candidate.id === body.exception_to_assignment_id);
+  if (!parent || parent.id === selfId || parent.exception_to_assignment_id)
+    return {exception_to_assignment_id: 'Select a root assignment as the parent, or clear the parent to make an independent assignment.'};
+  const errors: Record<string, string> = {};
+  if (body.protocol !== parent.protocol) errors.protocol = 'Protocol must match the parent assignment. Clear the parent to change protocol.';
+  if (parent.coverage !== 'any' && (body.coverage ?? 'any') !== parent.coverage)
+    errors.coverage = `Coverage must be ${coverageLabels[parent.coverage]} to match the parent assignment.`;
+  return errors;
+}
+
+export function policyAssignmentOptions(policies: Policy[]): {value: string; label: string}[] {
+  const options = policies.map((policy) => ({
+    value: policy.id,
+    label: `${policy.name} · ${policy.effect === 'allow' ? 'Allow' : 'Deny'}${policy.readonly ? ' · Read Only' : ''}`
+  }));
+  const counts = new Map<string, number>();
+  for (const {label} of options) counts.set(label, (counts.get(label) ?? 0) + 1);
+  return options.map((option) => ((counts.get(option.label) ?? 0) > 1 ? {...option, label: `${option.label} · Policy ${option.value}`} : option));
 }
 
 /** Present schema diagnostics in the same field language as the UI forms. */

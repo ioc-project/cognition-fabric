@@ -88,7 +88,7 @@ The default MAS read and minimal create response stay the same.
 
 The field is create-only and explicitly rejected on MAS PUT. Manage existing
 groups and assignments through the [policy APIs](POLICIES.md); no policy definition,
-assignment or exception is imported by onboarding. No migration beyond the
-existing policy tables is needed. The [full public policy setup/example](POLICIES.md#mas-configuration-and-agent-groups)
+assignment or exception is imported by onboarding. Policy configuration requires
+migration `policy_management_0012`. The [full public policy setup/example](POLICIES.md#mas-configuration-and-agent-groups)
 includes a complete curl create request and group readback; see the
 [UI guide](../../../cf-ui/README.md#policies) for Form/JSON editing.

@@ -7,6 +7,7 @@ package app
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -23,6 +24,73 @@ import (
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/proto"
 )
+
+func TestPolicyContextFailurePrecedesCEEligibility(t *testing.T) {
+	address, ce, stop := startMockCASACE(t, &cev1.EvaluateResponse{Outcome: cev1.Decision_DECISION_ALLOW}, nil)
+	defer stop()
+	for _, eligibility := range []struct {
+		name, category string
+		engines        []any
+		code           codes.Code
+	}{
+		{"no CE", audit.FailureNoAssociatedCE, []any{}, codes.NotFound},
+		{"disabled", audit.FailureCEDisabled, []any{map[string]any{"ce_id": "ce", "ce_type": "CASA", "enabled": false, "status": "online", "enforcing_url": address}}, codes.Unavailable},
+		{"offline", audit.FailureCEOffline, []any{map[string]any{"ce_id": "ce", "ce_type": "CASA", "enabled": true, "status": "offline", "enforcing_url": address}}, codes.Unavailable},
+	} {
+		for _, version := range []string{"valid", "missing", "invalid"} {
+			t.Run(fmt.Sprintf("%s/%s", eligibility.name, version), func(t *testing.T) {
+				restore := restoreRoutingGlobals()
+				defer restore()
+				ce.lastReq.Store(nil)
+				mas := map[string]any{
+					"id": "mas", "workspace_id": "ws", "agents": []any{}, "mcp_servers": []any{},
+					"cognition_engines": eligibility.engines,
+				}
+				if version != "missing" {
+					schema := "1"
+					if version == "invalid" {
+						schema = "unsupported"
+					}
+					mas["policy_context"] = map[string]any{"schema_version": schema, "mas_id": "mas", "policies": []any{}, "groups": []any{}, "assignments": []any{}}
+				}
+				management := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+					w.Header().Set("Content-Type", "application/json")
+					_ = json.NewEncoder(w).Encode(mas)
+				}))
+				defer management.Close()
+				MgmtURL = management.URL
+				seedParsedConfigFromMAS(mas)
+				store := database.NewMockDatabase()
+				server := newEnforcementServer(store)
+				_, err := server.GetDisposition(context.Background(), &enforcementv1.GetDispositionRequest{Payload: &enforcementv1.GetDispositionPayload{
+					MasId: "mas", SourceAgentId: "a", DestinationAgentId: "b", Protocol: enforcementv1.InteractionProtocol_INTERACTION_PROTOCOL_LLM,
+					TraceId: "precedence-trace", SpanId: "precedence-span",
+				}})
+				wantCode, wantCategory := eligibility.code, eligibility.category
+				if version != "valid" {
+					wantCode, wantCategory = codes.Internal, audit.FailurePolicyContext
+				}
+				if status.Code(err) != wantCode {
+					t.Fatalf("error=%v, want %v", err, wantCode)
+				}
+				if !server.WaitTimeout(time.Second) {
+					t.Fatal("audit did not finish")
+				}
+				events, err := store.ListAuditEvents(context.Background(), "", "", 0, 10)
+				if err != nil || len(events.Data) != 1 {
+					t.Fatalf("audit: %v %v", events, err)
+				}
+				var info audit.DispositionInformation
+				if err := json.Unmarshal(events.Data[0].AuditInformation, &info); err != nil {
+					t.Fatal(err)
+				}
+				if info.FailureCategory != wantCategory || info.CEInvoked || events.Data[0].AuditType != audit.AuditTypeCENotInvoked || ce.lastReq.Load() != nil {
+					t.Fatalf("unexpected failure precedence or CE invocation: %+v", info)
+				}
+			})
+		}
+	}
+}
 
 func TestGetDispositionPolicyDeliveryFreshnessAndAudit(t *testing.T) {
 	const definitionID = "11111111-1111-4111-8111-111111111111"

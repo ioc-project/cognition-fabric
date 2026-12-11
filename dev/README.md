@@ -82,15 +82,10 @@ For Management alone using public PostgreSQL, follow the
 [standalone setup](../cf-mgmt/README.md#standalone-management-with-public-postgresql).
 It does not require SCOPE images, a root `.env`, or gateway credentials.
 
-Policy-management builds add migration `policy_management_0012` after
-`mas_application_id_0011`. Normal Management source startup applies it through
-the existing migration preflight. Use the same build lineage when switching
-source/images; never stamp or reset a database to bypass an older build's
-unknown-revision check. The [policy REST guide](../api/mgmt/docs/POLICIES.md)
-provides seed/API checks. CFN reads fresh policy context for every enforcement
-request and sends the selected policies to CEs. Upgrade Management before CFN;
-a missing context is an operational error. CEs need the new contract to evaluate
-these policies; Template CE logs receipt only. Use the [Policies page and MAS Policies tab](../cf-ui/README.md#policies) to manage definitions and assignments. Run compatible Management and UI source revisions; group onboarding requires the new Management create contract.
+For policy support, start compatible Management (including migration
+`policy_management_0012`) before CFN and the UI. See the
+[canonical compatibility and CE adoption requirements](../api/ce/docs/policy-selection.md#limits-audit-and-upgrades)
+and [policy REST setup and verification](../api/mgmt/docs/POLICIES.md).
 
 Prepare dependencies once, with compatible Python/Node versions selected:
 

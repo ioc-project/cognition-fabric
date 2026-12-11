@@ -5,11 +5,13 @@
 """Multi-Agentic System (MAS) service - Business logic for MAS operations"""
 
 from server.utils.timestamps import utc_now
+from server.authz.authz_service import authz_service
 
 from fastapi import HTTPException, status
 from sqlalchemy.exc import IntegrityError
 
 from server.schemas.cognition_engine import ce_connection
+from server.schemas.policy import MAX_CONTEXT_BYTES
 from server.schemas.multi_agentic_system import (
     MultiAgenticSystemRequest,
     MultiAgenticSystemUpdate,
@@ -451,6 +453,11 @@ class MultiAgenticSystemService:
                 detail="Workspace not found",
             )
 
+        if mas_data.agent_policy_groups:
+            if group_user is None:
+                raise HTTPException(403, "Agent policy group creation requires caller authorization")
+            authz_service.require_permission(group_user, "create", "agent_policy_group")
+
         try:
             db = RelationalDB()
             session = db.get_session()
@@ -489,11 +496,6 @@ class MultiAgenticSystemService:
 
                 session.flush()
                 if mas_data.agent_policy_groups:
-                    from server.authz.authz_service import authz_service
-
-                    if group_user is None:
-                        raise HTTPException(403, "Agent policy group creation requires caller authorization")
-                    authz_service.require_permission(group_user, "create", "agent_policy_group")
                     scoped_mas(session, workspace_id, new_mas.id, group_user, write=True)
                     for group in mas_data.agent_policy_groups:
                         save_group_in_session(session, new_mas.id, group, group_user["id"])
@@ -706,7 +708,7 @@ class MultiAgenticSystemService:
                 if include_policy_context:
                     try:
                         result.policy_context = enforcement_context(session, mas_id)
-                        if len(result.policy_context.model_dump_json().encode()) > 16 * 1024 * 1024:
+                        if result.policy_context.encoded_size() > MAX_CONTEXT_BYTES:
                             raise ValueError("Policy context exceeds size limit")
                     except Exception:
                         # Validation diagnostics can contain complete stored definitions.

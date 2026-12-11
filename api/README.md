@@ -63,6 +63,16 @@ present from upgraded CFN, including empty selections. See the
 [policy selection contract](ce/docs/policy-selection.md) for filtering, bounds,
 audit, legacy absence and the Management-before-CFN upgrade order.
 
+The shared [policy context fixture](mgmt/testdata/policy-context-v1.json) locks the
+Management REST producer to the CFN consumer. Management's
+`tests/test_policy_context_contract.py` verifies actual API output, normalizing
+generated UUIDs and UTC timestamps. CFN's policy tests decode the same fixture
+and check A2A/MCP selection, groups, direction, exceptions and complete policy
+delivery. The process integration suite also sends this context through a CFN
+process to a mock CE. Run the normal Management and CFN test suites and
+`task test:integration` when changing this contract; see the
+[development guide](../dev/README.md) for setup.
+
 Root `task proto` and `task proto:check` are aliases for the shared generators.
 Tool overrides such as `GO=/path/to/go task api:test` or
 `task api:proto PYTHON=/path/to/python` are supported. `PROTOC` selects the pinned

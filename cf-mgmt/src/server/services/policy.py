@@ -25,6 +25,7 @@ from server.schemas.policy import (
     AgentPolicyGroupList,
     AgentPolicyGroupRead,
     MAX_ASSIGNMENTS,
+    MAX_CONTEXT_BYTES,
     MAX_GROUPS,
     PolicyContextRead,
     PolicyAssignmentList,
@@ -296,6 +297,7 @@ def save_group_in_session(session, mas_id, data, user_id, group_id=None):
     )
     session.flush()
     validate_policy_scopes(session, mas_id)
+    validate_context_capacity(session, mas_id)
     return group_read(session, row)
 
 
@@ -461,6 +463,7 @@ class PolicyService:
                 touch(row, user["id"])
             session.flush()
             validate_policy_scopes(session, mas_id)
+            validate_context_capacity(session, mas_id)
             return assignment_read(row)
 
     def delete_owned(self, workspace_id, mas_id, row_id, user, resource):
@@ -485,6 +488,17 @@ class PolicyService:
 
 
 policy_service = PolicyService()
+
+
+def validate_context_capacity(session, mas_id):
+    """Called under the MAS write lock; a failure rolls back the entire write.
+
+    Reserve definition capacity instead of locking policies from group writes
+    or locking every referencing MAS from a policy edit. All valid definition
+    edits fit this reservation, including edits concurrent with scope writes.
+    """
+    if enforcement_context(session, mas_id).encoded_size(reserve_policy_capacity=True) > MAX_CONTEXT_BYTES:
+        invalid("Policy configuration exceeds the supported enforcement context size")
 
 
 def enforcement_context(session, mas_id):

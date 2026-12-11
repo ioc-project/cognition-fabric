@@ -4,10 +4,9 @@ The Enforcement API lets an Enforcement Proxy or a direct-enforcement MAS
 runtime ask a Cognition Fabric Node (CFN) whether an interaction should proceed.
 The caller applies the returned disposition.
 
-Management also exposes [policy configuration APIs](policies.md). CFN reads a coherent policy context, filters assignments by the effective
-protocol, direction and exact typed MAS endpoints, and attaches selected policies
-and matching exceptions to the CE request. Empty selections are explicit. Missing
-or invalid context prevents CE invocation and returns an operational error.
+Management exposes [policy configuration APIs](policies.md). The
+[policy selection contract](https://github.com/ioc-project/cognition-fabric/blob/main/api/ce/docs/policy-selection.md) defines CFN
+filtering, CE delivery, audit, limits and compatibility.
 
 ## Ask for a disposition
 

@@ -59,6 +59,8 @@ def create_multi_agentic_system(
     """
     check_workspace_exists(workspace_id)
     authz_service.require_permission(auth_user, "create", "multi_agentic_system")
+    if mas_data.agent_policy_groups:
+        authz_service.require_permission(auth_user, "create", "agent_policy_group")
     return multi_agentic_system_service.create(workspace_id, mas_data, auth_user["id"], group_user=auth_user)
 
 

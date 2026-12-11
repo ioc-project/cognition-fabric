@@ -143,7 +143,7 @@ export function DeletePolicyResource({
         if (!open && !busy) onClose();
       }}
       title={`Delete ${name}`}
-      description={error || `Delete "${name}"? This action is permanent and cannot be undone. Remove any dependencies first.`}
+      description={error || `Delete "${name}"? This action cannot be undone. Remove any dependencies first.`}
       variant="destructive"
       confirmText="Delete"
       loading={busy}

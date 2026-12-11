@@ -424,8 +424,8 @@ The migration seeds two stable-ID, global (`workspace_id = NULL`), read-only den
 Personal customer data. It creates no assignments or groups. Later startup
 upgrades do not duplicate or overwrite definitions. Management alone stores
 and manages this configuration. CFN reads versioned policy context from the
-existing MAS GET and attaches selected policies to CE requests; this runtime
-path requires no additional migration. Initial group onboarding and the policy UI reuse these tables without another migration. The
+existing MAS GET and attaches selected policies to CE requests. The same tables
+support initial group onboarding and the policy UI. The
 [policy REST guide](../../api/mgmt/docs/POLICIES.md) documents exact IDs, validation,
 dependency cleanup and API examples.
 

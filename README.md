@@ -19,9 +19,8 @@ for the API overview and Getting Started guides.
 
 - **CF Management** manages workspaces, MAS definitions, CE registrations, and
   configuration, including the [policy catalogue, agent groups and scoped assignments](api/mgmt/docs/POLICIES.md).
-  CFN selects current REST-managed policy assignments and attaches complete
-  definitions and matching exceptions to CE requests. The UI exposes a workspace Policies catalogue with global defaults and a Policies tab per MAS;
-  policy content evaluation remains CE-owned.
+  See the [policy selection contract](api/ce/docs/policy-selection.md) for runtime
+  delivery, audit, compatibility and CE adoption requirements.
 - **CF UI** provides the web interface for administration and audit inspection.
 - **Cognition Fabric Node (CFN)** exposes runtime APIs, routes enforcement
   requests to CEs, probes their health, and sends MAS lifecycle notifications.

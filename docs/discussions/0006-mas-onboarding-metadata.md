@@ -239,8 +239,8 @@ IDs declared in that same request. Group validation and authorization share the
 [policy API contract](../../api/mgmt/docs/POLICIES.md#mas-configuration-and-agent-groups),
 and failed group creation rolls back the MAS/inventory/CE transaction. The group
 UUIDs are read through the group collection. This field is create-only; existing
-groups use dedicated APIs and the MAS Policies tab, not MAS PUT. No migration,
-policy definition creation or policy-assignment onboarding is introduced.
+groups use dedicated APIs and the MAS Policies tab, not MAS PUT. Onboarding
+creates no policy definitions or assignments.
 
 The tab order is Overview, Agents, MCP Servers, Cognition Engines, Policies,
 Topology. Policies contains assignments/exceptions and reusable groups. Assignment

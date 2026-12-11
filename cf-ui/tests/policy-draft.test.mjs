@@ -26,7 +26,10 @@ const {
   GroupWriteSchema,
   OnboardingGroupsSchema,
   policyFieldErrors,
-  clearPolicyFieldError
+  clearPolicyFieldError,
+  selectAssignmentParent,
+  assignmentParentErrors,
+  policyAssignmentOptions
 } = sourceModule('../src/components/policies/policy-draft.ts');
 const {collectPages} = sourceModule('../src/lib/policy-pagination.ts');
 const id = '11111111-1111-4111-8111-111111111111';
@@ -42,6 +45,55 @@ const request = {
   destination: {type: 'agent', cf_agent_id: cfAgentId},
   exception_to_assignment_id: parentId
 };
+
+test('selecting a parent aligns narrow coverage without losing the draft; detachment is explicit', () => {
+  for (const coverage of ['request', 'response']) {
+    const parent = {...request, id: parentId, coverage, protocol: 'a2a', exception_to_assignment_id: null};
+    const draft = {...request, coverage: 'any', exception_to_assignment_id: null, future: {keep: true}};
+    const before = structuredClone(draft);
+    const child = selectAssignmentParent(draft, parent);
+    assert.equal(child.exception_to_assignment_id, parentId);
+    assert.equal(child.coverage, coverage);
+    assert.deepEqual(child.source, draft.source);
+    assert.deepEqual(child.future, draft.future);
+    assert.deepEqual(assignmentParentErrors(child, [parent]), {});
+    assert.deepEqual(draft, before);
+    assert.deepEqual(selectAssignmentParent(child, null), {...child, exception_to_assignment_id: null});
+  }
+  const broad = {...request, id: parentId, coverage: 'any', exception_to_assignment_id: null};
+  assert.equal(selectAssignmentParent(request, broad).coverage, 'response');
+});
+
+test('parent validation rejects stale or incompatible form and JSON drafts without promoting them to roots', () => {
+  const parent = {...request, id: parentId, coverage: 'request', exception_to_assignment_id: null};
+  for (const body of [request, {...request, protocol: 'mcp', destination: {type: 'any'}}, {...request, coverage: undefined}]) {
+    const draft = parseAssignmentDraft(JSON.stringify(body));
+    const before = structuredClone(draft);
+    assert.ok(Object.keys(assignmentParentErrors(draft, [parent])).length);
+    assert.deepEqual(draft, before);
+    assert.equal(draft.exception_to_assignment_id, parentId);
+  }
+  for (const parents of [[], [{...parent, exception_to_assignment_id: groupId}]]) {
+    assert.ok(assignmentParentErrors(request, parents).exception_to_assignment_id);
+  }
+  assert.ok(assignmentParentErrors(request, [parent], parentId).exception_to_assignment_id);
+  assert.deepEqual(assignmentParentErrors({...request, exception_to_assignment_id: null}, []), {});
+});
+
+test('duplicate policy choices show full identifying IDs, while unique choices retain concise labels', () => {
+  const policies = [
+    {id, name: 'Same policy', effect: 'deny', readonly: false},
+    {id: groupId, name: 'Same policy', effect: 'deny', readonly: false},
+    {id: parentId, name: 'Other policy', effect: 'allow', readonly: true}
+  ];
+  const before = structuredClone(policies);
+  const options = policyAssignmentOptions(policies);
+  assert.ok(options[0].label.endsWith(`Policy ${id}`));
+  assert.ok(options[1].label.endsWith(`Policy ${groupId}`));
+  assert.equal(options[2].label, 'Other policy · Allow · Read Only');
+  assert.equal(new Set(options.map(({label}) => label)).size, options.length);
+  assert.deepEqual(policies, before);
+});
 
 test('edit JSON retains CF agent UUIDs, group IDs, disabled state, response coverage and parent without sending read metadata', () => {
   const saved = {...request, id: groupId, mas_id: 'mas', updated_at: 'timestamp', created_by: 'owner'};
