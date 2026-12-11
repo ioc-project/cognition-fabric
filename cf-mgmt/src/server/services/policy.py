@@ -143,7 +143,14 @@ def group_read(session, row):
     return AgentPolicyGroupRead(**fields, members=[item[0] for item in members])
 
 
-def assignment_read(row):
+def assignment_parents(session, rows):
+    parent_ids = {row.exception_to_assignment_id for row in rows if row.exception_to_assignment_id}
+    if not parent_ids:
+        return {}
+    return {row.id: row for row in session.query(PolicyAssignment).filter(PolicyAssignment.id.in_(parent_ids))}
+
+
+def assignment_read(row, parents):
 
     def selector(prefix):
         kind = getattr(row, f"{prefix}_type")
@@ -156,9 +163,27 @@ def assignment_read(row):
             result["mcp_server_id"] = row.destination_mcp_server_id
         return result
 
+    effect = row.effect
+    if row.exception_to_assignment_id:
+        parent = parents.get(row.exception_to_assignment_id)
+        if (
+            effect is not None
+            or not parent
+            or parent.mas_id != row.mas_id
+            or parent.id == row.id
+            or parent.exception_to_assignment_id
+            or parent.effect not in {"allow", "deny"}
+        ):
+            raise HTTPException(500, "Invalid policy assignment decision")
+        effect = "deny" if parent.effect == "allow" else "allow"
+    if effect not in {"allow", "deny"}:
+        raise HTTPException(500, "Invalid policy assignment decision")
     fields = {
-        key: getattr(row, key) for key in PolicyAssignmentRead.model_fields if key not in {"source", "destination"}
+        key: getattr(row, key)
+        for key in PolicyAssignmentRead.model_fields
+        if key not in {"source", "destination", "effect"}
     }
+    fields["effect"] = effect
     return PolicyAssignmentRead(**fields, source=selector("source"), destination=selector("destination"))
 
 
@@ -360,7 +385,8 @@ class PolicyService:
             if resource == "groups":
                 items = [group_read(session, row) for row in rows]
             else:
-                items = [assignment_read(row) for row in rows]
+                parents = assignment_parents(session, rows)
+                items = [assignment_read(row, parents) for row in rows]
             return wrapper(total=total, **{field: items})
 
     def get_owned(self, workspace_id, mas_id, row_id, user, resource):
@@ -370,7 +396,7 @@ class PolicyService:
             row = owned_row(session, model, mas_id, row_id)
             if resource == "groups":
                 return group_read(session, row)
-            return assignment_read(row)
+            return assignment_read(row, assignment_parents(session, [row]))
 
     def save_group(self, workspace_id, mas_id, data, user, group_id=None):
         with transaction(write=True) as session:
@@ -430,6 +456,7 @@ class PolicyService:
                     invalid("Selected policy is not available in this workspace")
             values = {
                 "policy_id": str(data.policy_id),
+                "effect": data.effect if data.exception_to_assignment_id is None else None,
                 "protocol": data.protocol,
                 "coverage": data.coverage,
                 "enabled": data.enabled,
@@ -450,6 +477,10 @@ class PolicyService:
                 )
                 if not parent or parent.exception_to_assignment_id or (row and parent.id == row.id):
                     invalid("Exceptions require a different root assignment in the same MAS")
+                if parent.effect not in {"allow", "deny"}:
+                    raise HTTPException(500, "Invalid policy assignment decision")
+                if data.effect is not None and data.effect == parent.effect:
+                    invalid("An exception must have the opposite effect of its parent")
             if row is None:
                 if session.query(PolicyAssignment).filter(PolicyAssignment.mas_id == mas_id).count() >= MAX_ASSIGNMENTS:
                     invalid(f"A MAS supports at most {MAX_ASSIGNMENTS} policy assignments, including exceptions")
@@ -461,7 +492,7 @@ class PolicyService:
                 touch(row, user["id"])
             session.flush()
             validate_policy_scopes(session, mas_id)
-            return assignment_read(row)
+            return assignment_read(row, assignment_parents(session, [row]))
 
     def delete_owned(self, workspace_id, mas_id, row_id, user, resource):
         with transaction(write=True) as session:
@@ -534,6 +565,7 @@ def enforcement_context(session, mas_id):
     )
     for group_id, agent_id in member_rows:
         members[group_id].append(agent_id)
+    assignment_map = {row.id: row for row in assignments}
     return PolicyContextRead(
         mas_id=mas_id,
         policies=[policy_read(row) for row in policies],
@@ -544,5 +576,5 @@ def enforcement_context(session, mas_id):
             )
             for row in groups
         ],
-        assignments=[assignment_read(row) for row in assignments],
+        assignments=[assignment_read(row, assignment_map) for row in assignments],
     )

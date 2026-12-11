@@ -333,7 +333,7 @@ CFN adds `policy_selection` after preparing the CE request. It contains
 `schema_version: "1"`, status (`matched`, `none`, `protocol_unresolved`) and
 `policies`, an array of selected root applications with matching `exceptions`
 in the same form. Each application includes `assignment_id`, `policy_id`,
-`source`, `destination`, `protocol` and `coverage`. Source/destination retain
+`source`, `destination`, `protocol`, `coverage` and effective assignment `effect`. Source/destination retain
 the declared tagged selector (`any`, `agent`, `group`, or MCP destination
 `mcp_server`); agent selectors contain the declared `cf_agent_id` UUID, while
 the outer request source/destination remain runtime IDs. Group selectors add the historical `group_name` alongside
@@ -341,7 +341,7 @@ the outer request source/destination remain runtime IDs. Group selectors add the
 actual request direction stays on the outer record.
 
 IDs and ordering come from the actual prepared EvaluateRequest. Scope is copied
-from the same validated Management snapshot, checking policy ID, coverage and
+from the same validated Management snapshot, checking policy ID, coverage, effect and
 root/exception relationships against that request. There is no second query.
 This preserves readable scope after assignments/groups are edited or deleted.
 Policy bodies, extensions, group membership lists and definition history remain
@@ -360,3 +360,7 @@ validation fails. A prepared selection can appear on a CE connection/evaluation
 failure; `ce_invoked` and the audit type retain their existing meanings.
 [Policy selection semantics](../../api/ce/docs/policy-selection.md) define matching,
 empty/unresolved statuses and bounds. Proxy-produced records are unchanged.
+
+Selected root/child decisions are captured from their prepared CE application.
+Root flips affect subsequent records only; historical records with absent effect
+remain unchanged and are never filled from current configuration.

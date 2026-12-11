@@ -420,7 +420,7 @@ exception parents within one MAS. New composite uniqueness constraints on
 `agent(mas_id, cf_agent_id)` and `mcp_server(mas_id, id)` support these references
 without changing existing identities or inventory content.
 
-The migration seeds two stable-ID, global (`workspace_id = NULL`), read-only deny definitions: Credentials and
+The migration seeds two stable-ID, global (`workspace_id = NULL`), read-only content definitions: Credentials and
 Personal customer data. It creates no assignments or groups. Later startup
 upgrades do not duplicate or overwrite definitions. Management alone stores
 and manages this configuration. CFN reads versioned policy context from the

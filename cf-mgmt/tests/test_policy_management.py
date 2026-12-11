@@ -34,7 +34,7 @@ USER = {"id": "00000000-0000-0000-0000-000000000000", "role": "admin"}
 
 
 def definition(**changes):
-    return {"name": "Payment data", "description": "Do not disclose payment data.", "effect": "deny", **changes}
+    return {"name": "Payment data", "description": "Payment credentials.", **changes}
 
 
 def expect(response, status=200):
@@ -69,6 +69,7 @@ def agent_selector(setup, agent_id="a"):
 def assignment(setup, **changes):
     return {
         "policy_id": setup["policy"]["id"],
+        "effect": "allow" if changes.get("exception_to_assignment_id") else "deny",
         "protocol": "a2a",
         "source": {"type": "any"},
         "destination": {"type": "any"},
@@ -78,6 +79,129 @@ def assignment(setup, **changes):
 
 def assign(client, setup, **changes):
     return expect(client.post(setup["path"] + "/policy-assignments", json=assignment(setup, **changes)), 201)
+
+
+def writable_assignment(row):
+    return {key: row[key] for key in PolicyAssignmentWrite.model_fields}
+
+
+@pytest.mark.parametrize("value", [None, "", " \t\r\n", "\u0085\u00a0\u2003\u3000", "\x1c\x1f"])
+def test_policy_description_is_nonblank_without_changing_group_descriptions(value):
+    with pytest.raises(ValidationError):
+        PolicyWrite(**definition(description=value))
+    assert AgentPolicyGroupWrite(name="Empty", description="").description == ""
+    assert AgentPolicyGroupWrite(name="Optional").description == ""
+
+
+def test_policy_description_is_required_lossless_and_effect_is_forbidden(client, setup):
+    body = definition()
+    del body["description"]
+    with pytest.raises(ValidationError):
+        PolicyWrite(**body)
+    for effect in (None, "allow", "deny"):
+        expect(client.post("/api/policies", params={"workspace_id": setup["ws"]}, json=definition(effect=effect)), 422)
+    value = " \n Payment credentials.\t\u00a0"
+    row = expect(
+        client.post(
+            "/api/policies",
+            params={"workspace_id": setup["ws"]},
+            json=definition(description=value, extensions={"effect": "opaque"}),
+        ),
+        201,
+    )
+    assert row["description"] == value and row["extensions"] == {"effect": "opaque"} and "effect" not in row
+    assert PolicyWrite(**definition(description="\ufeff")).description == "\ufeff"
+
+
+@pytest.mark.parametrize("effect", [None, "block", True])
+def test_root_decision_is_required(client, setup, effect):
+    body = assignment(setup, effect=effect)
+    expect(client.post(setup["path"] + "/policy-assignments", json=body), 422)
+    body.pop("effect")
+    expect(client.post(setup["path"] + "/policy-assignments", json=body), 422)
+
+
+@pytest.mark.parametrize("submitted", ["omit", None, "allow"])
+def test_exception_decisions_storage_reads_roundtrip_and_staleness(client, setup, submitted):
+    path = setup["path"] + "/policy-assignments"
+    root = assign(client, setup)
+    body = assignment(setup, exception_to_assignment_id=root["id"], effect=submitted)
+    if submitted == "omit":
+        body.pop("effect")
+    child = expect(client.post(path, json=body), 201)
+    assert child["effect"] == "allow"
+    with RelationalDB().get_session() as session:
+        assert session.get(PolicyAssignment, child["id"]).effect is None
+    child = expect(client.put(f"{path}/{child['id']}", json=writable_assignment(child)))
+    before = child.copy()
+    expect(client.put(f"{path}/{root['id']}", json=writable_assignment({**root, "effect": "allow"})))
+    current = expect(client.get(f"{path}/{child['id']}"))
+    assert current == {**before, "effect": "deny"}
+    with RelationalDB().get_session() as session:
+        assert session.get(PolicyAssignment, child["id"]).effect is None
+    for offset in range(2):
+        page = expect(client.get(path, params={"limit": 1, "offset": offset}))["assignments"]
+        assert page[0]["effect"] == ("deny" if page[0]["id"] == child["id"] else "allow")
+    context = expect(client.get(setup["path"], params={"include_policy_context": "true"}))["policy_context"]
+    assert {row["id"]: row["effect"] for row in context["assignments"]} == {root["id"]: "allow", child["id"]: "deny"}
+    error = expect(client.put(f"{path}/{child['id']}", json=writable_assignment(before)), 422)["detail"]
+    assert error == {
+        "code": "invalid_policy_scope",
+        "message": "An exception must have the opposite effect of its parent",
+    }
+    assert expect(client.get(f"{path}/{child['id']}")) == current
+    expect(client.put(f"{path}/{child['id']}", json=writable_assignment(current)))
+    for omitted in (False, True):
+        body = writable_assignment(before)
+        if omitted:
+            body.pop("effect")
+        else:
+            body["effect"] = None
+        assert expect(client.put(f"{path}/{child['id']}", json=body))["effect"] == "deny"
+
+
+def test_same_policy_opposite_roots_and_different_policy_exception(client, setup):
+    root = assign(client, setup, effect="allow")
+    assert assign(client, setup, effect="deny")["policy_id"] == root["policy_id"]
+    other = expect(
+        client.post("/api/policies", params={"workspace_id": setup["ws"]}, json=definition(name="Names")), 201
+    )
+    for policy_id in (root["policy_id"], other["id"]):
+        assert (
+            assign(client, setup, policy_id=policy_id, effect="deny", exception_to_assignment_id=root["id"])["effect"]
+            == "deny"
+        )
+    expect(
+        client.post(
+            setup["path"] + "/policy-assignments",
+            json=assignment(setup, effect="allow", exception_to_assignment_id=root["id"]),
+        ),
+        422,
+    )
+
+
+def test_set_containment_allows_singleton_and_empty_groups_under_agent(client, setup):
+    root = assign(client, setup, source=agent_selector(setup))
+    for name, members in (("Singleton", ["a"]), ("Empty", [])):
+        team = group(client, setup, name=name, members=members)
+        assign(client, setup, source={"type": "group", "group_id": team["id"]}, exception_to_assignment_id=root["id"])
+    expect(
+        client.post(
+            setup["path"] + "/policy-assignments", json=assignment(setup, exception_to_assignment_id=root["id"])
+        ),
+        422,
+    )
+
+
+def test_assignment_effect_database_checks(client, setup):
+    root = assign(client, setup)
+    child = assign(client, setup, exception_to_assignment_id=root["id"])
+    for row_id, value in ((root["id"], None), (root["id"], "block"), (child["id"], "allow")):
+        with RelationalDB().get_session() as session:
+            session.get(PolicyAssignment, row_id).effect = value
+            with pytest.raises(IntegrityError):
+                session.flush()
+            session.rollback()
 
 
 def group(client, setup, name="team", members=None):
@@ -103,12 +227,12 @@ def test_catalogue_lossless_json_crud_and_server_metadata(created_workspace, cli
     updated = expect(
         client.put(
             f"/api/policies/{row['id']}",
-            json=definition(name="Updated", effect="allow"),
+            json=definition(name="Updated"),
             params={"workspace_id": created_workspace},
         )
     )
     assert updated["id"] == row["id"] and updated["created_at"] == row["created_at"]
-    assert updated["extensions"] == {} and updated["effect"] == "allow"
+    assert updated["extensions"] == {} and "effect" not in updated
     expect(client.delete(f"/api/policies/{row['id']}", params={"workspace_id": created_workspace}), 204)
     expect(client.get(f"/api/policies/{row['id']}", params={"workspace_id": created_workspace}), 404)
     assert expect(client.get("/api/policies", params={"workspace_id": created_workspace}))["total"] == 0
@@ -331,6 +455,7 @@ def test_existing_uuid_assignment_readback_survives_retained_agent_runtime_id_ch
                 id=assignment_id,
                 mas_id=setup["mas"],
                 policy_id=setup["policy"]["id"],
+                effect="deny",
                 protocol="a2a",
                 source_type="agent",
                 source_agent_id=setup["agents"]["a"],
@@ -868,6 +993,7 @@ def test_groups_created_atomically_during_mas_onboarding(client, created_workspa
     selected = {
         "policy_id": policy["id"],
         "protocol": "a2a",
+        "effect": "deny",
         "source": {"type": "group", "group_id": team["id"]},
         "destination": {"type": "any"},
     }

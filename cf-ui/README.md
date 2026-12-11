@@ -205,7 +205,7 @@ unknown MAS POST fields. Existing policy tables/migration are sufficient; verify
 Management `/health`, then open `http://localhost:9001/policies`.
 
 **Policies** in the sidebar, immediately below Cognition Engines, manages the
-current workspace’s policies and global defaults, using the same Default Workspace context as the other MAS screens. Create/edit name, description and allow/deny effect; opaque
+current workspace’s policies and global defaults, using the same Default Workspace context as the other MAS screens. Create/edit the name and required **Content to detect** description; opaque
 extension fields are preserved. View global seeded definitions; their edit/delete actions are unavailable. Workspace ownership and the read-only flag are independent. Policies from other workspaces are not shown or assignable. Read-only definitions can still be assigned.
 Search by name, description or ID, select a row to open its `/policies/{policyId}`
 details page, and use its Actions
@@ -224,6 +224,16 @@ independent assignment. Options identify the policy, source, destination, protoc
 and coverage; disabled parents are marked. A parent can have several exception
 assignments, while each exception selects one parent. Identical option summaries
 also show their full assignment UUID to distinguish otherwise identical scopes.
+Set **Decision** to **Allow** or **Deny** on each root assignment.
+Exceptions display the opposite decision in the same disabled control, with
+parent context; policy definitions themselves have no decision. Scope choices
+are limited by the parent, including current agent/group membership. JSON accepts
+omitted/null or opposite child effect; literal decisions survive mode switches.
+If the parent flipped since editing began, Save rejects the stale literal and
+refreshes configuration without replacing the draft. Close/reopen to load the
+current decision; use the existing Retry if refresh fails. There is no silent
+retry or decision rewrite. Root JSON requires an explicit allow/deny effect.
+
 Assign a policy to one agent, a group or any registered
 source, then an A2A agent/group/any or MCP server/any destination. Each assignment
 selects one protocol. Named groups use an agent multi-select with search inside

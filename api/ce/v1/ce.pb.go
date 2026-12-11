@@ -637,6 +637,7 @@ type PolicyApplication struct {
 	Coverage      string                 `protobuf:"bytes,2,opt,name=coverage,proto3" json:"coverage,omitempty"` // any | request | response
 	Policy        *structpb.Struct       `protobuf:"bytes,3,opt,name=policy,proto3" json:"policy,omitempty"`
 	Exceptions    []*PolicyApplication   `protobuf:"bytes,4,rep,name=exceptions,proto3" json:"exceptions,omitempty"`
+	Effect        string                 `protobuf:"bytes,5,opt,name=effect,proto3" json:"effect,omitempty"` // allow | deny; exceptions always carry the opposite of their parent
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -697,6 +698,13 @@ func (x *PolicyApplication) GetExceptions() []*PolicyApplication {
 		return x.Exceptions
 	}
 	return nil
+}
+
+func (x *PolicyApplication) GetEffect() string {
+	if x != nil {
+		return x.Effect
+	}
+	return ""
 }
 
 // Presence distinguishes upgraded CFN selection from a legacy absent field.
@@ -1257,14 +1265,15 @@ const file_ce_proto_ce_v1_ce_proto_rawDesc = "" +
 	"\vCheckResult\x12\x19\n" +
 	"\bcheck_id\x18\x01 \x01(\tR\acheckId\x12\x16\n" +
 	"\x06passed\x18\x02 \x01(\bR\x06passed\x12\x16\n" +
-	"\x06reason\x18\x03 \x01(\tR\x06reason\"\xc3\x01\n" +
+	"\x06reason\x18\x03 \x01(\tR\x06reason\"\xdb\x01\n" +
 	"\x11PolicyApplication\x12#\n" +
 	"\rassignment_id\x18\x01 \x01(\tR\fassignmentId\x12\x1a\n" +
 	"\bcoverage\x18\x02 \x01(\tR\bcoverage\x12/\n" +
 	"\x06policy\x18\x03 \x01(\v2\x17.google.protobuf.StructR\x06policy\x12<\n" +
 	"\n" +
 	"exceptions\x18\x04 \x03(\v2\x1c.ioc.ce.v1.PolicyApplicationR\n" +
-	"exceptions\"\x8a\x01\n" +
+	"exceptions\x12\x16\n" +
+	"\x06effect\x18\x05 \x01(\tR\x06effect\"\x8a\x01\n" +
 	"\x0fPolicySelection\x12%\n" +
 	"\x0eschema_version\x18\x01 \x01(\tR\rschemaVersion\x12\x16\n" +
 	"\x06status\x18\x02 \x01(\tR\x06status\x128\n" +

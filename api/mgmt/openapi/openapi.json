@@ -6876,6 +6876,14 @@
             "format": "uuid",
             "title": "Policy Id"
           },
+          "effect": {
+            "type": "string",
+            "enum": [
+              "allow",
+              "deny"
+            ],
+            "title": "Effect"
+          },
           "protocol": {
             "type": "string",
             "enum": [
@@ -6994,6 +7002,7 @@
         "type": "object",
         "required": [
           "policy_id",
+          "effect",
           "protocol",
           "source",
           "destination",
@@ -7012,6 +7021,21 @@
             "type": "string",
             "format": "uuid",
             "title": "Policy Id"
+          },
+          "effect": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "allow",
+                  "deny"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Effect"
           },
           "protocol": {
             "type": "string",
@@ -7239,14 +7263,6 @@
             "maxLength": 8192,
             "title": "Description"
           },
-          "effect": {
-            "type": "string",
-            "enum": [
-              "allow",
-              "deny"
-            ],
-            "title": "Effect"
-          },
           "extensions": {
             "additionalProperties": true,
             "type": "object",
@@ -7297,7 +7313,6 @@
         "required": [
           "name",
           "description",
-          "effect",
           "id",
           "workspace_id",
           "readonly",
@@ -7327,14 +7342,6 @@
             "maxLength": 8192,
             "title": "Description"
           },
-          "effect": {
-            "type": "string",
-            "enum": [
-              "allow",
-              "deny"
-            ],
-            "title": "Effect"
-          },
           "extensions": {
             "additionalProperties": true,
             "type": "object",
@@ -7345,8 +7352,7 @@
         "type": "object",
         "required": [
           "name",
-          "description",
-          "effect"
+          "description"
         ],
         "title": "PolicyWrite"
       },

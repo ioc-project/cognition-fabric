@@ -278,7 +278,8 @@ validates that snapshot, filters REST-managed assignments by effective protocol,
 direction and exact typed MAS endpoints, then sends a presence-bearing policy
 selection with complete policy objects and matching exceptions. CFN audit stores
 selected IDs, status and the assignment filtering scope, including group names
-at selection time. Policy definitions and group membership lists are excluded. Upgrade Management before this CFN; missing
+at selection time. Effective allow/deny assignment decisions are captured for roots and exceptions;
+policy definitions and group membership lists are excluded. Upgrade Management before this CFN; missing
 or invalid context is an operational failure even for LLM/unknown protocols.
 [Selection semantics, limits and CE adoption](../api/ce/docs/policy-selection.md)
 cover empty/unresolved selections and legacy CE compatibility. The

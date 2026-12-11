@@ -24,7 +24,7 @@ def test_policy_upgrade_preserves_inventory_and_seeds_once(legacy_database):  # 
         seeds = (
             connection.execute(
                 sa.text(
-                    "SELECT id, name, readonly, effect, workspace_id, created_by, updated_by FROM policy ORDER BY id"
+                    "SELECT id, name, readonly, description, workspace_id, created_by, updated_by FROM policy ORDER BY id"
                 )
             )
             .mappings()
@@ -34,8 +34,15 @@ def test_policy_upgrade_preserves_inventory_and_seeds_once(legacy_database):  # 
             "6ed85c24-a550-4dc0-b97a-d72122e41c01",
             "6ed85c24-a550-4dc0-b97a-d72122e41c02",
         ]
-        assert all(row["readonly"] and row["effect"] == "deny" and row["workspace_id"] is None for row in seeds)
+        assert all(row["readonly"] and row["workspace_id"] is None for row in seeds)
         assert all(row["created_by"] == row["updated_by"] == "00000000-0000-0000-0000-000000000000" for row in seeds)
+        assert [row["description"] for row in seeds] == [
+            "Passwords, API keys, access tokens and other authentication secrets.",
+            "Personal customer data such as names, email addresses and phone numbers.",
+        ]
+        assert "effect" not in {c["name"] for c in sa.inspect(connection).get_columns("policy")}
+        checks = {c["name"] for c in sa.inspect(connection).get_check_constraints("policy_assignment")}
+        assert {"ck_policy_assignment_effect", "ck_policy_assignment_effect_owner"} <= checks
         assert next(c for c in sa.inspect(connection).get_columns("policy") if c["name"] == "workspace_id")["nullable"]
         assert any(
             fk["constrained_columns"] == ["workspace_id"] and fk["referred_table"] == "workspace"

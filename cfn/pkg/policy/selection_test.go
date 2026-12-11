@@ -28,14 +28,14 @@ var serverInventory = json.RawMessage(`[{"id":"` + serverID + `"}]`)
 
 func definition() map[string]any {
 	return map[string]any{
-		"schema_version": "1", "id": policyID, "name": "Payment data", "description": "No disclosure", "effect": "deny", "readonly": false,
+		"schema_version": "1", "id": policyID, "name": "Payment data", "description": "Payment credentials.", "readonly": false,
 		"created_at": "2026-12-08T00:00:00Z", "updated_at": "2026-12-08T00:00:00Z", "created_by": "admin", "updated_by": "admin",
 		"extensions": map[string]any{"numbers": []any{1, 1.5, 9007199254740991}, "ordered": []any{"café", true, nil, map[string]any{"x": "☃"}}},
 	}
 }
 func rule(n int, coverage string) map[string]any {
 	return map[string]any{
-		"id": fmt.Sprintf("44444444-4444-4444-8444-%012d", n), "mas_id": "mas", "policy_id": policyID, "protocol": "a2a", "coverage": coverage, "enabled": true,
+		"id": fmt.Sprintf("44444444-4444-4444-8444-%012d", n), "mas_id": "mas", "policy_id": policyID, "effect": "deny", "protocol": "a2a", "coverage": coverage, "enabled": true,
 		"source": map[string]any{"type": "any"}, "destination": map[string]any{"type": "any"},
 	}
 }
@@ -59,6 +59,89 @@ func decode(t *testing.T, doc any) *Snapshot {
 		t.Fatal(err)
 	}
 	return s
+}
+
+func TestAssignmentDecisionsAndNeutralDefinitions(t *testing.T) {
+	root, child := rule(1, "any"), rule(2, "response")
+	child["exception_to_assignment_id"], child["effect"] = root["id"], "allow"
+	doc := document(child, root) // Parent order is deliberately reversed.
+	selected := decode(t, doc).Select(2, 2, "a", "b").Policies[0]
+	if selected.Effect != "deny" || selected.Exceptions[0].Effect != "allow" {
+		t.Fatal(selected)
+	}
+	if _, ok := selected.Policy.Fields["effect"]; ok {
+		t.Fatal("effect remains on policy")
+	}
+	for _, value := range []any{nil, "", "block", "deny"} {
+		child["effect"] = value
+		if _, err := Decode("mas", raw(t, doc), agentInventory, serverInventory); err == nil {
+			t.Fatalf("accepted child effect %v", value)
+		}
+	}
+	delete(child, "effect")
+	if _, err := Decode("mas", raw(t, doc), agentInventory, serverInventory); err == nil {
+		t.Fatal("accepted missing child effect")
+	}
+	child["effect"] = "allow"
+	for _, value := range []any{nil, "allow", "deny"} {
+		definition := doc["policies"].([]any)[0].(map[string]any)
+		definition["effect"] = value
+		if _, err := Decode("mas", raw(t, doc), agentInventory, serverInventory); err == nil {
+			t.Fatal("accepted obsolete policy effect")
+		}
+		delete(definition, "effect")
+	}
+	for _, value := range []any{nil, "", "block"} {
+		root["effect"] = value
+		if _, err := Decode("mas", raw(t, doc), agentInventory, serverInventory); err == nil {
+			t.Fatal("accepted invalid root effect")
+		}
+	}
+	delete(root, "effect")
+	if _, err := Decode("mas", raw(t, doc), agentInventory, serverInventory); err == nil {
+		t.Fatal("accepted missing root effect")
+	}
+}
+
+func TestDescriptionNonblankAndExactPreservation(t *testing.T) {
+	for _, value := range []string{"", " \t\r\n", "\u0085\u00a0\u2003\u3000", "\u001c\u001f", strings.Repeat("x", 8193)} {
+		doc := document(rule(1, "any"))
+		doc["policies"].([]any)[0].(map[string]any)["description"] = value
+		if _, err := Decode("mas", raw(t, doc), agentInventory, serverInventory); err == nil {
+			t.Fatalf("accepted blank/long description %q", value)
+		}
+	}
+	for _, value := range []string{" \n Payment credentials.\t\u00a0", "\ufeff"} {
+		doc := document(rule(1, "any"))
+		doc["policies"].([]any)[0].(map[string]any)["description"] = value
+		if got := decode(t, doc).Select(2, 1, "a", "b").Policies[0].Policy.Fields["description"].GetStringValue(); got != value {
+			t.Fatal("description normalized")
+		}
+	}
+}
+
+func TestContainmentUsesSetsAndPreservesWildcardTags(t *testing.T) {
+	for _, members := range [][]string{{"a"}, {}} {
+		root, child := rule(1, "any"), rule(2, "any")
+		root["source"] = map[string]any{"type": "agent", "cf_agent_id": cfAgentAID}
+		child["source"] = map[string]any{"type": "group", "group_id": groupID}
+		child["exception_to_assignment_id"], child["effect"] = root["id"], "allow"
+		doc := document(root, child)
+		doc["groups"] = []any{map[string]any{"name": "Subset", "id": groupID, "mas_id": "mas", "members": members}}
+		selected := decode(t, doc).Select(2, 1, "a", "b").Policies[0]
+		if len(selected.Exceptions) != len(members) {
+			t.Fatal("empty/singleton group subset failed")
+		}
+		root["source"] = map[string]any{"type": "group", "group_id": groupID}
+		child["source"] = map[string]any{"type": "any"}
+		inventory := raw(t, []map[string]any{{"agent_id": "a", "cf_agent_id": cfAgentAID}})
+		if len(members) == 0 {
+			inventory = json.RawMessage(`[]`)
+		}
+		if _, err := Decode("mas", raw(t, doc), inventory, serverInventory); err == nil {
+			t.Fatal("non-any parent accepted wildcard child")
+		}
+	}
 }
 
 func TestCoverageMatrixAndEndpointBounds(t *testing.T) {
@@ -192,6 +275,7 @@ func TestGroupAndDirectExceptionContainmentUsesRuntimeIdentities(t *testing.T) {
 			parent["source"], child["source"] = child["source"], parent["source"]
 		}
 		child["exception_to_assignment_id"] = parent["id"]
+		child["effect"] = "allow"
 		doc := document(parent, child)
 		group := map[string]any{"name": "Singleton", "id": groupID, "mas_id": "mas", "members": []string{"a"}}
 		doc["groups"] = []any{group}
@@ -211,6 +295,7 @@ func TestExceptionsOrderAndNoPolicyDeduplication(t *testing.T) {
 	parent := rule(2, "any")
 	child := rule(3, "response")
 	child["exception_to_assignment_id"] = parent["id"]
+	child["effect"] = "allow"
 	child["source"] = map[string]any{"type": "agent", "cf_agent_id": cfAgentAID}
 	child["destination"] = map[string]any{"type": "agent", "cf_agent_id": cfAgentBID}
 	other := rule(1, "any")
@@ -344,18 +429,22 @@ func TestInvalidContextIsNeverEmptySelection(t *testing.T) {
 		"nested": func(d map[string]any) {
 			a, b, c := rule(1, "any"), rule(2, "any"), rule(3, "any")
 			b["exception_to_assignment_id"] = a["id"]
+			b["effect"] = "allow"
 			c["exception_to_assignment_id"] = b["id"]
+			c["effect"] = "allow"
 			d["assignments"] = []any{a, b, c}
 		},
 		"widened exception": func(d map[string]any) {
 			a, b := rule(1, "request"), rule(2, "response")
 			b["exception_to_assignment_id"] = a["id"]
+			b["effect"] = "allow"
 			d["assignments"] = []any{a, b}
 		},
 		"widened endpoints": func(d map[string]any) {
 			a, b := rule(1, "any"), rule(2, "any")
 			a["source"] = map[string]any{"type": "agent", "cf_agent_id": cfAgentAID}
 			b["exception_to_assignment_id"] = a["id"]
+			b["effect"] = "allow"
 			d["assignments"] = []any{a, b}
 		},
 		"unsafe number": func(d map[string]any) {

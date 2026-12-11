@@ -76,7 +76,8 @@ and MAS-owned agent groups, assignments and scoped exceptions in
 Management PostgreSQL. Read-only defaults are migration-seeded; groups retain
 immutable CF agent references. Each enforcement MAS fetch opts into a versioned
 policy context in the same read-only repeatable-read transaction. CFN validates
-it, filters assignments by effective protocol, direction and exact typed MAS
+the snapshot, including root allow/deny decisions and derived opposite child
+decisions, filters assignments by effective protocol, direction and exact typed MAS
 endpoints, and attaches a presence-bearing `EvaluateRequest.policy_selection`.
 Only matching exceptions accompany enabled matching roots. CF-owned audit keeps
 the selected identifiers, status and filtering scope from that request's

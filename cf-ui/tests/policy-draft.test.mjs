@@ -7,18 +7,26 @@ import {readFileSync} from 'node:fs';
 import {createRequire} from 'node:module';
 import test from 'node:test';
 import ts from 'typescript';
+import React from 'react';
+import {renderToStaticMarkup} from 'react-dom/server';
 
-function sourceModule(relative) {
+function sourceModule(relative, dependencies = {}) {
   const url = new URL(relative, import.meta.url);
   const compiled = ts.transpileModule(readFileSync(url, 'utf8'), {
-    compilerOptions: {module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022}
+    compilerOptions: {module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX}
   }).outputText;
   const module = {exports: {}};
-  new Function('require', 'module', 'exports', compiled)(createRequire(url), module, module.exports);
+  const require = createRequire(url);
+  new Function('require', 'module', 'exports', compiled)((name) => Object.hasOwn(dependencies, name) ? dependencies[name] : require(name), module, module.exports);
   return module.exports;
 }
 const {
   assignmentWrite,
+  assignmentWithParent,
+  oppositeEffect,
+  selectorContained,
+  isExceptionDecisionError,
+  PolicyWriteSchema,
   parseAssignment,
   parseAssignmentDraft,
   validateAssignment,
@@ -29,6 +37,35 @@ const {
   clearPolicyFieldError
 } = sourceModule('../src/components/policies/policy-draft.ts');
 const {collectPages} = sourceModule('../src/lib/policy-pagination.ts');
+
+test('PolicyDialog uses its single existing error surface and optional Retry control', () => {
+  const buttons = [];
+  const dependencies = Object.fromEntries(['confirm-dialog', 'inline-id', 'label', 'badge', 'select', 'dropdown-menu', 'meta-card'].map((name) => [`@/components/ui/${name}`, {}]));
+  dependencies['@/components/ui/modal'] = {Modal: ({children, footer}) => React.createElement('section', null, children, footer)};
+  dependencies['@/components/ui/button'] = {Button: ({children, type, disabled, onClick}) => {
+    buttons.push({children, onClick});
+    return React.createElement('button', {type, disabled, onClick}, children);
+  }};
+  dependencies['@/lib/utils'] = {parseError: (error) => error instanceof Error ? error.message : String(error)};
+  const {PolicyDialog} = sourceModule('../src/components/policies/policy-dialog.tsx', dependencies);
+  const render = (error, retry, fieldErrors = {}) => renderToStaticMarkup(React.createElement(PolicyDialog, {
+    title: 'Assignment', error, retry, fieldErrors, busy: false, onSave() {}, onClose() {}, children: React.createElement('div', null, 'Draft fields')
+  }));
+  const stale = render(new Error("The parent's decision changed. Close and reopen this editor to load the current decision. Your draft is kept."));
+  assert.equal((stale.match(/role="alert"/g) ?? []).length, 1);
+  assert.ok(stale.includes('Close and reopen this editor'));
+  assert.ok(!stale.includes('>Retry</button>'));
+  let retries = 0;
+  const failed = render(new Error('Could not refresh policy configuration. Your draft is kept.'), () => retries++);
+  assert.equal((failed.match(/role="alert"/g) ?? []).length, 1);
+  assert.ok(failed.includes('Your draft is kept.'));
+  assert.equal((failed.match(/>Retry<\/button>/g) ?? []).length, 1);
+  buttons.find((button) => button.children === 'Retry').onClick();
+  assert.equal(retries, 1);
+  const unchanged = render(null, undefined, {effect: 'Select a decision'});
+  assert.ok(unchanged.includes('Please review the highlighted fields.'));
+  assert.ok(!unchanged.includes('>Retry</button>'));
+});
 const id = '11111111-1111-4111-8111-111111111111';
 const groupId = '22222222-2222-4222-8222-222222222222';
 const parentId = '33333333-3333-4333-8333-333333333333';
@@ -36,12 +73,118 @@ const cfAgentId = '44444444-4444-4444-8444-444444444444';
 const request = {
   ...assignmentWrite(),
   policy_id: id,
+  effect: 'allow',
   coverage: 'response',
   enabled: false,
   source: {type: 'group', group_id: groupId},
   destination: {type: 'agent', cf_agent_id: cfAgentId},
   exception_to_assignment_id: parentId
 };
+
+test('root decisions are explicit and child effect intent survives every draft projection', () => {
+  const root = {...request, exception_to_assignment_id: null};
+  for (const effect of [undefined, null, '', 'block']) assert.throws(() => validateAssignment({...root, effect}));
+  for (const effect of [undefined, null, 'allow', 'deny']) {
+    const body = {...request};
+    if (effect === undefined) delete body.effect;
+    else body.effect = effect;
+    assert.deepEqual(parseAssignment(JSON.stringify(parseAssignmentDraft(JSON.stringify(body)))), body);
+  }
+  const stale = assignmentWrite({...request, effect: 'allow'});
+  assert.equal(parseAssignment(JSON.stringify(parseAssignmentDraft(JSON.stringify(stale)))).effect, 'allow');
+  const parent = {...request, id: parentId, effect: 'allow', exception_to_assignment_id: null};
+  assert.equal(oppositeEffect(parent.effect), 'deny');
+  assert.equal(stale.effect, 'allow'); // A refreshed parent never rewrites an existing draft.
+  assert.equal(assignmentWithParent(stale, parent).effect, 'deny'); // Explicit reparenting does.
+  assert.equal(assignmentWithParent(stale).effect, undefined);
+  assert.throws(() => validateAssignment(assignmentWithParent(stale)));
+  assert.equal(isExceptionDecisionError({status: 422, body: {detail: {code: 'invalid_policy_scope', message: 'An exception must have the opposite effect of its parent'}}}), true);
+  assert.equal(isExceptionDecisionError({status: 422, body: {detail: {code: 'invalid_policy_scope', message: 'Different scope error'}}}), false);
+});
+
+test('content descriptions validate without normalization, effect belongs only to assignments', () => {
+  const body = {name: 'Credentials', description: ' \n Passwords.\t\u00a0', extensions: {effect: 'opaque'}};
+  assert.deepEqual(PolicyWriteSchema.parse(body), body);
+  for (const description of [undefined, null, '', ' \t\r\n', '\u0085\u00a0\u2003\u3000', '\u001c\u001f'])
+    assert.equal(PolicyWriteSchema.safeParse({...body, description}).success, false);
+  assert.equal(PolicyWriteSchema.parse({...body, description: '\ufeff'}).description, '\ufeff');
+  for (const effect of [null, 'allow', 'deny']) assert.equal(PolicyWriteSchema.safeParse({...body, effect}).success, false);
+  assert.deepEqual(GroupWriteSchema.parse({name: 'Empty', description: ''}), {name: 'Empty', description: ''});
+  const blank = {...body, description: '   '};
+  const result = PolicyWriteSchema.safeParse(blank);
+  assert.equal(result.success, false);
+  assert.equal(policyFieldErrors(result.error.issues, blank, {description: 'Content to detect'}).description, 'Content to detect must contain a non-whitespace character');
+});
+
+test('decision recovery rejects failed refreshes and publishes accepted configuration counts', async () => {
+  let offline = true;
+  const counts = [];
+  const expected = {groups: [{id: groupId}], assignments: [{id: id, effect: 'deny'}]};
+  const {refreshMASPolicies} = sourceModule('../src/hooks/usePolicies.ts', {
+    swr: {mutate: async (...args) => counts.push(args)},
+    '@/api/endpoints/policy': {policyApi: {
+      allGroups: async () => expected.groups,
+      allAssignments: async () => { if (offline) throw new Error('offline'); return expected.assignments; }
+    }},
+    '@/lib/swr-config': {swrKeys: {masPolicyAssignmentCount: (workspace, mas) => `${workspace}/${mas}/count`}}
+  });
+  let cached = {groups: [], assignments: []};
+  const mutate = async (promise, options) => {
+    assert.ok(promise instanceof Promise); // Never the error-swallowing no-argument path.
+    assert.equal(options.revalidate, false);
+    assert.equal(options.throwOnError, true);
+    cached = options.populateCache(await promise, cached);
+    return cached;
+  };
+  await assert.rejects(refreshMASPolicies('ws', 'mas', mutate), /offline/);
+  assert.deepEqual(cached, {groups: [], assignments: []});
+  assert.deepEqual(counts, []);
+  offline = false;
+  assert.deepEqual(await refreshMASPolicies('ws', 'mas', mutate), expected);
+  assert.deepEqual(cached, expected);
+  assert.deepEqual(counts, [['ws/mas/count', 1, {revalidate: false}]]);
+});
+
+test('superseded SWR refreshes cannot publish old counts or signal success', async () => {
+  const resolvers = [], counts = [];
+  const {refreshMASPolicies} = sourceModule('../src/hooks/usePolicies.ts', {
+    swr: {mutate: async (...args) => counts.push(args)},
+    '@/api/endpoints/policy': {policyApi: {allGroups: async () => [], allAssignments: () => new Promise((resolve) => resolvers.push(resolve))}},
+    '@/lib/swr-config': {swrKeys: {masPolicyAssignmentCount: () => 'count'}}
+  });
+  let generation = 0, cached;
+  const mutate = async (promise, options) => {
+    const attempt = ++generation, data = await promise;
+    // Installed SWR returns discarded data but skips populateCache.
+    if (generation !== attempt) return data;
+    cached = options.populateCache(data, cached);
+    return cached;
+  };
+  const old = refreshMASPolicies('ws', 'mas', mutate);
+  const latest = refreshMASPolicies('ws', 'mas', mutate);
+  const current = [{id}, {id: parentId}];
+  resolvers[1](current);
+  await latest;
+  resolvers[0]([{id}]);
+  await assert.rejects(old, /superseded/);
+  assert.deepEqual(cached.assignments, current);
+  assert.deepEqual(counts, [['count', 2, {revalidate: false}]]);
+});
+
+test('endpoint containment maps group runtime IDs to CF UUIDs and preserves wildcard tags', () => {
+  const agent = {type: 'agent', cf_agent_id: cfAgentId};
+  const group = {type: 'group', group_id: groupId};
+  const inventory = {agents: [{agent_id: 'runtime-a', cf_agent_id: cfAgentId}]};
+  for (const members of [[], ['runtime-a']]) {
+    const groups = [{id: groupId, members}];
+    assert.equal(selectorContained(agent, group, inventory, groups), true);
+    assert.equal(selectorContained(group, {type: 'any'}, inventory, groups), false);
+    assert.equal(selectorContained({type: 'any'}, group, inventory, groups), true);
+  }
+  assert.equal(selectorContained(agent, group, inventory, [{id: groupId, members: ['missing']}]), false);
+  assert.equal(selectorContained({type: 'mcp_server', mcp_server_id: id}, {type: 'mcp_server', mcp_server_id: id}, inventory, []), true);
+  assert.equal(selectorContained({type: 'mcp_server', mcp_server_id: id}, {type: 'mcp_server', mcp_server_id: groupId}, inventory, []), false);
+});
 
 test('edit JSON retains CF agent UUIDs, group IDs, disabled state, response coverage and parent without sending read metadata', () => {
   const saved = {...request, id: groupId, mas_id: 'mas', updated_at: 'timestamp', created_by: 'owner'};
@@ -119,7 +262,7 @@ test('incomplete endpoint selections and unsupported values survive editor round
   }
 });
 test('editor switching preserves valid optional omissions and explicit false/null values without defaults', () => {
-  const minimal = {policy_id: request.policy_id, protocol: request.protocol, source: request.source, destination: request.destination};
+  const minimal = {effect: 'deny', policy_id: request.policy_id, protocol: request.protocol, source: request.source, destination: request.destination};
   for (const draft of [request, minimal, {...request, enabled: false, exception_to_assignment_id: null}]) {
     const result = parseAssignmentDraft(JSON.stringify(draft));
     assert.deepEqual(result, draft);
@@ -167,7 +310,6 @@ test('definition edits retain opaque extension data and omit readonly/identity m
     schema_version: '1',
     name: 'PII',
     description: 'Protected',
-    effect: 'deny',
     extensions: {opaque: {enabled: false, list: [null, 1, 'secret category']}}
   };
   assert.deepEqual(policyWrite({...definition, id, workspace_id: 'workspace', readonly: true, created_by: 'owner'}), definition);
