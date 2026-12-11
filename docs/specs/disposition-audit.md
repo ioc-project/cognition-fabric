@@ -347,9 +347,9 @@ This preserves readable scope after assignments/groups are edited or deleted.
 Policy bodies, extensions, group membership lists and definition history remain
 excluded. A separate 512 KiB encoded-JSON budget covers at most 128 assignments,
 including worst-case escaped 255-character agent/group labels. Nothing is
-silently truncated. Older identifier-only records remain valid and are not
-backfilled; historical selectors with runtime `agent_id` values also remain
-unchanged. No database migration or historical rewrite is needed.
+silently truncated. Records produced by CFN builds without policy selection omit
+this optional envelope. This snapshot cannot reconstruct historical policy text;
+`schema_version` identifies the envelope format, not a policy content revision.
 
 Missing/incompatible/malformed Management context uses `POLICY_CONTEXT_INVALID`;
 request size, serialization or summary preparation failures use
@@ -362,5 +362,5 @@ failure; `ce_invoked` and the audit type retain their existing meanings.
 empty/unresolved statuses and bounds. Proxy-produced records are unchanged.
 
 Selected root/child decisions are captured from their prepared CE application.
-Root flips affect subsequent records only; historical records with absent effect
-remain unchanged and are never filled from current configuration.
+Root flips affect subsequent records only; captured decisions are never rewritten
+from current configuration.

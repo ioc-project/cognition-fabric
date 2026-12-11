@@ -11,6 +11,7 @@ from uuid import UUID, uuid4
 
 import pytest
 from fastapi import HTTPException
+from fastapi.responses import JSONResponse
 from pydantic import ValidationError
 from sqlalchemy import event
 from sqlalchemy.exc import IntegrityError
@@ -26,9 +27,11 @@ from server.database.relational_db.models.policy import (
     PolicyAssignment,
 )
 from server.main import app
-from server.schemas.policy import AgentPolicyGroupWrite, PolicyAssignmentWrite, PolicyWrite
+from server.schemas.policy import AgentPolicyGroupWrite, PolicyAssignmentWrite, PolicyContextRead, PolicyWrite
 from server.services.mas_metadata import lock_mas
 from server.services.policy import policy_service
+from server.services import policy as policy_module
+from server.services import multi_agentic_system as mas_module
 
 USER = {"id": "00000000-0000-0000-0000-000000000000", "role": "admin"}
 
@@ -921,6 +924,108 @@ def test_opt_in_policy_context_is_scoped_complete_and_fresh(created_workspace, c
     assert empty == {"schema_version": "1", "mas_id": setup["mas"], "policies": [], "groups": [], "assignments": []}
 
 
+def test_context_capacity_rejects_assignment_growth_atomically(client, setup, monkeypatch):
+    row = assign(client, setup, enabled=False)
+    path = setup["path"] + "/policy-assignments"
+    before = expect(client.get(setup["path"], params={"include_policy_context": True}))["policy_context"]
+    budget = PolicyContextRead(**before).encoded_size(reserve_policy_capacity=True)
+    monkeypatch.setattr(policy_module, "MAX_CONTEXT_BYTES", budget)
+
+    # Disabled assignments also consume the snapshot budget. Equality is allowed.
+    expect(client.put(path + "/" + row["id"], json=assignment(setup, enabled=False)))
+    unchanged = expect(client.get(path + "/" + row["id"]))
+    rejected = expect(
+        client.put(path + "/" + row["id"], json=assignment(setup, enabled=False, coverage="response")), 422
+    )
+    assert rejected["detail"]["code"] == "invalid_policy_scope"
+    assert expect(client.get(path + "/" + row["id"])) == unchanged
+    expect(client.post(path, json=assignment(setup)), 422)
+    assert expect(client.get(path))["assignments"] == [unchanged]
+    assert expect(client.get(setup["path"], params={"include_policy_context": True}))["policy_context"] == {
+        **before,
+        "assignments": [unchanged],
+    }
+
+
+def test_context_read_capacity_matches_rest_encoding_and_redacts_errors(client, setup, monkeypatch):
+    expect(
+        client.put(
+            "/api/policies/" + setup["policy"]["id"],
+            params={"workspace_id": setup["ws"]},
+            json=definition(extensions={"text": '雪\t"x\n', "number": 1e-9}),
+        )
+    )
+    assign(client, setup)
+    context = expect(client.get(setup["path"], params={"include_policy_context": True}))["policy_context"]
+    size = len(JSONResponse(context).body)
+    assert PolicyContextRead(**context).encoded_size() == size
+    monkeypatch.setattr(mas_module, "MAX_CONTEXT_BYTES", size)
+    expect(client.get(setup["path"], params={"include_policy_context": True}))
+    monkeypatch.setattr(mas_module, "MAX_CONTEXT_BYTES", size - 1)
+    assert expect(client.get(setup["path"], params={"include_policy_context": True}), 500) == {
+        "detail": "Invalid or oversized policy context"
+    }
+    expect(client.get(setup["path"]))
+
+
+def test_context_capacity_rejects_referenced_group_growth_atomically(client, setup, monkeypatch):
+    team = group(client, setup, members=["a"])
+    assign(client, setup, source={"type": "group", "group_id": team["id"]})
+    before = expect(client.get(setup["path"], params={"include_policy_context": True}))["policy_context"]
+    monkeypatch.setattr(
+        policy_module, "MAX_CONTEXT_BYTES", PolicyContextRead(**before).encoded_size(reserve_policy_capacity=True)
+    )
+    path = setup["path"] + "/agent-policy-groups/" + team["id"]
+    rejected = expect(client.put(path, json={"name": team["name"], "members": ["a", "b"]}), 422)
+    assert rejected["detail"]["code"] == "invalid_policy_scope"
+    assert expect(client.get(path)) == team
+    assert expect(client.get(setup["path"], params={"include_policy_context": True}))["policy_context"] == before
+
+    # Unreferenced groups are absent from enforcement context and need no reservation.
+    unused = group(client, setup, name="Unused", members=["a", "b", "c"])
+    expect(client.put(setup["path"] + "/agent-policy-groups/" + unused["id"], json={"name": "Unused", "members": []}))
+    expect(
+        client.post(
+            setup["path"] + "/policy-assignments",
+            json=assignment(setup, source={"type": "group", "group_id": unused["id"]}),
+        ),
+        422,
+    )
+
+
+def test_context_capacity_reserves_definition_growth_and_distinct_policies(client, setup, monkeypatch):
+    row = assign(client, setup)
+    before = expect(client.get(setup["path"], params={"include_policy_context": True}))["policy_context"]
+    budget = PolicyContextRead(**before).encoded_size(reserve_policy_capacity=True)
+    monkeypatch.setattr(policy_module, "MAX_CONTEXT_BYTES", budget)
+    # A policy can grow without acquiring locks on every referencing MAS.
+    updated = expect(
+        client.put(
+            "/api/policies/" + setup["policy"]["id"],
+            params={"workspace_id": setup["ws"]},
+            json=definition(description="é" * 4000, extensions={"padding": "x" * 7000}),
+        )
+    )
+    after = expect(client.get(setup["path"], params={"include_policy_context": True}))["policy_context"]
+    assert after["policies"] == [updated]
+    assert PolicyContextRead(**after).encoded_size() <= budget
+    other = expect(
+        client.post("/api/policies", params={"workspace_id": setup["ws"]}, json=definition(name="Other")), 201
+    )
+    # Replacing a single reference fits; introducing a second distinct definition does not.
+    expect(
+        client.put(setup["path"] + "/policy-assignments/" + row["id"], json=assignment(setup, policy_id=other["id"]))
+    )
+    # There is room for another assignment, but not another reserved definition.
+    monkeypatch.setattr(policy_module, "MAX_CONTEXT_BYTES", budget + 4096)
+    assign(client, setup, policy_id=other["id"])
+    rejected = expect(client.post(setup["path"] + "/policy-assignments", json=assignment(setup)), 422)
+    assert rejected["detail"]["code"] == "invalid_policy_scope"
+    context = expect(client.get(setup["path"], params={"include_policy_context": True}))["policy_context"]
+    assert [policy["id"] for policy in context["policies"]] == [other["id"]]
+    assert len(context["assignments"]) == 2
+
+
 def test_policy_context_uses_existing_nonblocking_repeatable_read(client, setup):
     """A definition commits between queries; current read stays coherent, next is fresh."""
     from server.services.multi_agentic_system import multi_agentic_system_service
@@ -1057,7 +1162,34 @@ def test_onboarding_requires_group_create_permission(client, created_workspace, 
         return original(user, action, resource, detail)
 
     monkeypatch.setattr(authz_service, "require_permission", permission)
-    expect(client.post(base, json={"name": "No group permission", "agent_policy_groups": [{"name": "Empty"}]}), 403)
+    from server.schemas.multi_agentic_system import MultiAgenticSystemRequest
+
+    service_create = mas_module.multi_agentic_system_service.create
+    service_calls, mutations = [], []
+
+    def create(*args, **kwargs):
+        service_calls.append(True)
+        return service_create(*args, **kwargs)
+
+    def observe(conn, cursor, statement, parameters, context, executemany):
+        if statement.lstrip().split()[0].upper() in {"INSERT", "UPDATE", "DELETE"}:
+            mutations.append(statement)
+
+    monkeypatch.setattr(mas_module.multi_agentic_system_service, "create", create)
+    with RelationalDB().get_session() as session:
+        engine = session.get_bind()
+    payload = {"name": "No group permission", "agents": [{"agent_id": "a"}], "agent_policy_groups": [{"name": "Empty"}]}
+    event.listen(engine, "before_cursor_execute", observe)
+    try:
+        expect(client.post(base, json=payload), 403)
+        assert service_calls == []  # Endpoint rejects before entering creation.
+        for caller in [USER, None]:
+            with pytest.raises(HTTPException) as error:
+                service_create(created_workspace, MultiAgenticSystemRequest(**payload), USER["id"], group_user=caller)
+            assert error.value.status_code == 403
+        assert mutations == []  # Direct service callers also fail before writes.
+    finally:
+        event.remove(engine, "before_cursor_execute", observe)
     assert expect(client.get(base)) == before
 
 

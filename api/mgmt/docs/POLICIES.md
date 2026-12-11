@@ -207,10 +207,9 @@ MAS policy-activation list.
 
 Replace the example agent UUIDs with the actual `cf_agent_id` values from the
 MAS inventory and use the returned policy UUID. The same agent selector applies
-to source, A2A destination and exceptions. Legacy `agent_id` selectors, invalid
+to source, A2A destination and exceptions. Selectors using `agent_id`, invalid
 UUIDs and references outside this MAS are rejected with 422. Assignment reads
-return the same CF UUIDs; existing database references already use these IDs and
-require no migration. Group `members` and GetDisposition retain runtime IDs.
+return the same CF UUIDs. Group `members` and GetDisposition use runtime IDs.
 Run compatible Management, CFN and UI builds for this selector contract.
 
 A direct agent assignment does not create
@@ -373,7 +372,12 @@ groups, using the same REST read shapes. CFN requests it on every enforcement
 read and filters by protocol, typed endpoints and direction, then attaches the
 complete selected definitions and matching exceptions to EvaluateRequest.
 See [matching, presence, audit, limits and upgrade semantics](../../ce/docs/policy-selection.md).
-The policy UI and initial agent-group onboarding reuse the existing tables; no additional migration is needed.
+The context is limited to 16 MiB of compact UTF-8 JSON. Assignment and referenced
+group writes return 422 `invalid_policy_scope` if they would exceed the context
+budget; the entire write is rolled back. Capacity reserves the full 16 KiB
+allowance for each distinct referenced policy so later definition edits remain
+safe. Disabled assignments count toward this budget; unreferenced groups do not.
+An invalid or oversized stored context returns a redacted operational error.
 
 
 ## Web UI and assignment JSON

@@ -2,16 +2,9 @@
 
 Deployment configurations for the IOC Scale - Cognition Fabric (CF) stack.
 
-When deploying a Management build with policy configuration APIs, its normal
-startup applies `policy_management_0012` after `mas_application_id_0011` before
-serving requests. Keep database/build lineages compatible; an older image may
-not recognize that revision. See the [policy setup and contract](../api/mgmt/docs/POLICIES.md)
-for migration-seeded defaults and REST verification. Use a compatible Management
-build before upgrading CFN: enforcement now requires
-versioned policy context, even with no assignments. Upgrade CEs to consume
-`EvaluateRequest.policy_selection` for policy enforcement; old CEs can ignore
-the additive field, provided their receive limit supports the prepared payload
-(up to 4 MiB). Current Demo CE and Template CE accept that limit. The [policy UI](../cf-ui/README.md#policies) exposes workspace policies, global defaults and MAS assignments. Deploy compatible Management before UI builds that submit initial agent groups; older Management builds may ignore the new create field. Verify created groups through the group collection. No additional migration is needed for this UI/onboarding extension.
+For policy support, upgrade Management (including `policy_management_0012`)
+before CFN and the UI. Follow the [compatibility and CE adoption requirements](../api/ce/docs/policy-selection.md#limits-audit-and-upgrades)
+and the [policy REST setup and verification](../api/mgmt/docs/POLICIES.md).
 
 ## Quick Start
 

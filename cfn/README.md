@@ -273,14 +273,22 @@ This project uses third-party open source components. See [THIRD-PARTY-NOTICES](
 
 ## Runtime policy selection
 
-Enforcement opts into policy context on its existing Management MAS read. CFN
-validates that snapshot, filters REST-managed assignments by effective protocol,
-direction and exact typed MAS endpoints, then sends a presence-bearing policy
-selection with complete policy objects and matching exceptions. CFN audit stores
-selected IDs, status and the assignment filtering scope, including group names
-at selection time. Effective allow/deny assignment decisions are captured for roots and exceptions;
-policy definitions and group membership lists are excluded. Upgrade Management before this CFN; missing
-or invalid context is an operational failure even for LLM/unknown protocols.
-[Selection semantics, limits and CE adoption](../api/ce/docs/policy-selection.md)
-cover empty/unresolved selections and legacy CE compatibility. The
-[policy UI](../cf-ui/README.md#policies) manages the same resources; content evaluation remains CE-owned.
+CFN selects REST-managed assignments; policy content evaluation remains CE-owned.
+The [policy selection contract](../api/ce/docs/policy-selection.md) defines
+freshness, filtering, failure precedence, delivery, bounded audit and upgrades.
+Use the [policy UI](../cf-ui/README.md#policies) or REST APIs to manage configuration.
+
+### Policy processing benchmarks
+
+After the Go setup above, run from the monorepo root:
+
+```bash
+go -C cfn test ./pkg/policy -run '^$' -bench '^BenchmarkPolicyProcessing$' -benchmem
+```
+
+The benchmark covers the shared REST fixture, 128 assignments, and a context near
+the size limit with 128 groups and long runtime IDs. It reports allocations and
+context bytes for decoding alone and for decoding, selection and CE request
+serialization together. Fixture setup is outside the measurement. Management
+network/database time, CE execution and audit persistence are excluded. Compare
+results on the same runner before changing parsing or freshness behavior.

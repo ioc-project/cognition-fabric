@@ -74,16 +74,12 @@ belong to the CFN serving the MAS's workspace.
 The [policy configuration API](../api/mgmt/docs/POLICIES.md) owns workspace policies, global defaults
 and MAS-owned agent groups, assignments and scoped exceptions in
 Management PostgreSQL. Read-only defaults are migration-seeded; groups retain
-immutable CF agent references. Each enforcement MAS fetch opts into a versioned
-policy context in the same read-only repeatable-read transaction. CFN validates
-the snapshot, including root allow/deny decisions and derived opposite child
-decisions, filters assignments by effective protocol, direction and exact typed MAS
-endpoints, and attaches a presence-bearing `EvaluateRequest.policy_selection`.
-Only matching exceptions accompany enabled matching roots. CF-owned audit keeps
-the selected identifiers, status and filtering scope from that request's
-snapshot, including historical group names and the assignment coverage. Content evaluation remains
-CE-owned; [selection and upgrade semantics](../api/ce/docs/policy-selection.md)
-describe empty, unresolved and legacy-absent envelopes. The [policy UI](../cf-ui/README.md#policies) exposes workspace policies, global defaults and MAS groups/assignments. Initial MAS POST can create agent groups atomically; assignments remain dedicated operations.
+immutable CF agent references. Policies describe content; assignments carry allow/deny
+decisions, and exceptions take the opposite of their parent. CFN selects scopes and the CE evaluates content;
+the [policy selection contract](../api/ce/docs/policy-selection.md) defines snapshot
+consistency, filtering, delivery, audit and upgrades. The
+[policy UI](../cf-ui/README.md#policies) manages the same resources. Initial MAS POST
+can create agent groups atomically; assignments remain dedicated operations.
 
 CF assigns the canonical MAS ID during onboarding. Enforcement callers use that ID, and
 CFN uses it to resolve the workspace. An optional MAS `application_id` records

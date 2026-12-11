@@ -192,7 +192,7 @@ and [NOA pasteable declaration](../samples/noa-trip-planner-a2a/mas/README.md).
 Generate Management API types with `npm run generate:api`; `npm run check:api` compares without rewriting files. Both consume the committed [canonical schema](../api/mgmt/openapi/openapi.json), so no running Management service is needed. `CFN_UI_API_BASE_URL` continues to configure application requests and image builds.
 
 Generated types include the [policy configuration APIs](../api/mgmt/docs/POLICIES.md).
-The workspace Policies page and MAS Policies tab use these APIs. CFN already
+The workspace Policies page and MAS Policies tab use these APIs. CFN
 selects REST-managed assignments and attaches policies to CE requests; the
 generated types include the opt-in Management context contract.
 
@@ -201,7 +201,7 @@ generated types include the opt-in Management context contract.
 
 Complete the [source setup](#setup), with compatible Management and UI builds.
 Upgrade Management before using the initial group field: older builds may ignore
-unknown MAS POST fields. Existing policy tables/migration are sufficient; verify
+unknown MAS POST fields. Management requires migration `policy_management_0012`; verify
 Management `/health`, then open `http://localhost:9001/policies`.
 
 **Policies** in the sidebar, immediately below Cognition Engines, manages the

@@ -1,0 +1,184 @@
+{
+  "topology_sources": {
+    "provided": {
+      "status": "absent"
+    },
+    "observed": {
+      "status": "disabled"
+    }
+  },
+  "id": "00000002-1111-4111-8111-111111111111",
+  "workspace_id": "00000001-1111-4111-8111-111111111111",
+  "name": "Contract MAS",
+  "description": null,
+  "agents": [
+    {
+      "cf_agent_id": "00000003-1111-4111-8111-111111111111",
+      "agent_id": "initiator",
+      "name": null,
+      "description": null,
+      "url": null,
+      "identity": null,
+      "config": null
+    },
+    {
+      "cf_agent_id": "00000004-1111-4111-8111-111111111111",
+      "agent_id": "receiver",
+      "name": null,
+      "description": null,
+      "url": null,
+      "identity": null,
+      "config": null
+    }
+  ],
+  "mcp_servers": [
+    {
+      "id": "00000005-1111-4111-8111-111111111111",
+      "name": "Documents",
+      "transport": null,
+      "description": null,
+      "tools": null,
+      "config": null
+    }
+  ],
+  "config": null,
+  "cognition_engines": [],
+  "policy_context": {
+    "schema_version": "1",
+    "mas_id": "00000002-1111-4111-8111-111111111111",
+    "policies": [
+      {
+        "schema_version": "1",
+        "name": "Sensitive data",
+        "description": "Detect café, 雪 and ☃ data.",
+        "extensions": {
+          "values": [
+            null,
+            true,
+            1.5,
+            9007199254740991,
+            {
+              "label": "雪"
+            }
+          ]
+        },
+        "id": "00000006-1111-4111-8111-111111111111",
+        "workspace_id": "00000001-1111-4111-8111-111111111111",
+        "readonly": false,
+        "created_at": "2026-01-01T00:00:00Z",
+        "updated_at": "2026-01-01T00:00:00Z",
+        "created_by": "00000000-0000-0000-0000-000000000000",
+        "updated_by": "00000000-0000-0000-0000-000000000000"
+      },
+      {
+        "schema_version": "1",
+        "name": "Approved data",
+        "description": "Detect café, 雪 and ☃ data.",
+        "extensions": {
+          "values": [
+            null,
+            true,
+            1.5,
+            9007199254740991,
+            {
+              "label": "雪"
+            }
+          ]
+        },
+        "id": "00000007-1111-4111-8111-111111111111",
+        "workspace_id": "00000001-1111-4111-8111-111111111111",
+        "readonly": false,
+        "created_at": "2026-01-01T00:00:00Z",
+        "updated_at": "2026-01-01T00:00:00Z",
+        "created_by": "00000000-0000-0000-0000-000000000000",
+        "updated_by": "00000000-0000-0000-0000-000000000000"
+      }
+    ],
+    "groups": [
+      {
+        "name": "Équipe ☃",
+        "description": "",
+        "members": [
+          "initiator"
+        ],
+        "id": "00000008-1111-4111-8111-111111111111",
+        "mas_id": "00000002-1111-4111-8111-111111111111",
+        "created_at": "2026-01-01T00:00:00Z",
+        "updated_at": "2026-01-01T00:00:00Z",
+        "created_by": "00000000-0000-0000-0000-000000000000",
+        "updated_by": "00000000-0000-0000-0000-000000000000"
+      }
+    ],
+    "assignments": [
+      {
+        "policy_id": "00000006-1111-4111-8111-111111111111",
+        "protocol": "a2a",
+        "source": {
+          "type": "group",
+          "group_id": "00000008-1111-4111-8111-111111111111"
+        },
+        "destination": {
+          "type": "agent",
+          "cf_agent_id": "00000004-1111-4111-8111-111111111111"
+        },
+        "coverage": "any",
+        "enabled": true,
+        "exception_to_assignment_id": null,
+        "id": "00000009-1111-4111-8111-111111111111",
+        "mas_id": "00000002-1111-4111-8111-111111111111",
+        "created_at": "2026-01-01T00:00:00Z",
+        "updated_at": "2026-01-01T00:00:00Z",
+        "created_by": "00000000-0000-0000-0000-000000000000",
+        "updated_by": "00000000-0000-0000-0000-000000000000",
+        "effect": "deny"
+      },
+      {
+        "policy_id": "00000007-1111-4111-8111-111111111111",
+        "protocol": "a2a",
+        "source": {
+          "type": "agent",
+          "cf_agent_id": "00000003-1111-4111-8111-111111111111"
+        },
+        "destination": {
+          "type": "agent",
+          "cf_agent_id": "00000004-1111-4111-8111-111111111111"
+        },
+        "coverage": "response",
+        "enabled": true,
+        "exception_to_assignment_id": "00000009-1111-4111-8111-111111111111",
+        "id": "0000000a-1111-4111-8111-111111111111",
+        "mas_id": "00000002-1111-4111-8111-111111111111",
+        "created_at": "2026-01-01T00:00:00Z",
+        "updated_at": "2026-01-01T00:00:00Z",
+        "created_by": "00000000-0000-0000-0000-000000000000",
+        "updated_by": "00000000-0000-0000-0000-000000000000",
+        "effect": "allow"
+      },
+      {
+        "policy_id": "00000006-1111-4111-8111-111111111111",
+        "protocol": "mcp",
+        "source": {
+          "type": "any"
+        },
+        "destination": {
+          "type": "mcp_server",
+          "mcp_server_id": "00000005-1111-4111-8111-111111111111"
+        },
+        "coverage": "any",
+        "enabled": true,
+        "exception_to_assignment_id": null,
+        "id": "0000000b-1111-4111-8111-111111111111",
+        "mas_id": "00000002-1111-4111-8111-111111111111",
+        "created_at": "2026-01-01T00:00:00Z",
+        "updated_at": "2026-01-01T00:00:00Z",
+        "created_by": "00000000-0000-0000-0000-000000000000",
+        "updated_by": "00000000-0000-0000-0000-000000000000",
+        "effect": "deny"
+      }
+    ]
+  },
+  "created_at": "2026-01-01T00:00:00Z",
+  "updated_at": "2026-01-01T00:00:00Z",
+  "created_by": null,
+  "updated_by": null
+}

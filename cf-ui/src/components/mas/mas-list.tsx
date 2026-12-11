@@ -164,7 +164,7 @@ export function MASList({workspaceId}: MASListProps) {
         }}
         onConfirm={handleDeleteMAS}
         title={`Delete ${deleteDialog.data?.name || 'Multi-Agentic System'}`}
-        description={deleteError ?? `Delete "${deleteDialog.data?.name}"? This action is permanent and cannot be undone.`}
+        description={deleteError ?? `Delete "${deleteDialog.data?.name}"? This action cannot be undone.`}
         confirmText="Delete"
         loading={deleteDialog.isLoading}
         variant="destructive"

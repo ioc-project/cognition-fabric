@@ -57,11 +57,14 @@ import {
   GroupWriteSchema,
   policyFieldErrors,
   clearPolicyFieldError,
+  parentChangeFieldErrors,
+  assignmentParentErrors,
+  policyAssignmentOptions,
+  coverageLabels,
   type AssignmentDraft,
   type AssignmentSelectorDraft
 } from './policy-draft';
 
-const coverageLabels = {any: 'All messages', request: 'Requests', response: 'Responses'};
 const decisionChangedMessage = "The parent's decision changed. Close and reopen this editor to load the current decision. Your draft is kept.";
 type Inventory = Pick<MultiAgenticSystem, 'agents' | 'mcp_servers'>;
 
@@ -221,8 +224,7 @@ function AssignmentEditor({
     (candidate) =>
       !candidate.exception_to_assignment_id &&
       candidate.id !== row?.id &&
-      candidate.protocol === body.protocol &&
-      (candidate.coverage === 'any' || candidate.coverage === (body.coverage ?? 'any'))
+      (candidate.protocol === body.protocol || candidate.id === body.exception_to_assignment_id)
   );
   const parentOptions = roots.map((root) => ({value: root.id, label: assignmentSummary(root, policies, mas, groups)}));
   const parentLabelCounts = new Map<string, number>();
@@ -270,6 +272,12 @@ function AssignmentEditor({
       }
     } catch (cause) {
       setError(cause);
+      return;
+    }
+    const parentErrors = assignmentParentErrors(request, assignments, row?.id);
+    if (Object.keys(parentErrors).length) {
+      setFieldErrors(parentErrors);
+      if (mode === 'json') setError(new Error(Object.values(parentErrors).join('\n')));
       return;
     }
     setBusy(true);
@@ -361,10 +369,8 @@ function AssignmentEditor({
             required
             value={body.policy_id ?? ''}
             onChange={(policy_id) => setBody({...body, policy_id})}
-            options={policies.map((policy) => ({
-              value: policy.id,
-              label: `${policy.name}${policy.readonly ? ' · Read Only' : ''}`
-            }))}
+            options={policyAssignmentOptions(policies)}
+            wrapOptions
           />
           <PolicySelect
             label="Decision"
@@ -387,8 +393,11 @@ function AssignmentEditor({
           />
           <PolicySelect
             label="Protocol"
-            disabled={Boolean(selectedParent)}
             required
+            disabled={Boolean(body.exception_to_assignment_id)}
+            helpText={
+              body.exception_to_assignment_id ? 'Protocol matches the parent assignment. Clear the parent assignment to change it.' : undefined
+            }
             value={body.protocol ?? ''}
             onChange={(protocol) => setBody({...body, protocol: protocol as 'a2a' | 'mcp', destination: {type: 'any'}})}
             options={[
@@ -439,11 +448,11 @@ function AssignmentEditor({
                   if (!selectorContained(nextParent[endpoint], next[endpoint] ?? {}, mas, groups))
                     errors[endpoint] = 'Select endpoints contained in the parent assignment';
                 }
-              setFieldErrors(errors);
+              setFieldErrors((previous) => parentChangeFieldErrors(previous, errors));
             }}
             placeholder="No parent — independent assignment"
             emptyLabel="No parent — independent assignment"
-            helpText="Select a parent assignment to make this assignment an exception to it. Leave empty for an independent assignment. Each exception has one parent; a parent can have multiple exceptions."
+            helpText="Select a parent assignment to make this assignment an exception to it. Leave empty for an independent assignment. Protocol and coverage must fit the parent; selecting a parent with Requests or Responses coverage sets the same coverage here. Each exception has one parent."
             options={parentOptions}
             wrapOptions
           />
@@ -458,9 +467,10 @@ function AssignmentEditor({
         </>
       )}
       <p className="text-sm text-muted-foreground">
-        Source and destination identify the initiating caller and callee. Responses cover the callee’s reply to that caller. When direction is
-        unavailable, only All messages applies; Requests/Responses roots and exceptions, including denies, do not apply. Exceptions apply only with an
-        enabled, matching parent.
+        Assignments apply to agent-to-agent (A2A) and agent-to-MCP interactions only; LLM calls receive no policies. Any agent or Any MCP server is
+        limited to the selected protocol and this MAS’s registered endpoints. Source and destination identify the initiating caller and callee.
+        Responses cover the callee’s reply to that caller. When direction is unavailable, only All messages applies; Requests/Responses roots and
+        exceptions, including denies, do not apply. Exceptions apply only with an enabled, matching parent.
       </p>
     </PolicyDialog>
   );

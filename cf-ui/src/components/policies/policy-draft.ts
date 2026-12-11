@@ -6,6 +6,8 @@ import {z} from 'zod';
 import type {MultiAgenticSystem} from '@/api/endpoints/mas';
 import type {AssignmentWrite, PolicyAssignment, Policy, PolicyWrite, AgentPolicyGroup} from '@/api/endpoints/policy';
 
+export const coverageLabels = {any: 'All messages', request: 'Requests', response: 'Responses'};
+
 function validText(value: string) {
   for (let i = 0; i < value.length; i++) {
     const code = value.charCodeAt(i);
@@ -119,7 +121,13 @@ export function isExceptionDecisionError(error: unknown): boolean {
 export function assignmentWithParent(body: AssignmentDraft, parent?: PolicyAssignment): AssignmentDraft {
   const {effect: _effect, ...draft} = body;
   return parent
-    ? {...draft, exception_to_assignment_id: parent.id, effect: oppositeEffect(parent.effect)}
+    ? {
+        ...draft,
+        exception_to_assignment_id: parent.id,
+        effect: oppositeEffect(parent.effect),
+        protocol: parent.protocol,
+        coverage: parent.coverage === 'any' ? (body.coverage ?? 'any') : parent.coverage
+      }
     : {...draft, exception_to_assignment_id: null};
 }
 
@@ -192,6 +200,28 @@ export function policyWrite(row?: Policy): PolicyWrite {
   return {schema_version: row.schema_version, name: row.name, description: row.description, extensions: row.extensions};
 }
 
+export function assignmentParentErrors(body: AssignmentDraft, assignments: PolicyAssignment[], selfId?: string): Record<string, string> {
+  if (!body.exception_to_assignment_id) return {};
+  const parent = assignments.find((candidate) => candidate.id === body.exception_to_assignment_id);
+  if (!parent || parent.id === selfId || parent.exception_to_assignment_id)
+    return {exception_to_assignment_id: 'Select a root assignment as the parent, or clear the parent to make an independent assignment.'};
+  const errors: Record<string, string> = {};
+  if (body.protocol !== parent.protocol) errors.protocol = 'Protocol must match the parent assignment. Clear the parent to change protocol.';
+  if (parent.coverage !== 'any' && (body.coverage ?? 'any') !== parent.coverage)
+    errors.coverage = `Coverage must be ${coverageLabels[parent.coverage]} to match the parent assignment.`;
+  return errors;
+}
+
+export function policyAssignmentOptions(policies: Policy[]): {value: string; label: string}[] {
+  const options = policies.map((policy) => ({
+    value: policy.id,
+    label: `${policy.name}${policy.readonly ? ' · Read Only' : ''}`
+  }));
+  const counts = new Map<string, number>();
+  for (const {label} of options) counts.set(label, (counts.get(label) ?? 0) + 1);
+  return options.map((option) => ((counts.get(option.label) ?? 0) > 1 ? {...option, label: `${option.label} · Policy ${option.value}`} : option));
+}
+
 /** Present schema diagnostics in the same field language as the UI forms. */
 export function policyFieldErrors(
   issues: {path: (string | number)[]; message: string}[],
@@ -254,4 +284,11 @@ export function clearPolicyFieldError(errors: Record<string, string>, name: stri
   delete next[name];
   delete next[name.split('.')[0]];
   return next;
+}
+
+export function parentChangeFieldErrors(previous: Record<string, string>, endpointErrors: Record<string, string>): Record<string, string> {
+  return {
+    ...['exception_to_assignment_id', 'protocol', 'coverage', 'effect', 'source', 'destination'].reduce(clearPolicyFieldError, previous),
+    ...endpointErrors
+  };
 }

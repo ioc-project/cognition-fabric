@@ -24,6 +24,13 @@ inventory/configuration, dangling references and exceeded bounds are operational
 errors before CE invocation. Validation applies even to LLM and unknown protocol
 requests. CFN never substitutes an empty selection for such failures.
 
+Context validation precedes CE eligibility checks, including for LLM requests.
+If the context is missing or invalid and no CE is usable, `POLICY_CONTEXT_INVALID`
+takes precedence. With valid context, the usual `NO_ASSOCIATED_CE`, `CE_DISABLED`
+and `CE_OFFLINE` categories apply. Management read failures occur before either
+check and retain their transport/error classification. Every case stops before
+Evaluate and is audited as CE_NOT_INVOKED.
+
 ## Matching
 
 The existing effective protocol includes A2A/MCP inference for an omitted/zero
@@ -42,7 +49,7 @@ the two namespaces remain distinct even when a runtime ID looks like a UUID.
 Every agent inventory row must have a unique runtime `agent_id` and canonical CF
 UUID. Missing, malformed or duplicate identities invalidate the context. Incoming
 GetDisposition and outgoing Evaluate endpoint metadata continue to use runtime IDs.
-Management, CFN and UI must use compatible assignment-selector contracts; legacy
+Management, CFN and UI must use compatible assignment-selector contracts;
 `agent_id` assignment selectors are rejected rather than guessed or converted.
 
 | Assignment coverage | Unknown direction | Request | Response |
@@ -67,8 +74,8 @@ endpoint containment compares agent/group sets, permitting agent A with a
 singleton [A] child group and empty child groups. A non-any parent never permits
 child any, even if expanded sets happen to match today's inventory. Each root
 must have allow/deny effect; each child must carry its parent's opposite. CFN
-rejects missing/null/invalid assignment effects or obsolete top-level
-policy.effect before selection, even for disabled/nonmatching assignments.
+rejects missing/null/invalid assignment effects or a top-level `effect` on a
+policy definition before selection, even for disabled/nonmatching assignments.
 
 ## CE envelope
 
@@ -144,9 +151,13 @@ that an old CE enforces the new policies. No capability negotiation is added.
 
 ## Limits, audit and upgrades
 
-Existing per-MAS limits are 128 assignments (roots and exceptions combined), 128
+Per-MAS limits are 128 assignments (roots and exceptions combined), 128
 groups, 1,024 members per group and 16 KiB per complete policy. Context is bounded
-to 16 MiB and the whole opt-in Management response to 32 MiB. The fully prepared
+to 16 MiB and the whole opt-in Management response to 32 MiB. Management rejects
+assignment and referenced-group writes that exceed its context budget, reserving
+16 KiB for each distinct policy so subsequent definition edits remain within the
+limit. See the [REST capacity rules](../../mgmt/docs/POLICIES.md#runtime-context-and-ce-delivery).
+The fully prepared
 EvaluateRequest must fit the 4 MiB default gRPC receive limit. Nothing is silently
 truncated or partially delivered; oversized requests return ResourceExhausted.
 This caps the entire prepared CE request at 4 MiB regardless of policy content,
@@ -165,18 +176,21 @@ on the outer audit record; assignment `coverage` is `any`, `request` or `respons
 Policy bodies, extensions, group membership lists and definition history are
 excluded. This bounded filtering snapshot has a separate 512 KiB budget for up to
 128 assignments, including worst-case escaped selector/group labels. Failures
-prevent CE invocation; fields are never silently truncated. Older audit records
-remain unchanged and are not backfilled; an absent historical decision is not
-derived from current configuration. Root flips affect new requests and audits
-only; no child row update is required. Existing CE_INVOKED/CE_NOT_INVOKED,
+prevent CE invocation; fields are never silently truncated. CFN builds without
+policy selection omit this optional audit envelope. Root flips affect new requests
+and audits only; captured decisions are never rewritten from current configuration,
+and no child row update is required. Existing CE_INVOKED/CE_NOT_INVOKED,
 resource identity, success/error and Proxy-produced evidence semantics continue.
 Template CE emits correlated receipt logs for these same selected identifiers and effective decisions
 and distinguishes `legacy_absent`; it adds no policy evaluator. Demo CE rules
 remain independent.
 
 Upgrade Management first (including migration `policy_management_0012`), then
-CFN; there is no new migration for context/selection. Default MAS and CE metadata
+CFN. Default MAS and CE metadata
 reads are unchanged. Upgrade the selected CE to consume the new envelope before
-relying on policy enforcement. The policy UI can be delivered separately; REST
-configuration already drives selection. See [source setup](../../../dev/README.md),
+relying on policy enforcement. Selection uses REST-managed configuration; the UI
+is optional. See [source setup](../../../dev/README.md),
 [deployment](../../../deploy/README.md) and [binding generation](../../README.md).
+Use compatible Management and UI contracts for initial group onboarding; older
+Management builds may ignore the create field. Verify created groups through the
+[MAS group collection](../../mgmt/docs/POLICIES.md#mas-configuration-and-agent-groups).

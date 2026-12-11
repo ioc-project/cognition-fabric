@@ -17,7 +17,11 @@ function sourceModule(relative, dependencies = {}) {
   }).outputText;
   const module = {exports: {}};
   const require = createRequire(url);
-  new Function('require', 'module', 'exports', compiled)((name) => Object.hasOwn(dependencies, name) ? dependencies[name] : require(name), module, module.exports);
+  new Function('require', 'module', 'exports', compiled)(
+    (name) => (Object.hasOwn(dependencies, name) ? dependencies[name] : require(name)),
+    module,
+    module.exports
+  );
   return module.exports;
 }
 const {
@@ -34,23 +38,40 @@ const {
   GroupWriteSchema,
   OnboardingGroupsSchema,
   policyFieldErrors,
-  clearPolicyFieldError
+  clearPolicyFieldError,
+  parentChangeFieldErrors,
+  assignmentParentErrors,
+  policyAssignmentOptions
 } = sourceModule('../src/components/policies/policy-draft.ts');
 const {collectPages} = sourceModule('../src/lib/policy-pagination.ts');
 
 test('PolicyDialog uses its single existing error surface and optional Retry control', () => {
   const buttons = [];
-  const dependencies = Object.fromEntries(['confirm-dialog', 'inline-id', 'label', 'badge', 'select', 'dropdown-menu', 'meta-card'].map((name) => [`@/components/ui/${name}`, {}]));
+  const dependencies = Object.fromEntries(
+    ['confirm-dialog', 'inline-id', 'label', 'badge', 'select', 'dropdown-menu', 'meta-card'].map((name) => [`@/components/ui/${name}`, {}])
+  );
   dependencies['@/components/ui/modal'] = {Modal: ({children, footer}) => React.createElement('section', null, children, footer)};
-  dependencies['@/components/ui/button'] = {Button: ({children, type, disabled, onClick}) => {
-    buttons.push({children, onClick});
-    return React.createElement('button', {type, disabled, onClick}, children);
-  }};
-  dependencies['@/lib/utils'] = {parseError: (error) => error instanceof Error ? error.message : String(error)};
+  dependencies['@/components/ui/button'] = {
+    Button: ({children, type, disabled, onClick}) => {
+      buttons.push({children, onClick});
+      return React.createElement('button', {type, disabled, onClick}, children);
+    }
+  };
+  dependencies['@/lib/utils'] = {parseError: (error) => (error instanceof Error ? error.message : String(error))};
   const {PolicyDialog} = sourceModule('../src/components/policies/policy-dialog.tsx', dependencies);
-  const render = (error, retry, fieldErrors = {}) => renderToStaticMarkup(React.createElement(PolicyDialog, {
-    title: 'Assignment', error, retry, fieldErrors, busy: false, onSave() {}, onClose() {}, children: React.createElement('div', null, 'Draft fields')
-  }));
+  const render = (error, retry, fieldErrors = {}) =>
+    renderToStaticMarkup(
+      React.createElement(PolicyDialog, {
+        title: 'Assignment',
+        error,
+        retry,
+        fieldErrors,
+        busy: false,
+        onSave() {},
+        onClose() {},
+        children: React.createElement('div', null, 'Draft fields')
+      })
+    );
   const stale = render(new Error("The parent's decision changed. Close and reopen this editor to load the current decision. Your draft is kept."));
   assert.equal((stale.match(/role="alert"/g) ?? []).length, 1);
   assert.ok(stale.includes('Close and reopen this editor'));
@@ -98,7 +119,13 @@ test('root decisions are explicit and child effect intent survives every draft p
   assert.equal(assignmentWithParent(stale, parent).effect, 'deny'); // Explicit reparenting does.
   assert.equal(assignmentWithParent(stale).effect, undefined);
   assert.throws(() => validateAssignment(assignmentWithParent(stale)));
-  assert.equal(isExceptionDecisionError({status: 422, body: {detail: {code: 'invalid_policy_scope', message: 'An exception must have the opposite effect of its parent'}}}), true);
+  assert.equal(
+    isExceptionDecisionError({
+      status: 422,
+      body: {detail: {code: 'invalid_policy_scope', message: 'An exception must have the opposite effect of its parent'}}
+    }),
+    true
+  );
   assert.equal(isExceptionDecisionError({status: 422, body: {detail: {code: 'invalid_policy_scope', message: 'Different scope error'}}}), false);
 });
 
@@ -113,7 +140,10 @@ test('content descriptions validate without normalization, effect belongs only t
   const blank = {...body, description: '   '};
   const result = PolicyWriteSchema.safeParse(blank);
   assert.equal(result.success, false);
-  assert.equal(policyFieldErrors(result.error.issues, blank, {description: 'Content to detect'}).description, 'Content to detect must contain a non-whitespace character');
+  assert.equal(
+    policyFieldErrors(result.error.issues, blank, {description: 'Content to detect'}).description,
+    'Content to detect must contain a non-whitespace character'
+  );
 });
 
 test('decision recovery rejects failed refreshes and publishes accepted configuration counts', async () => {
@@ -122,10 +152,15 @@ test('decision recovery rejects failed refreshes and publishes accepted configur
   const expected = {groups: [{id: groupId}], assignments: [{id: id, effect: 'deny'}]};
   const {refreshMASPolicies} = sourceModule('../src/hooks/usePolicies.ts', {
     swr: {mutate: async (...args) => counts.push(args)},
-    '@/api/endpoints/policy': {policyApi: {
-      allGroups: async () => expected.groups,
-      allAssignments: async () => { if (offline) throw new Error('offline'); return expected.assignments; }
-    }},
+    '@/api/endpoints/policy': {
+      policyApi: {
+        allGroups: async () => expected.groups,
+        allAssignments: async () => {
+          if (offline) throw new Error('offline');
+          return expected.assignments;
+        }
+      }
+    },
     '@/lib/swr-config': {swrKeys: {masPolicyAssignmentCount: (workspace, mas) => `${workspace}/${mas}/count`}}
   });
   let cached = {groups: [], assignments: []};
@@ -146,15 +181,18 @@ test('decision recovery rejects failed refreshes and publishes accepted configur
 });
 
 test('superseded SWR refreshes cannot publish old counts or signal success', async () => {
-  const resolvers = [], counts = [];
+  const resolvers = [],
+    counts = [];
   const {refreshMASPolicies} = sourceModule('../src/hooks/usePolicies.ts', {
     swr: {mutate: async (...args) => counts.push(args)},
     '@/api/endpoints/policy': {policyApi: {allGroups: async () => [], allAssignments: () => new Promise((resolve) => resolvers.push(resolve))}},
     '@/lib/swr-config': {swrKeys: {masPolicyAssignmentCount: () => 'count'}}
   });
-  let generation = 0, cached;
+  let generation = 0,
+    cached;
   const mutate = async (promise, options) => {
-    const attempt = ++generation, data = await promise;
+    const attempt = ++generation,
+      data = await promise;
     // Installed SWR returns discarded data but skips populateCache.
     if (generation !== attempt) return data;
     cached = options.populateCache(data, cached);
@@ -184,6 +222,57 @@ test('endpoint containment maps group runtime IDs to CF UUIDs and preserves wild
   assert.equal(selectorContained(agent, group, inventory, [{id: groupId, members: ['missing']}]), false);
   assert.equal(selectorContained({type: 'mcp_server', mcp_server_id: id}, {type: 'mcp_server', mcp_server_id: id}, inventory, []), true);
   assert.equal(selectorContained({type: 'mcp_server', mcp_server_id: id}, {type: 'mcp_server', mcp_server_id: groupId}, inventory, []), false);
+});
+
+test('selecting a parent aligns narrow coverage without losing the draft; detachment is explicit', () => {
+  for (const coverage of ['request', 'response']) {
+    const parent = {...request, id: parentId, coverage, protocol: 'a2a', exception_to_assignment_id: null};
+    const draft = {...request, coverage: 'any', exception_to_assignment_id: null, future: {keep: true}};
+    const before = structuredClone(draft);
+    const child = assignmentWithParent(draft, parent);
+    assert.equal(child.exception_to_assignment_id, parentId);
+    assert.equal(child.coverage, coverage);
+    assert.deepEqual(child.source, draft.source);
+    assert.deepEqual(child.future, draft.future);
+    assert.deepEqual(assignmentParentErrors(child, [parent]), {});
+    assert.deepEqual(draft, before);
+    assert.equal(child.effect, oppositeEffect(parent.effect));
+    const {effect: _effect, ...detached} = child;
+    assert.deepEqual(assignmentWithParent(child), {...detached, exception_to_assignment_id: null});
+  }
+  const broad = {...request, id: parentId, coverage: 'any', exception_to_assignment_id: null};
+  assert.equal(assignmentWithParent(request, broad).coverage, 'response');
+});
+
+test('parent validation rejects stale or incompatible form and JSON drafts without promoting them to roots', () => {
+  const parent = {...request, id: parentId, coverage: 'request', exception_to_assignment_id: null};
+  for (const body of [request, {...request, protocol: 'mcp', destination: {type: 'any'}}, {...request, coverage: undefined}]) {
+    const draft = parseAssignmentDraft(JSON.stringify(body));
+    const before = structuredClone(draft);
+    assert.ok(Object.keys(assignmentParentErrors(draft, [parent])).length);
+    assert.deepEqual(draft, before);
+    assert.equal(draft.exception_to_assignment_id, parentId);
+  }
+  for (const parents of [[], [{...parent, exception_to_assignment_id: groupId}]]) {
+    assert.ok(assignmentParentErrors(request, parents).exception_to_assignment_id);
+  }
+  assert.ok(assignmentParentErrors(request, [parent], parentId).exception_to_assignment_id);
+  assert.deepEqual(assignmentParentErrors({...request, exception_to_assignment_id: null}, []), {});
+});
+
+test('duplicate policy choices show full identifying IDs, while unique choices retain concise labels', () => {
+  const policies = [
+    {id, name: 'Same policy', readonly: false},
+    {id: groupId, name: 'Same policy', readonly: false},
+    {id: parentId, name: 'Other policy', readonly: true}
+  ];
+  const before = structuredClone(policies);
+  const options = policyAssignmentOptions(policies);
+  assert.ok(options[0].label.endsWith(`Policy ${id}`));
+  assert.ok(options[1].label.endsWith(`Policy ${groupId}`));
+  assert.equal(options[2].label, 'Other policy · Read Only');
+  assert.equal(new Set(options.map(({label}) => label)).size, options.length);
+  assert.deepEqual(policies, before);
 });
 
 test('edit JSON retains CF agent UUIDs, group IDs, disabled state, response coverage and parent without sending read metadata', () => {
@@ -262,7 +351,13 @@ test('incomplete endpoint selections and unsupported values survive editor round
   }
 });
 test('editor switching preserves valid optional omissions and explicit false/null values without defaults', () => {
-  const minimal = {effect: 'deny', policy_id: request.policy_id, protocol: request.protocol, source: request.source, destination: request.destination};
+  const minimal = {
+    effect: 'deny',
+    policy_id: request.policy_id,
+    protocol: request.protocol,
+    source: request.source,
+    destination: request.destination
+  };
   for (const draft of [request, minimal, {...request, enabled: false, exception_to_assignment_id: null}]) {
     const result = parseAssignmentDraft(JSON.stringify(draft));
     assert.deepEqual(result, draft);
@@ -387,4 +482,27 @@ test('correcting a field clears only its diagnostic, including endpoint selectio
   const remaining = clearPolicyFieldError({name: 'Name is required', source: 'Source is required', policy_id: 'Policy is required'}, 'name');
   assert.deepEqual(remaining, {source: 'Source is required', policy_id: 'Policy is required'});
   assert.deepEqual(clearPolicyFieldError(remaining, 'source.type'), {policy_id: 'Policy is required'});
+});
+
+test('changing or clearing a parent keeps unrelated validation errors and refreshes scope feedback', () => {
+  const previous = {
+    policy_id: 'Select a policy',
+    enabled: 'Check enabled',
+    exception_to_assignment_id: 'Select a root',
+    effect: 'Select Allow or Deny',
+    protocol: 'Protocol must match',
+    coverage: 'Coverage must fit',
+    source: 'Old source containment error',
+    destination: 'Old destination containment error'
+  };
+  const before = structuredClone(previous);
+  const endpointErrors = {source: 'Select endpoints contained in the parent assignment'};
+  assert.deepEqual(parentChangeFieldErrors(previous, endpointErrors), {
+    policy_id: previous.policy_id,
+    enabled: previous.enabled,
+    ...endpointErrors
+  });
+  assert.deepEqual(parentChangeFieldErrors(previous, {}), {policy_id: previous.policy_id, enabled: previous.enabled});
+  assert.deepEqual(previous, before);
+  assert.deepEqual(endpointErrors, {source: 'Select endpoints contained in the parent assignment'});
 });

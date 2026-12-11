@@ -14,6 +14,7 @@ from pydantic import AfterValidator, BaseModel, ConfigDict, Field, StrictBool, f
 from server.utils.timestamps import UtcDateTime
 
 MAX_POLICY_BYTES = 16384
+MAX_CONTEXT_BYTES = 16 * 1024 * 1024
 MAX_JSON_DEPTH = 16
 MAX_JSON_NODES = 2048
 MAX_SAFE_INTEGER = 9007199254740991
@@ -222,6 +223,20 @@ class PolicyContextRead(BaseModel):
     policies: list[PolicyRead] = Field(max_length=MAX_ASSIGNMENTS)
     groups: list[AgentPolicyGroupRead] = Field(max_length=MAX_GROUPS)
     assignments: list[PolicyAssignmentRead] = Field(max_length=MAX_ASSIGNMENTS)
+
+    def encoded_size(self, reserve_policy_capacity=False):
+        """Measure the compact UTF-8 JSON sent by the REST API.
+
+        Writes reserve the full definition allowance for each distinct policy,
+        so later policy edits cannot exhaust a MAS's context capacity.
+        """
+        value = self.model_dump(mode="json")
+        reserved = 0
+        if reserve_policy_capacity:
+            count = len(value["policies"])
+            value["policies"] = []
+            reserved = count * MAX_POLICY_BYTES + max(0, count - 1)
+        return len(json.dumps(value, ensure_ascii=False, allow_nan=False, separators=(",", ":")).encode()) + reserved
 
 
 class PolicyErrorDetail(BaseModel):
