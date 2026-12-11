@@ -6,12 +6,21 @@
 
 set -e
 
-# Create additional databases needed
-# This script runs inside the ioc-scale-db container on first init.
-psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" <<-EOSQL
-    CREATE DATABASE cfn_mgmt;
-    CREATE DATABASE cognition_store;
-    CREATE DATABASE cfn_audit;
-EOSQL
+# Runs inside the ioc-scale-db container on first init (empty PGDATA).
+# Idempotent: safe to re-run if a database already exists.
+ensure_db() {
+  db_name="$1"
+  if psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -tAc \
+    "SELECT 1 FROM pg_database WHERE datname='${db_name}'" | grep -q 1; then
+    echo "Database '${db_name}' already exists"
+  else
+    echo "Creating database '${db_name}'"
+    psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c "CREATE DATABASE ${db_name}"
+  fi
+}
 
-echo "Databases 'cfn_mgmt', 'cognition_store' and 'cfn_audit' created successfully"
+ensure_db cfn_mgmt
+ensure_db cognition_store
+ensure_db cfn_audit
+
+echo "Databases 'cfn_mgmt', 'cognition_store' and 'cfn_audit' ready"

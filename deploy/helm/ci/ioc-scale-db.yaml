@@ -1,0 +1,9 @@
+# Copyright 2026 Cisco Systems, Inc. and its affiliates
+#
+# SPDX-License-Identifier: Apache-2.0
+
+# Fixture values for helm lint/template. Not for install.
+
+auth:
+  username: ci-fixture-not-for-use
+  password: ci-fixture-not-for-use

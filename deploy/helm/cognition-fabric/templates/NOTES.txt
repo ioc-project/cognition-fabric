@@ -1,0 +1,40 @@
+{{/*
+Copyright 2026 Cisco Systems, Inc. and its affiliates
+
+SPDX-License-Identifier: Apache-2.0
+*/}}
+Cognition Fabric.
+
+This release currently deploys:
+{{- if index .Values "ioc-scale-db" "enabled" }}
+  - ioc-scale-db (ClusterIP svc/ioc-scale-db)
+{{- end }}
+{{- if index .Values "cf-mgmt" "enabled" }}
+  - cf-mgmt (ClusterIP svc/cf-mgmt)
+{{- end }}
+{{- if index .Values "cfn" "enabled" }}
+  - cfn (ClusterIP svc/cfn :9002/:9003)
+{{- end }}
+{{- if index .Values "cf-ui" "enabled" }}
+  - cf-ui (ClusterIP svc/cf-ui)
+{{- end }}
+
+This is one Helm release (`task helm:up`). Do not also install the
+per-chart tasks in the same namespace (fullnameOverride would collide).
+{{- if index .Values "cfn" "mgmt" "waitForReady" }}
+CFN waits for Management before registerOnStartup.
+{{- end }}
+The sample Template CE is a separate chart (`task helm:template-ce:up`).
+SCOPE is not in this chart; install it from
+https://github.com/ioc-project/scope/tree/main/deploy/k8s/charts/scope.
+Demo CE and Enforcement stay on Compose.
+
+If Compose is using host ports 9000/9001/9002, stop those containers
+(no-op if they are not running) before port-forwarding:
+
+  docker stop ioc-scale-cf-mgmt-svc ioc-scale-cf-mgmt-plane-ui ioc-scale-cfn-svc 2>/dev/null || true
+  task helm:pf
+
+Open http://localhost:9001. CFN gRPC for NOA/Enforcement is a separate
+`kubectl port-forward svc/cfn 9003:9003`. Secrets belong in --set-string, a
+local values file, or existingSecret — not in committed values.

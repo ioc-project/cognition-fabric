@@ -1,0 +1,68 @@
+# Copyright 2026 Cisco Systems, Inc. and its affiliates
+#
+# SPDX-License-Identifier: Apache-2.0
+
+# postgres.host, mgmt.url, and DB secrets are required at install. Do not
+# put passwords here; pass them with --set-string / a local values file /
+# auth.existingSecret.
+
+replicaCount: 1
+
+image:
+  repository: ghcr.io/ioc-project/ioc-scale-cfn-svc
+  tag: latest
+  pullPolicy: IfNotPresent
+
+imagePullSecrets: []
+nameOverride: ""
+fullnameOverride: ""
+
+service:
+  type: ClusterIP
+  port: 9002
+  grpcPort: 9003
+
+postgres:
+  host: ""
+  port: 5432
+  database: cfn_audit
+  username: ""
+  password: ""
+  sslMode: disable
+
+mgmt:
+  url: ""
+  # When true, an initContainer waits until Management /health answers before
+  # CFN starts (helm:up installs all workloads at once). helm:cfn:up leaves
+  # this false because Management is already --wait Ready.
+  waitForReady: false
+
+cfn:
+  name: My Cognition Fabric Node
+  ip: ""
+  serviceName: ioc-cfn-svc
+
+auth:
+  existingSecret: ""
+
+logLevel: INFO
+heartbeatIntervalSeconds: 10
+ceProbeTimeoutSeconds: 1
+
+resources: {}
+
+podSecurityContext:
+  runAsNonRoot: true
+  fsGroup: 1000
+
+securityContext:
+  runAsUser: 1000
+  runAsNonRoot: true
+  allowPrivilegeEscalation: false
+  capabilities:
+    drop:
+      - ALL
+
+nodeSelector: {}
+tolerations: []
+affinity: {}

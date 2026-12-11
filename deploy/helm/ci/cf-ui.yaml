@@ -1,0 +1,11 @@
+# Copyright 2026 Cisco Systems, Inc. and its affiliates
+#
+# SPDX-License-Identifier: Apache-2.0
+
+# Fixture values for helm lint/template. Not for install.
+
+mgmt:
+  internalUrl: http://cf-mgmt.example.invalid:9000
+  publicUrl: http://localhost:9000
+auth:
+  secret: ci-fixture-not-for-use
