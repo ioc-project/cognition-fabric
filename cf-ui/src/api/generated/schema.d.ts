@@ -2483,6 +2483,11 @@ export interface components {
              */
             policy_id: string;
             /**
+             * Effect
+             * @enum {string}
+             */
+            effect: "allow" | "deny";
+            /**
              * Protocol
              * @enum {string}
              */
@@ -2530,6 +2535,8 @@ export interface components {
              * Format: uuid
              */
             policy_id: string;
+            /** Effect */
+            effect?: ("allow" | "deny") | null;
             /**
              * Protocol
              * @enum {string}
@@ -2606,11 +2613,6 @@ export interface components {
             name: string;
             /** Description */
             description: string;
-            /**
-             * Effect
-             * @enum {string}
-             */
-            effect: "allow" | "deny";
             /** Extensions */
             extensions?: {
                 [key: string]: unknown;
@@ -2648,11 +2650,6 @@ export interface components {
             name: string;
             /** Description */
             description: string;
-            /**
-             * Effect
-             * @enum {string}
-             */
-            effect: "allow" | "deny";
             /** Extensions */
             extensions?: {
                 [key: string]: unknown;

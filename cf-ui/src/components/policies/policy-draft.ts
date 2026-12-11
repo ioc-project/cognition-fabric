@@ -3,7 +3,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import {z} from 'zod';
-import type {AssignmentWrite, PolicyAssignment, Policy, PolicyWrite} from '@/api/endpoints/policy';
+import type {MultiAgenticSystem} from '@/api/endpoints/mas';
+import type {AssignmentWrite, PolicyAssignment, Policy, PolicyWrite, AgentPolicyGroup} from '@/api/endpoints/policy';
 
 export const coverageLabels = {any: 'All messages', request: 'Requests', response: 'Responses'};
 
@@ -46,6 +47,7 @@ export const OnboardingGroupsSchema = z
 export const AssignmentWriteSchema = z
   .object({
     policy_id: z.string().uuid(),
+    effect: z.enum(['allow', 'deny']).nullable().optional(),
     protocol: z.enum(['a2a', 'mcp']),
     source: selector,
     destination: selector,
@@ -55,6 +57,8 @@ export const AssignmentWriteSchema = z
   })
   .strict()
   .superRefine((body, context) => {
+    if (!body.exception_to_assignment_id && body.effect == null)
+      context.addIssue({code: 'custom', path: ['effect'], message: 'Select Allow or Deny'});
     if (body.source.type === 'mcp_server') context.addIssue({code: 'custom', path: ['source'], message: 'Source must be an agent, group or any'});
     const allowed = body.protocol === 'a2a' ? ['any', 'agent', 'group'] : ['any', 'mcp_server'];
     if (!allowed.includes(body.destination.type))
@@ -64,8 +68,10 @@ export const PolicyWriteSchema = z
   .object({
     schema_version: z.literal('1').optional(),
     name: text(1, 255),
-    description: text(0, 8192),
-    effect: z.enum(['allow', 'deny']),
+    description: text(1, 8192).refine(
+      (value) => /[^\u0009-\u000d\u001c-\u0020\u0085\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000]/u.test(value),
+      'Content to detect must contain a non-whitespace character'
+    ),
     extensions: z.record(z.unknown()).optional()
   })
   .strict();
@@ -98,6 +104,60 @@ const AssignmentDraftSchema = z
 export type AssignmentDraft = z.infer<typeof AssignmentDraftSchema>;
 export type AssignmentSelectorDraft = z.infer<typeof draftSelector>;
 
+export function oppositeEffect(effect: 'allow' | 'deny'): 'allow' | 'deny' {
+  return effect === 'allow' ? 'deny' : 'allow';
+}
+
+export function isExceptionDecisionError(error: unknown): boolean {
+  if (!error || typeof error !== 'object') return false;
+  const {status, body} = error as {status?: number; body?: {detail?: {code?: string; message?: string}}};
+  return (
+    status === 422 &&
+    body?.detail?.code === 'invalid_policy_scope' &&
+    body.detail.message === 'An exception must have the opposite effect of its parent'
+  );
+}
+
+export function assignmentWithParent(body: AssignmentDraft, parent?: PolicyAssignment): AssignmentDraft {
+  const {effect: _effect, ...draft} = body;
+  return parent
+    ? {
+        ...draft,
+        exception_to_assignment_id: parent.id,
+        effect: oppositeEffect(parent.effect),
+        protocol: parent.protocol,
+        coverage: parent.coverage === 'any' ? (body.coverage ?? 'any') : parent.coverage
+      }
+    : {...draft, exception_to_assignment_id: null};
+}
+
+/** Containment compares CF UUID sets, while external group members are runtime IDs. */
+export function selectorContained(
+  parent: AssignmentSelectorDraft,
+  child: AssignmentSelectorDraft,
+  inventory: Pick<MultiAgenticSystem, 'agents'>,
+  groups: AgentPolicyGroup[]
+): boolean {
+  if (parent.type === 'any') return true;
+  if (child.type === 'any') return false;
+  if (parent.type === 'mcp_server' || child.type === 'mcp_server')
+    return (
+      parent.type === 'mcp_server' && child.type === 'mcp_server' && Boolean(parent.mcp_server_id) && parent.mcp_server_id === child.mcp_server_id
+    );
+  const ids = (selector: AssignmentSelectorDraft): Set<string> | undefined => {
+    if (selector.type === 'agent' && selector.cf_agent_id) return new Set([selector.cf_agent_id]);
+    if (selector.type !== 'group') return;
+    const group = groups.find((candidate) => candidate.id === selector.group_id);
+    if (!group) return;
+    const members = (group.members ?? []).map((id) => inventory.agents?.find((agent) => agent.agent_id === id)?.cf_agent_id);
+    if (members.some((id) => !id)) return;
+    return new Set(members as string[]);
+  };
+  const parentIds = ids(parent),
+    childIds = ids(child);
+  return Boolean(parentIds && childIds && [...childIds].every((id) => parentIds.has(id)));
+}
+
 export function parseAssignmentDraft(text: string): AssignmentDraft {
   let value: unknown;
   try {
@@ -126,6 +186,7 @@ export function assignmentWrite(row?: PolicyAssignment): AssignmentWrite {
     };
   return {
     policy_id: row.policy_id,
+    effect: row.effect,
     protocol: row.protocol,
     source: row.source,
     destination: row.destination,
@@ -135,18 +196,8 @@ export function assignmentWrite(row?: PolicyAssignment): AssignmentWrite {
   };
 }
 export function policyWrite(row?: Policy): PolicyWrite {
-  if (!row) return {schema_version: '1', name: '', description: '', effect: 'deny', extensions: {}};
-  return {schema_version: row.schema_version, name: row.name, description: row.description, effect: row.effect, extensions: row.extensions};
-}
-
-export function selectAssignmentParent(body: AssignmentDraft, parent: PolicyAssignment | null): AssignmentDraft {
-  if (!parent) return {...body, exception_to_assignment_id: null};
-  return {
-    ...body,
-    exception_to_assignment_id: parent.id,
-    protocol: parent.protocol,
-    coverage: parent.coverage === 'any' ? (body.coverage ?? 'any') : parent.coverage
-  };
+  if (!row) return {schema_version: '1', name: '', description: '', extensions: {}};
+  return {schema_version: row.schema_version, name: row.name, description: row.description, extensions: row.extensions};
 }
 
 export function assignmentParentErrors(body: AssignmentDraft, assignments: PolicyAssignment[], selfId?: string): Record<string, string> {
@@ -164,7 +215,7 @@ export function assignmentParentErrors(body: AssignmentDraft, assignments: Polic
 export function policyAssignmentOptions(policies: Policy[]): {value: string; label: string}[] {
   const options = policies.map((policy) => ({
     value: policy.id,
-    label: `${policy.name} · ${policy.effect === 'allow' ? 'Allow' : 'Deny'}${policy.readonly ? ' · Read Only' : ''}`
+    label: `${policy.name}${policy.readonly ? ' · Read Only' : ''}`
   }));
   const counts = new Map<string, number>();
   for (const {label} of options) counts.set(label, (counts.get(label) ?? 0) + 1);
@@ -172,13 +223,18 @@ export function policyAssignmentOptions(policies: Policy[]): {value: string; lab
 }
 
 /** Present schema diagnostics in the same field language as the UI forms. */
-export function policyFieldErrors(issues: {path: (string | number)[]; message: string}[], value: unknown): Record<string, string> {
+export function policyFieldErrors(
+  issues: {path: (string | number)[]; message: string}[],
+  value: unknown,
+  labelsOverride: Record<string, string> = {}
+): Record<string, string> {
   const labels = new Map(
     Object.entries({
       name: 'Name',
       description: 'Description',
       policy_id: 'Policy',
       protocol: 'Protocol',
+      effect: 'Decision',
       source: 'Source',
       destination: 'Destination',
       coverage: 'Coverage',
@@ -190,7 +246,11 @@ export function policyFieldErrors(issues: {path: (string | number)[]; message: s
   for (const issue of issues) {
     const key = String(issue.path[0] ?? 'root');
     if (errors[key]) continue;
-    const label = labels.get(key) ?? 'Field';
+    const label = labelsOverride[key] ?? labels.get(key) ?? 'Field';
+    if (key === 'description' && issue.message === 'Content to detect must contain a non-whitespace character') {
+      errors[key] = issue.message;
+      continue;
+    }
     let input: unknown = value;
     for (const part of issue.path) input = input && typeof input === 'object' ? (input as Record<string, unknown>)[part] : undefined;
     errors[key] =
@@ -199,20 +259,22 @@ export function policyFieldErrors(issues: {path: (string | number)[]; message: s
         : key === 'name'
           ? 'Name must use valid text and be at most 255 characters'
           : key === 'description'
-            ? 'Description must use valid text and be at most 8,192 characters'
-            : key === 'policy_id'
-              ? 'Select a valid policy'
-              : key === 'protocol'
-                ? 'Select a supported protocol'
-                : key === 'source' || key === 'destination'
-                  ? issue.path[1] === 'cf_agent_id'
-                    ? `Select a valid CF agent UUID for the ${label.toLowerCase()}`
-                    : `Check the ${label.toLowerCase()} selection`
-                  : key === 'members'
-                    ? 'Select each registered agent only once'
-                    : key === 'coverage'
-                      ? 'Select a supported coverage'
-                      : 'Check the entered values';
+            ? `${label} must use valid text and be at most 8,192 characters`
+            : key === 'effect'
+              ? 'Select Allow or Deny'
+              : key === 'policy_id'
+                ? 'Select a valid policy'
+                : key === 'protocol'
+                  ? 'Select a supported protocol'
+                  : key === 'source' || key === 'destination'
+                    ? issue.path[1] === 'cf_agent_id'
+                      ? `Select a valid CF agent UUID for the ${label.toLowerCase()}`
+                      : `Check the ${label.toLowerCase()} selection`
+                    : key === 'members'
+                      ? 'Select each registered agent only once'
+                      : key === 'coverage'
+                        ? 'Select a supported coverage'
+                        : 'Check the entered values';
   }
   return errors;
 }
@@ -222,4 +284,11 @@ export function clearPolicyFieldError(errors: Record<string, string>, name: stri
   delete next[name];
   delete next[name.split('.')[0]];
   return next;
+}
+
+export function parentChangeFieldErrors(previous: Record<string, string>, endpointErrors: Record<string, string>): Record<string, string> {
+  return {
+    ...['exception_to_assignment_id', 'protocol', 'coverage', 'effect', 'source', 'destination'].reduce(clearPolicyFieldError, previous),
+    ...endpointErrors
+  };
 }

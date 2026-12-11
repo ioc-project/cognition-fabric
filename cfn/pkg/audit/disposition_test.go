@@ -185,12 +185,12 @@ func TestPolicySelectionAuditPreservesDeclaredCFAgentUUIDs(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	scope := policy.AssignmentScope{
+	scope := policy.AssignmentScope{Effect: "deny",
 		PolicyID: policyID, Protocol: "a2a", Coverage: "response",
 		Source:      policy.SelectorSnapshot{Type: "agent", CFAgentID: sourceID},
 		Destination: policy.SelectorSnapshot{Type: "agent", CFAgentID: destinationID},
 	}
-	selection := &cev1.PolicySelection{SchemaVersion: "1", Status: "matched", Policies: []*cev1.PolicyApplication{{AssignmentId: assignmentID, Coverage: "response", Policy: definition}}}
+	selection := &cev1.PolicySelection{SchemaVersion: "1", Status: "matched", Policies: []*cev1.PolicyApplication{{Effect: "deny", AssignmentId: assignmentID, Coverage: "response", Policy: definition}}}
 	info := &DispositionInformation{SourceAgentID: "runtime-a", DestinationID: "runtime-b", DestinationAgentID: "runtime-b"}
 	if err := info.CapturePolicySelection(selection, func(string) (policy.AssignmentScope, bool) { return scope, true }); err != nil {
 		t.Fatal(err)
@@ -212,6 +212,16 @@ func TestPolicySelectionAuditPreservesDeclaredCFAgentUUIDs(t *testing.T) {
 	if strings.Contains(string(encoded), `"agent_id"`) {
 		t.Fatalf("direct selector was serialized under the runtime identity key: %s", encoded)
 	}
+	if info.PolicySelection.Policies[0].Effect != "deny" {
+		t.Fatal("audit did not capture the effective assignment decision")
+	}
+	selection.Policies[0].Effect = "allow"
+	if err := info.CapturePolicySelection(selection, func(string) (policy.AssignmentScope, bool) { return scope, true }); err == nil {
+		t.Fatal("accepted an envelope/snapshot decision mismatch")
+	}
+	if info.PolicySelection.Policies[0].Effect != "deny" {
+		t.Fatal("failed capture changed a previously captured decision")
+	}
 }
 
 // A delivered envelope and its audit must not retain shared mutable data or
@@ -220,9 +230,9 @@ func TestPolicySelectionAuditSnapshotAndBounds(t *testing.T) {
 	const id = "11111111-1111-4111-8111-111111111111"
 	makeApplication := func(n int) *cev1.PolicyApplication {
 		definition, _ := structpb.NewStruct(map[string]any{"id": id, "extensions": map[string]any{"secret": "not for audit"}})
-		return &cev1.PolicyApplication{AssignmentId: fmt.Sprintf("22222222-2222-4222-8222-%012d", n), Coverage: "any", Policy: definition}
+		return &cev1.PolicyApplication{Effect: "deny", AssignmentId: fmt.Sprintf("22222222-2222-4222-8222-%012d", n), Coverage: "any", Policy: definition}
 	}
-	scope := policy.AssignmentScope{PolicyID: id, Protocol: "a2a", Coverage: "any", Source: policy.SelectorSnapshot{Type: "group", GroupID: id, GroupName: strings.Repeat("<", 255)}, Destination: policy.SelectorSnapshot{Type: "group", GroupID: id, GroupName: strings.Repeat("<", 255)}}
+	scope := policy.AssignmentScope{Effect: "deny", PolicyID: id, Protocol: "a2a", Coverage: "any", Source: policy.SelectorSnapshot{Type: "group", GroupID: id, GroupName: strings.Repeat("<", 255)}, Destination: policy.SelectorSnapshot{Type: "group", GroupID: id, GroupName: strings.Repeat("<", 255)}}
 	lookup := func(string) (policy.AssignmentScope, bool) { return scope, true }
 	selection := &cev1.PolicySelection{SchemaVersion: "1", Status: "matched", Policies: []*cev1.PolicyApplication{makeApplication(0)}}
 	originalID := selection.Policies[0].AssignmentId
@@ -274,7 +284,7 @@ func TestPolicySelectionAuditSnapshotAndBounds(t *testing.T) {
 		lookup func(string) (policy.AssignmentScope, bool)
 	}{
 		{"missing lookup", nil},
-		{"missing assignment", func(string) (policy.AssignmentScope, bool) { return policy.AssignmentScope{}, false }},
+		{"missing assignment", func(string) (policy.AssignmentScope, bool) { return policy.AssignmentScope{Effect: "deny"}, false }},
 		{"different policy", func(string) (policy.AssignmentScope, bool) { s := scope; s.PolicyID = "other"; return s, true }},
 		{"different coverage", func(string) (policy.AssignmentScope, bool) { s := scope; s.Coverage = "response"; return s, true }},
 		{"wrong parent", func(string) (policy.AssignmentScope, bool) { s := scope; s.ParentID = id; return s, true }},

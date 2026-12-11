@@ -28,16 +28,7 @@ import {useDefaultWorkspace} from '@/hooks/useDefaultWorkspace';
 import {policyApi, type Policy} from '@/api/endpoints/policy';
 import {breadcrumbs, routes} from '@/constants/routes';
 import {policyWrite, PolicyWriteSchema, policyFieldErrors, clearPolicyFieldError} from './policy-draft';
-import {
-  PolicyDialog,
-  PolicyField,
-  DeletePolicyResource,
-  ResourceId,
-  PolicySelect,
-  PolicyRowActions,
-  PolicyEffect,
-  PolicyMetadata
-} from './policy-dialog';
+import {PolicyDialog, PolicyField, DeletePolicyResource, ResourceId, PolicyRowActions, PolicyMetadata} from './policy-dialog';
 
 function PolicyEditor({workspaceId, row, onClose, onSaved}: {workspaceId: string; row?: Policy; onClose: () => void; onSaved: () => void}) {
   const [body, setBody] = useState(() => policyWrite(row));
@@ -50,7 +41,7 @@ function PolicyEditor({workspaceId, row, onClose, onSaved}: {workspaceId: string
     setFieldErrors({});
     const valid = PolicyWriteSchema.safeParse(body);
     if (!valid.success) {
-      setFieldErrors(policyFieldErrors(valid.error.issues, body));
+      setFieldErrors(policyFieldErrors(valid.error.issues, body, {description: 'Content to detect'}));
       return;
     }
     setBusy(true);
@@ -80,24 +71,19 @@ function PolicyEditor({workspaceId, row, onClose, onSaved}: {workspaceId: string
       <PolicyField label="Name" required>
         <Input value={body.name} placeholder="Enter policy name" onChange={(event) => setBody({...body, name: event.target.value})} />
       </PolicyField>
-      <PolicyField label="Description">
+      <PolicyField
+        label="Content to detect"
+        name="description"
+        required
+        helpText="Describe the content to look for. Set Allow or Deny on each assignment."
+      >
         <Textarea
           rows={4}
           value={body.description}
-          placeholder="Describe the policy"
+          placeholder="Passwords, API keys and access tokens."
           onChange={(event) => setBody({...body, description: event.target.value})}
         />
       </PolicyField>
-      <PolicySelect
-        label="Effect"
-        required
-        value={body.effect}
-        onChange={(effect) => setBody({...body, effect: effect as 'allow' | 'deny'})}
-        options={[
-          {value: 'deny', label: 'Deny'},
-          {value: 'allow', label: 'Allow'}
-        ]}
-      />
     </PolicyDialog>
   );
 }
@@ -112,11 +98,8 @@ function PolicyDetails({row}: {row: Policy}) {
         <InfoRow label="Name">
           <span className="text-sm">{row.name}</span>
         </InfoRow>
-        <InfoRow label="Description">
+        <InfoRow label="Content to detect">
           <span className="text-sm whitespace-pre-wrap break-words min-w-0">{row.description || '—'}</span>
-        </InfoRow>
-        <InfoRow label="Effect">
-          <PolicyEffect effect={row.effect} />
         </InfoRow>
         <InfoRow label="Scope">
           <span className="text-sm">{row.workspace_id === null ? 'Global' : 'Workspace'}</span>
@@ -205,7 +188,7 @@ function WorkspacePolicyDetails({workspaceId, policyId, workspaceLoading}: {work
   );
 }
 
-type SortConfig = {key: 'name' | 'effect' | 'created_at'; dir: 'asc' | 'desc'} | null;
+type SortConfig = {key: 'name' | 'created_at'; dir: 'asc' | 'desc'} | null;
 
 export function PolicyCatalogue() {
   const {defaultWorkspaceId, isLoading} = useDefaultWorkspace();
@@ -226,8 +209,7 @@ function WorkspacePolicyCatalogue({workspaceId, workspaceLoading}: {workspaceId:
     );
     if (sort)
       rows.sort((a, b) => {
-        const comparison =
-          sort.key === 'name' || sort.key === 'effect' ? a[sort.key].localeCompare(b[sort.key]) : compareTimestamps(a[sort.key], b[sort.key]);
+        const comparison = sort.key === 'name' ? a[sort.key].localeCompare(b[sort.key]) : compareTimestamps(a[sort.key], b[sort.key]);
         return sort.dir === 'asc' ? comparison : -comparison;
       });
     return rows;
@@ -324,8 +306,7 @@ function WorkspacePolicyCatalogue({workspaceId, workspaceLoading}: {workspaceId:
                 onRowClick={(row) => router.push(routes.policies.details(row.id))}
                 headers={[
                   sortable('name', 'Name'),
-                  {content: 'Description'},
-                  sortable('effect', 'Effect'),
+                  {content: 'Content to detect'},
                   {content: 'Access'},
                   sortable('created_at', 'Created'),
                   {content: 'Actions', className: 'text-right'}
@@ -337,7 +318,6 @@ function WorkspacePolicyCatalogue({workspaceId, workspaceLoading}: {workspaceId:
                     content: row.description ? <TruncatedText text={row.description} maxLength={50} className="text-muted-foreground" /> : '—',
                     className: 'text-muted-foreground'
                   },
-                  {content: <PolicyEffect effect={row.effect} />},
                   {
                     content: (
                       <Badge variant={row.readonly || row.workspace_id === null ? 'inactive' : 'info'}>

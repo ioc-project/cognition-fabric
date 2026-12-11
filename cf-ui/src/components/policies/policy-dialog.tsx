@@ -46,6 +46,7 @@ export function PolicyDialog({
   children,
   busy,
   error,
+  retry,
   onSave,
   onClose,
   readOnly = false,
@@ -59,6 +60,7 @@ export function PolicyDialog({
   children: ReactNode;
   busy: boolean;
   error: unknown;
+  retry?: () => void;
   onSave: () => void;
   onClose: () => void;
   readOnly?: boolean;
@@ -105,7 +107,7 @@ export function PolicyDialog({
             if (!busy) onSave();
           }}
         >
-          <PolicyError error={error || (Object.keys(fieldErrors).length ? 'Please review the highlighted fields.' : null)} />
+          <PolicyError error={error || (Object.keys(fieldErrors).length ? 'Please review the highlighted fields.' : null)} retry={retry} />
           <PolicyFieldChange.Provider value={onFieldChange}>
             <PolicyFieldErrors.Provider value={fieldErrors}>
               <PolicyFormBusy.Provider value={busy}>

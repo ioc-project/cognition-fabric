@@ -2,7 +2,7 @@
 
 Management provides a workspace policy catalogue with global defaults and MAS-owned reusable agent
 groups, assignments and scoped exceptions through REST. Migration-created
-defaults are read-only; users can create custom allow/deny descriptions.
+defaults are read-only; users can create custom content descriptions and set decisions per assignment.
 
 CFN selects current assignments by MAS, typed source/destination, protocol and
 request/response direction, then attaches selected policies and matching
@@ -30,3 +30,17 @@ through the group collection before referencing them in assignments. Assignment
 JSON edits one root or exception request with existing UUIDs and the API's PUT
 replacement semantics. The [UI workflow and source setup](https://github.com/ioc-project/cognition-fabric/blob/main/cf-ui/README.md#policies)
 cover editing modes, read-only defaults, scope choices and independent saves.
+
+Policies contain required, nonblank descriptions of content to detect, preserved
+exactly as supplied, and have no top-level `effect`. Each root assignment sets
+Allow/Deny (`allow`/`deny`); an exception always has the opposite decision.
+Definitions can be reused with different decisions. Child reads, CE applications
+and new audit snapshots show the effective decision, even though children store
+no independent decision. JSON accepts omitted/null or the opposite on children;
+a stale literal after a parent flip is rejected and must be re-read.
+
+The UI uses the same Decision labels in tables, details and editors, with a
+disabled control for children. A rejection because the exception decision no
+longer matches its parent refreshes configuration while
+preserving the draft; close/reopen to load current decisions. See the
+[complete declaration rules](https://github.com/ioc-project/cognition-fabric/blob/main/api/mgmt/docs/POLICIES.md#declaration-rules).

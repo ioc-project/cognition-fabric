@@ -130,6 +130,7 @@ message PolicyApplication {
   string coverage = 2; // any | request | response
   google.protobuf.Struct policy = 3;
   repeated PolicyApplication exceptions = 4;
+  string effect = 5; // allow | deny; exceptions always carry the opposite of their parent
 }
 
 // Presence distinguishes upgraded CFN selection from a legacy absent field.

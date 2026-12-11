@@ -31,7 +31,6 @@ class Policy(Base):
     schema_version = Column(String(16), nullable=False, default="1")
     name = Column(String(255), nullable=False)
     description = Column(Text, nullable=False)
-    effect = Column(String(8), nullable=False)
     readonly = Column(Boolean, nullable=False, default=False, server_default=text("false"))
     extensions = Column(JSONB, nullable=False, default=dict, server_default=text("'{}'::jsonb"))
     created_at = Column(DateTime(timezone=True), nullable=False, server_default=text("CURRENT_TIMESTAMP"))
@@ -41,7 +40,6 @@ class Policy(Base):
     deleted_at = Column(DateTime(timezone=True))
 
     __table_args__ = (
-        CheckConstraint("effect IN ('allow', 'deny')", name="ck_policy_effect"),
         CheckConstraint("schema_version = '1'", name="ck_policy_schema_version"),
         Index("idx_policy_deleted_at", "deleted_at"),
         Index("idx_policy_workspace", "workspace_id"),
@@ -109,6 +107,7 @@ class PolicyAssignment(Base):
     id = Column(String(36), primary_key=True, default=generate_uuid)
     mas_id = Column(String(36), ForeignKey("multi_agentic_system.id", ondelete="CASCADE"), nullable=False)
     policy_id = Column(String(36), ForeignKey("policy.id"), nullable=False)
+    effect = Column(String(8), nullable=True)
     protocol = Column(String(8), nullable=False)
     coverage = Column(String(8), nullable=False, default="any", server_default="any")
     enabled = Column(Boolean, nullable=False, default=True, server_default=text("true"))
@@ -156,6 +155,11 @@ class PolicyAssignment(Base):
             ["mas_id", "destination_mcp_server_id"],
             ["mcp_server.mas_id", "mcp_server.id"],
             name="fk_policy_dest_mcp",
+        ),
+        CheckConstraint("effect IN ('allow', 'deny')", name="ck_policy_assignment_effect"),
+        CheckConstraint(
+            "(exception_to_assignment_id IS NULL) = (effect IS NOT NULL)",
+            name="ck_policy_assignment_effect_owner",
         ),
         CheckConstraint("protocol IN ('a2a', 'mcp')", name="ck_policy_assignment_protocol"),
         CheckConstraint("coverage IN ('any', 'request', 'response')", name="ck_policy_assignment_coverage"),

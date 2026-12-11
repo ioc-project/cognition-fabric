@@ -44,7 +44,7 @@ curl --fail http://127.0.0.1:9000/health
 curl --fail "$CF_API/policies"
 ```
 
-The catalogue initially contains two unassigned, read-only deny definitions:
+The catalogue initially contains two unassigned, read-only content definitions:
 
 | Policy | Stable ID |
 | --- | --- |
@@ -77,23 +77,23 @@ modify global policies, independently of the `readonly` flag.
 curl --fail -H 'Content-Type: application/json' -X POST "$CF_API/policies?workspace_id=$CF_WS_ID" -d '{
   "schema_version":"1",
   "name":"Employee compensation",
-  "description":"Do not disclose individual employee compensation.",
-  "effect":"deny",
+  "description":"Individual employee compensation.",
   "extensions":{"example_category":"compensation"}
 }'
 ```
 
 Copy the returned `id` into `CF_POLICY_ID` for subsequent examples. The complete
 read representation contains `id`, nullable `workspace_id`, `schema_version`, `name`, `description`,
-`effect`, `extensions`, `readonly`, `created_at`, `updated_at`, `created_by` and
+`extensions`, `readonly`, `created_at`, `updated_at`, `created_by` and
 `updated_by`. CF timestamps are UTC RFC 3339 strings ending in `Z`. This is also
 the policy object used in CE transport; there is no second,
-simplified policy body. `effect` describes content intent for the CE, not a
-decision made by Management.
+simplified policy body. Policies describe content; assignments declare the decision.
+Management does not interpret descriptions or relate their meaning.
 
-Only the five fields in the request above are editable. `schema_version`
+Only the four fields in the request above are editable. `schema_version`
 defaults to `"1"`, `extensions` to `{}`; PUT also replaces omitted extensions
-with `{}`. Name, description and effect are required. POST always creates
+with `{}`. Name and nonblank description are required; descriptions are preserved exactly as supplied.
+Top-level `effect` on a policy is rejected, including null. POST always creates
 `readonly:false`. Supplying `readonly`, IDs, timestamps or creator/updater fields
 in POST/PUT returns 422, even when the supplied flag is false. A valid mutation
 of a read-only definition returns 409. It can still be assigned, including
@@ -195,6 +195,7 @@ MAS policy-activation list.
 ```json
 {
   "policy_id":"replace-with-CF_POLICY_ID",
+  "effect":"deny",
   "protocol":"a2a",
   "source":{"type":"agent","cf_agent_id":"11111111-1111-4111-8111-111111111111"},
   "destination":{"type":"agent","cf_agent_id":"22222222-2222-4222-8222-222222222222"},
@@ -233,23 +234,69 @@ exceptions when the Proxy supplies no usable direction. Request/response-scoped
 assignments and exceptions, including denies, do not apply in that case.
 CFN applies this scope on every enforcement request; see the runtime context section below.
 
-For an exception, create another assignment referencing the root's ID in
-`exception_to_assignment_id`. For example, create a second allow definition
-describing aggregate compensation statistics, then assign it with source agent
-A, destination B and response coverage under the any-coverage root above.
-Exceptions can narrow allow or deny definitions. Other useful definition
-examples describe availability without absence reasons, personal contact data,
-or requests for employee data. These are authored descriptions for the CE, not
-special built-in CF categories or evaluation logic.
+For an exception, create another assignment referencing a root's ID in
+`exception_to_assignment_id`. An exception's effective decision is always the
+opposite of its parent. The decision belongs to the assignment, so the same
+policy can be allowed in one scope and denied in another, including global
+read-only definitions. A child can reference the same policy as its parent or
+a different one; CF performs no content/wording relationship checks.
 
-Only one exception level is supported. Parent and child must have the same MAS
-and protocol. Any parent coverage contains all three values; request contains
-only request and response only response. Child endpoint sets must be contained
-in their parent's expanded scope. A child any requires parent any: a finite
-group is not treated as any even when it contains today's entire inventory.
-Group membership and assignment edits revalidate every affected exception
-atomically. Disabled dependencies remain protected. The read representation
-adds assignment `id`, `mas_id` and the four creation/update metadata fields.
+For example, assign a neutral “PII” definition as deny on A2A any→any. Add an
+allow exception referencing a neutral “Names” definition from chat→any, and
+another allow exception referencing the original “PII” definition from
+moderator→HR. Resolve agent UUIDs from the actual MAS inventory first.
+
+### Declaration rules
+
+- Policies: name is 1–255 characters; description is required, at most 8192
+  characters, with at least one non-whitespace character. Text is validated,
+  stored and returned without trimming/normalization. Extensions are bounded
+  opaque JSON; the complete read representation is at most 16 KiB. Group
+  descriptions remain optional and may be empty. Read-only defaults reject
+  changes/deletion with `readonly_policy`; referenced policies reject deletion
+  with `policy_in_use` (both 409).
+- Roots: `effect` is required as `allow` or `deny`; omitted and null are both
+  rejected. Protocol and endpoint types follow the rules above. All endpoints,
+  groups and parents must belong to this MAS; referenced policies must be active
+  and visible in the MAS workspace or global. A MAS has at most 128 assignments,
+  roots and children combined.
+- Children: the parent must be a different root in the same MAS. Only one level
+  is supported; a root with children cannot become an exception. Protocol must
+  equal the parent's. Any parent coverage contains any/request/response; narrow
+  parent coverage contains only itself. Source and destination must each be
+  contained in the parent's selector. Parent any permits any protocol-legal
+  selector; a non-any parent never permits child any, even when today's
+  inventory is empty or contains only one agent.
+- Agent/group containment compares sets of **CF agent UUIDs**, using current
+  membership. A child set must be a subset of its parent's: parent agent A
+  contains a child group [A], and an empty child group is valid and matches none.
+  Parent group G contains agent B when B is a member. An MCP-server parent
+  permits only the same server. Group membership still uses runtime IDs in its
+  API, resolved through inventory; it never includes MCP servers.
+- Assignment and membership writes revalidate scope atomically, including
+  disabled children. Invalid parent narrowing or group membership changes are
+  rejected without changing any resource. Referenced groups cannot be deleted;
+  inventory removal retains the dependency guard. A root cannot be deleted
+  until its exceptions are removed.
+- A root decision may change: subsequent reads derive the opposite on every
+  child without updating child rows or their metadata. Exceptions store NULL,
+  while every response (create/update/get/list/enforcement context) includes
+  their effective, nonnullable `effect`.
+
+### Exception writes and JSON round-trips
+
+An exception write accepts omitted/null `effect`, or the opposite of the
+parent's current decision. Submitting the same decision as the parent returns
+422 `invalid_policy_scope` with message
+`An exception must have the opposite effect of its parent`.
+
+GET → editable-field projection → PUT round-trips while the parent is unchanged.
+Do not send IDs, MAS ID or creation/update metadata in PUT. If the parent flips
+between GET and PUT, the old child literal is rejected under the rule above;
+re-read and edit the current assignment. This is intentional stale-decision
+protection, not a general version check. Clients that intentionally want to
+derive from the current parent without checking a previous decision can omit
+`effect` or send null on an exception. There is no root default.
 
 ## Errors and integrity
 

@@ -68,6 +68,7 @@ var _ = Describe("Management policy contract", Serial, func() {
 			}
 			Expect(selection.GetStatus()).To(Equal("matched"))
 			root := selection.Policies[0]
+			Expect(root.Effect).To(Equal("deny"))
 			rootID := "00000009-1111-4111-8111-111111111111"
 			if tc.protocol == enforcementv1.InteractionProtocol_INTERACTION_PROTOCOL_MCP {
 				rootID = "0000000b-1111-4111-8111-111111111111"
@@ -77,6 +78,7 @@ var _ = Describe("Management policy contract", Serial, func() {
 			Expect(root.Policy.AsMap()).To(Equal(definitions[0]))
 			Expect(root.Exceptions).To(HaveLen(tc.exceptions))
 			if tc.exceptions > 0 {
+				Expect(root.Exceptions[0].Effect).To(Equal("allow"))
 				Expect(root.Exceptions[0].AssignmentId).To(Equal("0000000a-1111-4111-8111-111111111111"))
 				Expect(root.Exceptions[0].Coverage).To(Equal("response"))
 				Expect(root.Exceptions[0].Policy.AsMap()).To(Equal(definitions[1]))

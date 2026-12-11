@@ -2,7 +2,8 @@
 
 Management owns policy definitions, agent groups and assignments through the
 [policy REST APIs](../../mgmt/docs/POLICIES.md). CFN selects their applicability;
-the CE evaluates policy contents and exception effects. No policy-result schema
+the CE evaluates content. Policies are neutral content definitions; assignments
+carry allow/deny decisions, and exceptions carry the opposite of their parent. No policy-result schema
 is added: CE-owned diagnostics continue to use `EvaluateResponse.details`.
 
 ## Management snapshot and freshness
@@ -68,7 +69,13 @@ Enabled matching roots are ordered by assignment ID. Each carries only its
 enabled matching direct exceptions, ordered the same way. Disabled parents
 suppress children; children are never promoted to roots. Distinct assignments
 referencing the same policy remain distinct. Nesting, cross-MAS references and
-exceptions outside their parent's scope are invalid configuration.
+exceptions outside their parent's scope are invalid configuration. Parent/child
+endpoint containment compares agent/group sets, permitting agent A with a
+singleton [A] child group and empty child groups. A non-any parent never permits
+child any, even if expanded sets happen to match today's inventory. Each root
+must have allow/deny effect; each child must carry its parent's opposite. CFN
+rejects missing/null/invalid assignment effects or a top-level `effect` on a
+policy definition before selection, even for disabled/nonmatching assignments.
 
 ## CE envelope
 
@@ -86,8 +93,7 @@ exceptions outside their parent's scope are invalid configuration.
         "schema_version": "1",
         "id": "policy UUID",
         "name": "PII",
-        "description": "Protect personal data",
-        "effect": "deny",
+        "description": "Personal customer data.",
         "readonly": false,
         "extensions": {},
         "created_at": "2026-12-08T00:00:00Z",
@@ -96,14 +102,36 @@ exceptions outside their parent's scope are invalid configuration.
         "updated_by": "admin",
         "workspace_id": "11111111-1111-4111-8111-111111111111"
       },
-      "exceptions": []
+      "exceptions": [
+        {
+          "assignment_id": "exception assignment UUID",
+          "coverage": "response",
+          "effect": "allow",
+          "policy": {
+            "schema_version": "1",
+            "id": "exception policy UUID",
+            "name": "Names",
+            "description": "Personal names.",
+            "readonly": false,
+            "extensions": {},
+            "created_at": "2026-12-08T00:00:00Z",
+            "updated_at": "2026-12-08T00:00:00Z",
+            "created_by": "admin",
+            "updated_by": "admin",
+            "workspace_id": "11111111-1111-4111-8111-111111111111"
+          },
+          "exceptions": []
+        }
+      ],
+      "effect": "deny"
     }
   ]
 }
 ```
 
 This is the JSON representation of the message, using original protobuf field
-names. `policy` is a Protobuf Struct preserving the entire REST representation,
+names. `PolicyApplication.effect` is string field 5 (`allow` or `deny`) on
+every root and child. It is not a content evaluation result. `policy` is a Protobuf Struct preserving the entire REST representation,
 including server fields and extension values. Object key order is irrelevant;
 array order and JSON values are preserved. Exactly represented JSON numbers
 compare numerically (`1` and `1.0` are equivalent). Existing policy write bounds
@@ -138,7 +166,8 @@ custom CE with a larger receive limit might previously have accepted.
 
 CFN audit records `policy_selection` schema version, status and root/exception
 assignment and policy IDs from the prepared CE request. Each application also
-preserves its filtering `source`, `destination`, `protocol` and `coverage` from
+preserves its filtering `source`, `destination`, `protocol`, `coverage` and
+effective `effect` from
 the same validated Management snapshot. Agent selectors preserve `cf_agent_id`;
 group selectors include `group_id` and
 `group_name` at selection time. These fields survive later assignment/group edits
@@ -147,10 +176,12 @@ on the outer audit record; assignment `coverage` is `any`, `request` or `respons
 Policy bodies, extensions, group membership lists and definition history are
 excluded. This bounded filtering snapshot has a separate 512 KiB budget for up to
 128 assignments, including worst-case escaped selector/group labels. Failures
-prevent CE invocation; fields are never silently truncated. Audit records from
-CFN builds without policy selection omit this optional envelope. Existing CE_INVOKED/CE_NOT_INVOKED,
+prevent CE invocation; fields are never silently truncated. CFN builds without
+policy selection omit this optional audit envelope. Root flips affect new requests
+and audits only; captured decisions are never rewritten from current configuration,
+and no child row update is required. Existing CE_INVOKED/CE_NOT_INVOKED,
 resource identity, success/error and Proxy-produced evidence semantics continue.
-Template CE emits correlated receipt logs for these same selected identifiers
+Template CE emits correlated receipt logs for these same selected identifiers and effective decisions
 and distinguishes `legacy_absent`; it adds no policy evaluator. Demo CE rules
 remain independent.
 

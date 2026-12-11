@@ -72,12 +72,13 @@ class CognitionEngineServicer(ce_pb2_grpc.CognitionEngineServicer):
                 f"application_id={request.application_id}"
             )
 
-            # Receipt evidence contains selected identifiers, never policy contents.
+            # Receipt evidence contains selected identifiers/decisions, never policy contents.
             if request.HasField("policy_selection"):
                 def identifiers(application):
                     policy_id = application.policy.fields.get("id")
                     return {
                         "assignment_id": application.assignment_id,
+                        "effect": application.effect,
                         "policy_id": policy_id.string_value if policy_id is not None else "",
                         "exceptions": [identifiers(child) for child in application.exceptions],
                     }

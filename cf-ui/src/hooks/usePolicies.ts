@@ -4,7 +4,7 @@
 
 'use client';
 
-import useSWR, {mutate as globalMutate} from 'swr';
+import useSWR, {mutate as globalMutate, type KeyedMutator} from 'swr';
 import {policyApi} from '@/api/endpoints/policy';
 import {swrKeys} from '@/lib/swr-config';
 
@@ -35,19 +35,35 @@ export function useMASPolicyAssignmentCount(workspaceId: string, masId: string) 
 }
 
 export function useMASPolicies(workspaceId: string, masId: string) {
-  return useSWR(
-    workspaceId && masId ? swrKeys.masPolicies(workspaceId, masId) : null,
-    async () => {
-      const [groups, assignments] = await Promise.all([policyApi.allGroups(workspaceId, masId), policyApi.allAssignments(workspaceId, masId)]);
-      return {groups, assignments};
-    },
-    {
-      keepPreviousData: false,
-      onSuccess: (data) => {
-        // Publish only snapshots SWR accepts, so a superseded request cannot
-        // restore an older count after a write or Retry.
-        void globalMutate(swrKeys.masPolicyAssignmentCount(workspaceId, masId), data.assignments.length, {revalidate: false});
-      }
+  return useSWR(workspaceId && masId ? swrKeys.masPolicies(workspaceId, masId) : null, () => fetchMASPolicies(workspaceId, masId), {
+    keepPreviousData: false,
+    onSuccess: (data) => {
+      // Publish only snapshots SWR accepts, so a superseded request cannot
+      // restore an older count after a write or Retry.
+      void globalMutate(swrKeys.masPolicyAssignmentCount(workspaceId, masId), data.assignments.length, {revalidate: false});
     }
-  );
+  });
+}
+
+export async function fetchMASPolicies(workspaceId: string, masId: string) {
+  const [groups, assignments] = await Promise.all([policyApi.allGroups(workspaceId, masId), policyApi.allAssignments(workspaceId, masId)]);
+  return {groups, assignments};
+}
+
+/** Unlike a no-argument SWR revalidation, this rejects on a failed fetch. */
+export async function refreshMASPolicies(workspaceId: string, masId: string, mutate: KeyedMutator<Awaited<ReturnType<typeof fetchMASPolicies>>>) {
+  let countUpdate: Promise<unknown> | undefined;
+  const data = await mutate(fetchMASPolicies(workspaceId, masId), {
+    revalidate: false,
+    throwOnError: true,
+    populateCache: (fresh) => {
+      // SWR skips this callback for superseded mutations, but still returns
+      // their result. Publish the count only with an accepted configuration.
+      countUpdate = globalMutate(swrKeys.masPolicyAssignmentCount(workspaceId, masId), fresh.assignments.length, {revalidate: false});
+      return fresh;
+    }
+  });
+  if (!countUpdate || !data) throw new Error('Policy configuration refresh was superseded; retry to load current decisions');
+  await countUpdate;
+  return data;
 }
