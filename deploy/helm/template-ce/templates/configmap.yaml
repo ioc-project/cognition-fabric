@@ -1,0 +1,25 @@
+{{/*
+Copyright 2026 Cisco Systems, Inc. and its affiliates
+
+SPDX-License-Identifier: Apache-2.0
+*/}}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "template-ce.fullname" . }}
+  labels:
+    {{- include "template-ce.labels" . | nindent 4 }}
+data:
+  CFN_URL: {{ required "cfn.url is required (Template CE -> CFN)" .Values.cfn.url | quote }}
+  COGNITION_ENGINE_HOST: {{ include "template-ce.advertisedHost" . | quote }}
+  GRPC_PORT: {{ .Values.service.grpcPort | quote }}
+  HTTP_PORT: {{ .Values.service.httpPort | quote }}
+  HEALTH_PORT: {{ .Values.service.healthPort | quote }}
+  CE_NAME: {{ .Values.ce.name | quote }}
+  CE_VERSION: {{ .Values.ce.version | quote }}
+  CE_TYPE: {{ .Values.ce.type | quote }}
+  TEMPLATE_CE_DECISION: {{ .Values.ce.decision | quote }}
+  ENABLE_NOTIFICATIONS: {{ ternary "true" "false" .Values.ce.enableNotifications | quote }}
+  {{- if .Values.cognitionStore.url }}
+  COGNITION_STORE_URL: {{ .Values.cognitionStore.url | quote }}
+  {{- end }}

@@ -1,0 +1,25 @@
+{{/*
+Copyright 2026 Cisco Systems, Inc. and its affiliates
+
+SPDX-License-Identifier: Apache-2.0
+*/}}
+Cognition Fabric database (ioc-scale-db).
+
+This release is PostgreSQL only (AgensGraph image). First boot creates
+cfn_mgmt (Management), cognition_store (in-cluster SCOPE API), and
+cfn_audit (CFN). A post-install Job re-ensures those databases when the
+PVC is reused.
+
+  kubectl --namespace {{ .Release.Namespace }} get svc {{ include "ioc-scale-db.fullname" . }}
+
+Management expects postgres.host={{ include "ioc-scale-db.fullname" . }}
+and POSTGRES_DB=cfn_mgmt. Install this release with --wait before cf-mgmt.
+SCOPE is not this chart
+(https://github.com/ioc-project/scope/tree/main/deploy/k8s/charts/scope).
+Point a SCOPE API at
+{{ include "ioc-scale-db.fullname" . }}.{{ .Release.Namespace }}.svc.cluster.local
+and database cognition_store.
+
+{{- if not .Values.enabled }}
+Do not also run `task helm:up` in the same namespace as this release.
+{{- end }}

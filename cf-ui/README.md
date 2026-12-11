@@ -63,6 +63,22 @@ task run:cf-ui
 
 Open [http://localhost:9001](http://localhost:9001)
 
+### Management URLs
+
+The UI talks to Management from two places. They are separate env vars:
+
+| Who | Env | Typical value |
+|---|---|---|
+| Next.js server and NextAuth (in the UI process) | `CFN_UI_API_BASE_URL` | Compose: `http://ioc-scale-cf-mgmt-svc:9000`. Helm: `http://cf-mgmt:9000`. |
+| Browser | `NEXT_PUBLIC_CFN_UI_API_BASE_URL` | `http://localhost:9000` (host port-forward or Compose published port). Never in-cluster DNS. |
+
+`GET /api/config` is how the browser learns its URL. `apiBaseUrl` in that
+response is sourced only from `NEXT_PUBLIC_CFN_UI_API_BASE_URL`. Do not fall
+back to `CFN_UI_API_BASE_URL`: that address works inside the pod and is
+unreachable from the laptop. Helm values for the same split are
+`mgmt.internalUrl` and `mgmt.publicUrl` in
+[`deploy/helm/README.md`](../deploy/helm/README.md).
+
 ### Timestamp display
 
 CF API timestamps identify UTC instants. The UI accepts RFC 3339 timestamps with
@@ -116,9 +132,11 @@ To run the published UI image against the local stack, use the root task:
 task run:cf-ui:image
 ```
 
-This task reads authentication settings from root `.env` and selects the
-container-to-Management address. Audit refresh and flash settings above apply to
-the source UI; the image task uses the selected image's defaults.
+This task reads authentication settings from root `.env`. The container still
+needs both Management URLs above (`CFN_UI_API_BASE_URL` to reach Management,
+`NEXT_PUBLIC_CFN_UI_API_BASE_URL` for the browser). Audit refresh and flash
+settings above apply to the source UI; the image task uses the selected
+image's defaults.
 
 ## Authentication
 
@@ -189,7 +207,7 @@ positions, and background refresh failures retain loaded data and unsaved edits.
 See the [CFN metadata contract](../docs/discussions/0006-mas-onboarding-metadata.md)
 and [NOA pasteable declaration](../samples/noa-trip-planner-a2a/mas/README.md).
 
-Generate Management API types with `npm run generate:api`; `npm run check:api` compares without rewriting files. Both consume the committed [canonical schema](../api/mgmt/openapi/openapi.json), so no running Management service is needed. `CFN_UI_API_BASE_URL` continues to configure application requests and image builds.
+Generate Management API types with `npm run generate:api`; `npm run check:api` compares without rewriting files. Both consume the committed [canonical schema](../api/mgmt/openapi/openapi.json), so no running Management service is needed. Runtime Management URLs stay as above (`CFN_UI_API_BASE_URL` for the server, `NEXT_PUBLIC_CFN_UI_API_BASE_URL` for the browser).
 
 Generated types include the [policy configuration APIs](../api/mgmt/docs/POLICIES.md).
 The workspace Policies page and MAS Policies tab use these APIs. CFN
