@@ -104,14 +104,17 @@ never needs the parent to resolve. The parent package contains the downloaded
 
 The [Helm chart release workflow](../.github/workflows/release-helm-charts.yaml)
 runs when such a tag is pushed. It validates the tag against the chart's
-`Chart.yaml`, lints, packages and renders that chart with the CI fixtures, then
-pushes it with `GITHUB_TOKEN` and creates a GitHub release with its `.tgz`
-attached. Rerunning a failed publish reuses an existing release. A tag with a
-prerelease suffix creates a prerelease; no release is marked latest. Pull
-requests that touch `deploy/helm/` and manual dispatches lint, package and
-render all three charts and never publish, even when dispatched against a tag.
-They also fail until the `ioc-scale-db` version the parent depends on is
-published.
+`Chart.yaml`, lints, renders and packages that chart with the CI fixtures, checks
+that it fails without required values, then pushes it with `GITHUB_TOKEN` and
+creates a GitHub release with its `.tgz` attached. Rerunning a failed publish
+reuses an existing release. A tag with a prerelease suffix creates a
+prerelease; no release is marked latest. Pull requests that touch
+`deploy/helm/` and manual dispatches run the same checks on all three charts
+(and the `cf-mgmt`, `cfn` and `cf-ui` subcharts) and never publish, even when
+dispatched against a tag. This is the only Helm check: `ci.yaml` and its
+`ci-summary` gate do not run it, so a missing registry package cannot block
+image builds or component releases. The checks fail on the parent chart until
+the `ioc-scale-db` version it depends on is published.
 
 ```bash
 helm install cognition-fabric oci://ghcr.io/ioc-project/charts/cognition-fabric \

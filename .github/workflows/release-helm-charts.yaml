@@ -78,10 +78,22 @@ jobs:
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
 
       # A tag handles only its own chart; dry runs cover all of them.
+      # CHARTS are the released charts. CHART_DIRS adds the cf-mgmt, cfn and
+      # cf-ui subcharts, which are also installable on their own.
       - name: Select charts
         env:
           CHART: ${{ steps.target.outputs.chart }}
-        run: echo "CHARTS=${CHART:-cognition-fabric ioc-scale-db template-ce}" >> "$GITHUB_ENV"
+        run: |
+          CHARTS="${CHART:-cognition-fabric ioc-scale-db template-ce}"
+          dirs=()
+          for chart in $CHARTS; do
+            dirs+=("$HELM_DIR/$chart")
+            if [[ "$chart" == cognition-fabric ]]; then
+              for sub in cf-mgmt cfn cf-ui; do dirs+=("$HELM_DIR/cognition-fabric/charts/$sub"); done
+            fi
+          done
+          echo "CHARTS=$CHARTS" >> "$GITHUB_ENV"
+          echo "CHART_DIRS=${dirs[*]}" >> "$GITHUB_ENV"
 
       # cognition-fabric depends on the published ioc-scale-db chart, which
       # helm dependency update downloads from the registry. Its cf-mgmt, cfn and
@@ -90,11 +102,25 @@ jobs:
         run: |
           # The DB scripts are symlinks to deploy/scripts; helm package inlines them.
           test -L "$HELM_DIR/ioc-scale-db/files/init-multi-db.sh" -a -L "$HELM_DIR/ioc-scale-db/files/ensure-databases.sh"
-          for chart in $CHARTS; do
-            if [[ "$chart" == cognition-fabric ]]; then
-              helm dependency update "$HELM_DIR/$chart"
+          for dir in $CHART_DIRS; do
+            name=$(basename "$dir")
+            if [[ "$name" == cognition-fabric ]]; then
+              helm dependency update "$dir"
             fi
-            helm lint "$HELM_DIR/$chart" -f "$HELM_DIR/ci/$chart.yaml"
+            helm lint "$dir" -f "$HELM_DIR/ci/$name.yaml"
+          done
+
+      # Every chart must render with its fixture and fail closed without
+      # required values (secrets and URLs).
+      - name: Render sources and check required values
+        run: |
+          for dir in $CHART_DIRS; do
+            name=$(basename "$dir")
+            helm template "$name" "$dir" -f "$HELM_DIR/ci/$name.yaml" > /dev/null
+            if helm template "$name" "$dir" > /dev/null 2>&1; then
+              echo "::error::helm template $name without required values should fail"
+              exit 1
+            fi
           done
 
       - name: Package charts

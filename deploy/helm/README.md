@@ -318,10 +318,11 @@ task helm:lint
 
 That runs `helm lint` on each subchart, the parent chart, and standalone
 `template-ce`, using fixture values in `deploy/helm/ci/` (outside the
-charts so they are not packaged). CI job `helm` in
-`.github/workflows/ci.yaml` runs the same lints plus `helm template` and
-fail-closed checks (Helm 3.18.4). It does not stand up a cluster or pull
-images.
+charts so they are not packaged). The `Release Helm charts` workflow
+(`.github/workflows/release-helm-charts.yaml`) runs the same lints on every PR
+that touches `deploy/helm/`, plus `helm template`, fail-closed checks without
+required values, and packaging (Helm 3.18.4). It is not part of the `ci.yaml`
+gate. It does not stand up a cluster or pull images.
 
 ## Releases
 
