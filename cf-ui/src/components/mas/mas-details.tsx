@@ -13,6 +13,8 @@ import {masApi} from '@/api/endpoints';
 import type {MultiAgenticSystem} from '@/api/endpoints/mas';
 import {Button} from '@/components/ui/button';
 import {BasePage} from '@/components/ui/base-page';
+import {RefreshErrorNotice} from '@/components/ui/refresh-error-notice';
+import {LoaderRelative} from '@/components/ui/loading';
 import {Input} from '@/components/ui/input';
 import {Form, FormControl, FormField, FormItem, FormMessage} from '@/components/ui/form';
 import {Badge} from '@/components/ui/badge';
@@ -47,6 +49,8 @@ import {JsonEditor} from '@/components/ui/json-editor';
 import {validateJSON, formatJson} from '@/lib/utils';
 import {IdHoverCard} from '@/components/ui/id-hover-card';
 import {MASTopology} from './mas-topology';
+import {MASPolicies} from '@/components/policies/mas-policies';
+import {useMASPolicyAssignmentCount} from '@/hooks/usePolicies';
 
 export default function MASDetailsPage() {
   const router = useRouter();
@@ -64,7 +68,7 @@ export default function MASDetailsPage() {
   const [saveError, setSaveError] = useState<string | null>(null);
   const [writeFailed, setWriteFailed] = useState(false);
 
-  const [activeTab, setActiveTab] = useState<'overview' | 'agents' | 'mcp-servers' | 'cognition-engines' | 'topology'>('overview');
+  const [activeTab, setActiveTab] = useState<'overview' | 'agents' | 'mcp-servers' | 'cognition-engines' | 'policies' | 'topology'>('overview');
 
   const [associateModalOpen, setAssociateModalOpen] = useState(false);
   const [selectedCEIds, setSelectedCEIds] = useState<string[]>([]);
@@ -85,8 +89,10 @@ export default function MASDetailsPage() {
   } = useSWR<MultiAgenticSystem>(
     workspaceId && masId ? swrKeys.masDetails(workspaceId, masId) : null,
     () => masApi.get(workspaceId as string, masId as string),
-    {dedupingInterval: 2000}
+    {dedupingInterval: 2000, keepPreviousData: false}
   );
+  const currentMAS = mas && mas.id === masId && mas.workspace_id === workspaceId ? mas : undefined;
+  const {data: assignmentCount, error: assignmentCountError} = useMASPolicyAssignmentCount(currentMAS?.workspace_id ?? '', currentMAS?.id ?? '');
   const {cognitionEngines = []} = useCognitionEngines();
 
   const associatedCeIds = new Set(mas?.cognition_engines?.map((ce) => ce.ce_id) ?? []);
@@ -142,7 +148,7 @@ export default function MASDetailsPage() {
   };
 
   const handleSave = async () => {
-    if (isSaving) {
+    if (!isEditMode || isSaving) {
       return;
     }
     setSaveError(null);
@@ -269,6 +275,7 @@ export default function MASDetailsPage() {
                 {id: 'agents', label: 'Agents', count: agentFields.length || undefined},
                 {id: 'mcp-servers', label: 'MCP Servers', count: mcpServerFields.length || undefined},
                 {id: 'cognition-engines', label: 'Cognition Engines', count: ces.length || undefined},
+                {id: 'policies', label: 'Policies', count: assignmentCountError ? undefined : assignmentCount || undefined},
                 {id: 'topology', label: 'Topology'}
               ]}
             />
@@ -280,7 +287,7 @@ export default function MASDetailsPage() {
           mas && (
             <div className="flex items-center gap-0.5">
               <MASAuditLog masId={masId!} workspaceId={workspaceId!} masName={mas.name} agents={mas.agents || undefined} />
-              {(activeTab !== 'cognition-engines' || isEditMode) && (
+              {activeTab !== 'policies' && (activeTab !== 'cognition-engines' || isEditMode) && (
                 <>
                   <div className="w-px h-5 bg-border mx-1 shrink-0" />
                   {isEditMode && <MASInputMode mode={draft.mode} onChange={(mode) => draft.switchMode(mode, mas)} disabled={isSaving} />}
@@ -305,12 +312,10 @@ export default function MASDetailsPage() {
       >
         {isEditMode && <MASRequestError message={draft.error || saveError} inspectHref={routes.mas.details(masId!)} writeFailed={writeFailed} />}
         {error && mas && (
-          <div role="status" className="flex flex-wrap items-center justify-between gap-2 rounded border border-border bg-card p-3 text-sm">
-            <p>Could not refresh MAS details. Showing the last loaded data; unsaved edits are preserved.</p>
-            <Button type="button" variant="outline" size="sm" onClick={() => void mutate()}>
-              Retry
-            </Button>
-          </div>
+          <RefreshErrorNotice
+            message="Could not refresh MAS details. Showing the last loaded data; unsaved edits are preserved."
+            onRetry={() => void mutate().catch(() => undefined)}
+          />
         )}
         <ConditionalSWRRenderer
           data={mas}
@@ -320,8 +325,28 @@ export default function MASDetailsPage() {
           errorListStateProps={{title: 'Failed to load MAS details'}}
           emptyListStateProps={{title: 'No MAS details found'}}
         >
+          {activeTab === 'policies' &&
+            !(isEditMode && draft.mode === 'json') &&
+            (mas && mas.id === masId && mas.workspace_id === workspaceId ? (
+              <>
+                {isEditMode && (
+                  <p className="text-sm text-muted-foreground">
+                    Your MAS metadata draft is retained. Return to Overview to save or cancel it. Policy changes save independently.
+                  </p>
+                )}
+                <MASPolicies
+                  key={`${mas.workspace_id}:${mas.id}`}
+                  workspaceId={mas.workspace_id}
+                  mas={mas}
+                  assignmentCountError={assignmentCountError}
+                />
+              </>
+            ) : (
+              <LoaderRelative />
+            ))}
           <Form {...form}>
             <form
+              hidden={activeTab === 'policies' && !(isEditMode && draft.mode === 'json')}
               onSubmit={(event) => {
                 event.preventDefault();
                 void handleSave();

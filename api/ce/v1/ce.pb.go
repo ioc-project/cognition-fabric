@@ -629,6 +629,138 @@ func (x *CheckResult) GetReason() string {
 	return ""
 }
 
+// One selected assignment, including its complete Management PolicyRead JSON.
+// Exceptions are matched children of this root, with at most one level.
+type PolicyApplication struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	AssignmentId  string                 `protobuf:"bytes,1,opt,name=assignment_id,json=assignmentId,proto3" json:"assignment_id,omitempty"`
+	Coverage      string                 `protobuf:"bytes,2,opt,name=coverage,proto3" json:"coverage,omitempty"` // any | request | response
+	Policy        *structpb.Struct       `protobuf:"bytes,3,opt,name=policy,proto3" json:"policy,omitempty"`
+	Exceptions    []*PolicyApplication   `protobuf:"bytes,4,rep,name=exceptions,proto3" json:"exceptions,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *PolicyApplication) Reset() {
+	*x = PolicyApplication{}
+	mi := &file_ce_proto_ce_v1_ce_proto_msgTypes[4]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *PolicyApplication) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*PolicyApplication) ProtoMessage() {}
+
+func (x *PolicyApplication) ProtoReflect() protoreflect.Message {
+	mi := &file_ce_proto_ce_v1_ce_proto_msgTypes[4]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use PolicyApplication.ProtoReflect.Descriptor instead.
+func (*PolicyApplication) Descriptor() ([]byte, []int) {
+	return file_ce_proto_ce_v1_ce_proto_rawDescGZIP(), []int{4}
+}
+
+func (x *PolicyApplication) GetAssignmentId() string {
+	if x != nil {
+		return x.AssignmentId
+	}
+	return ""
+}
+
+func (x *PolicyApplication) GetCoverage() string {
+	if x != nil {
+		return x.Coverage
+	}
+	return ""
+}
+
+func (x *PolicyApplication) GetPolicy() *structpb.Struct {
+	if x != nil {
+		return x.Policy
+	}
+	return nil
+}
+
+func (x *PolicyApplication) GetExceptions() []*PolicyApplication {
+	if x != nil {
+		return x.Exceptions
+	}
+	return nil
+}
+
+// Presence distinguishes upgraded CFN selection from a legacy absent field.
+// An empty selection is authoritative; CEs must not load/filter all MAS policies.
+type PolicySelection struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	SchemaVersion string                 `protobuf:"bytes,1,opt,name=schema_version,json=schemaVersion,proto3" json:"schema_version,omitempty"` // "1"
+	Status        string                 `protobuf:"bytes,2,opt,name=status,proto3" json:"status,omitempty"`                                    // matched | none | protocol_unresolved
+	Policies      []*PolicyApplication   `protobuf:"bytes,3,rep,name=policies,proto3" json:"policies,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *PolicySelection) Reset() {
+	*x = PolicySelection{}
+	mi := &file_ce_proto_ce_v1_ce_proto_msgTypes[5]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *PolicySelection) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*PolicySelection) ProtoMessage() {}
+
+func (x *PolicySelection) ProtoReflect() protoreflect.Message {
+	mi := &file_ce_proto_ce_v1_ce_proto_msgTypes[5]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use PolicySelection.ProtoReflect.Descriptor instead.
+func (*PolicySelection) Descriptor() ([]byte, []int) {
+	return file_ce_proto_ce_v1_ce_proto_rawDescGZIP(), []int{5}
+}
+
+func (x *PolicySelection) GetSchemaVersion() string {
+	if x != nil {
+		return x.SchemaVersion
+	}
+	return ""
+}
+
+func (x *PolicySelection) GetStatus() string {
+	if x != nil {
+		return x.Status
+	}
+	return ""
+}
+
+func (x *PolicySelection) GetPolicies() []*PolicyApplication {
+	if x != nil {
+		return x.Policies
+	}
+	return nil
+}
+
 // Request for the Evaluate RPC
 type EvaluateRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -670,13 +802,15 @@ type EvaluateRequest struct {
 	// Observe/SCOPE application identifier. CFN always sends the configured MAS
 	// application_id, or the canonical MAS UUID when unset or blank.
 	ApplicationId *string `protobuf:"bytes,21,opt,name=application_id,json=applicationId,proto3,oneof" json:"application_id,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	// Always present from upgraded CFN, including when policies is empty.
+	PolicySelection *PolicySelection `protobuf:"bytes,22,opt,name=policy_selection,json=policySelection,proto3" json:"policy_selection,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
 }
 
 func (x *EvaluateRequest) Reset() {
 	*x = EvaluateRequest{}
-	mi := &file_ce_proto_ce_v1_ce_proto_msgTypes[4]
+	mi := &file_ce_proto_ce_v1_ce_proto_msgTypes[6]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -688,7 +822,7 @@ func (x *EvaluateRequest) String() string {
 func (*EvaluateRequest) ProtoMessage() {}
 
 func (x *EvaluateRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_ce_proto_ce_v1_ce_proto_msgTypes[4]
+	mi := &file_ce_proto_ce_v1_ce_proto_msgTypes[6]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -701,7 +835,7 @@ func (x *EvaluateRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use EvaluateRequest.ProtoReflect.Descriptor instead.
 func (*EvaluateRequest) Descriptor() ([]byte, []int) {
-	return file_ce_proto_ce_v1_ce_proto_rawDescGZIP(), []int{4}
+	return file_ce_proto_ce_v1_ce_proto_rawDescGZIP(), []int{6}
 }
 
 func (x *EvaluateRequest) GetMasId() string {
@@ -852,6 +986,13 @@ func (x *EvaluateRequest) GetApplicationId() string {
 	return ""
 }
 
+func (x *EvaluateRequest) GetPolicySelection() *PolicySelection {
+	if x != nil {
+		return x.PolicySelection
+	}
+	return nil
+}
+
 // Response for the Evaluate RPC
 type EvaluateResponse struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -886,7 +1027,7 @@ type EvaluateResponse struct {
 
 func (x *EvaluateResponse) Reset() {
 	*x = EvaluateResponse{}
-	mi := &file_ce_proto_ce_v1_ce_proto_msgTypes[5]
+	mi := &file_ce_proto_ce_v1_ce_proto_msgTypes[7]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -898,7 +1039,7 @@ func (x *EvaluateResponse) String() string {
 func (*EvaluateResponse) ProtoMessage() {}
 
 func (x *EvaluateResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_ce_proto_ce_v1_ce_proto_msgTypes[5]
+	mi := &file_ce_proto_ce_v1_ce_proto_msgTypes[7]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -911,7 +1052,7 @@ func (x *EvaluateResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use EvaluateResponse.ProtoReflect.Descriptor instead.
 func (*EvaluateResponse) Descriptor() ([]byte, []int) {
-	return file_ce_proto_ce_v1_ce_proto_rawDescGZIP(), []int{5}
+	return file_ce_proto_ce_v1_ce_proto_rawDescGZIP(), []int{7}
 }
 
 func (x *EvaluateResponse) GetOutcome() Decision {
@@ -997,7 +1138,7 @@ type GetInfoRequest struct {
 
 func (x *GetInfoRequest) Reset() {
 	*x = GetInfoRequest{}
-	mi := &file_ce_proto_ce_v1_ce_proto_msgTypes[6]
+	mi := &file_ce_proto_ce_v1_ce_proto_msgTypes[8]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1009,7 +1150,7 @@ func (x *GetInfoRequest) String() string {
 func (*GetInfoRequest) ProtoMessage() {}
 
 func (x *GetInfoRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_ce_proto_ce_v1_ce_proto_msgTypes[6]
+	mi := &file_ce_proto_ce_v1_ce_proto_msgTypes[8]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1022,7 +1163,7 @@ func (x *GetInfoRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetInfoRequest.ProtoReflect.Descriptor instead.
 func (*GetInfoRequest) Descriptor() ([]byte, []int) {
-	return file_ce_proto_ce_v1_ce_proto_rawDescGZIP(), []int{6}
+	return file_ce_proto_ce_v1_ce_proto_rawDescGZIP(), []int{8}
 }
 
 // Response for the GetInfo RPC
@@ -1038,7 +1179,7 @@ type GetInfoResponse struct {
 
 func (x *GetInfoResponse) Reset() {
 	*x = GetInfoResponse{}
-	mi := &file_ce_proto_ce_v1_ce_proto_msgTypes[7]
+	mi := &file_ce_proto_ce_v1_ce_proto_msgTypes[9]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1050,7 +1191,7 @@ func (x *GetInfoResponse) String() string {
 func (*GetInfoResponse) ProtoMessage() {}
 
 func (x *GetInfoResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_ce_proto_ce_v1_ce_proto_msgTypes[7]
+	mi := &file_ce_proto_ce_v1_ce_proto_msgTypes[9]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1063,7 +1204,7 @@ func (x *GetInfoResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetInfoResponse.ProtoReflect.Descriptor instead.
 func (*GetInfoResponse) Descriptor() ([]byte, []int) {
-	return file_ce_proto_ce_v1_ce_proto_rawDescGZIP(), []int{7}
+	return file_ce_proto_ce_v1_ce_proto_rawDescGZIP(), []int{9}
 }
 
 func (x *GetInfoResponse) GetCeType() string {
@@ -1116,7 +1257,18 @@ const file_ce_proto_ce_v1_ce_proto_rawDesc = "" +
 	"\vCheckResult\x12\x19\n" +
 	"\bcheck_id\x18\x01 \x01(\tR\acheckId\x12\x16\n" +
 	"\x06passed\x18\x02 \x01(\bR\x06passed\x12\x16\n" +
-	"\x06reason\x18\x03 \x01(\tR\x06reason\"\xab\b\n" +
+	"\x06reason\x18\x03 \x01(\tR\x06reason\"\xc3\x01\n" +
+	"\x11PolicyApplication\x12#\n" +
+	"\rassignment_id\x18\x01 \x01(\tR\fassignmentId\x12\x1a\n" +
+	"\bcoverage\x18\x02 \x01(\tR\bcoverage\x12/\n" +
+	"\x06policy\x18\x03 \x01(\v2\x17.google.protobuf.StructR\x06policy\x12<\n" +
+	"\n" +
+	"exceptions\x18\x04 \x03(\v2\x1c.ioc.ce.v1.PolicyApplicationR\n" +
+	"exceptions\"\x8a\x01\n" +
+	"\x0fPolicySelection\x12%\n" +
+	"\x0eschema_version\x18\x01 \x01(\tR\rschemaVersion\x12\x16\n" +
+	"\x06status\x18\x02 \x01(\tR\x06status\x128\n" +
+	"\bpolicies\x18\x03 \x03(\v2\x1c.ioc.ce.v1.PolicyApplicationR\bpolicies\"\xf2\b\n" +
 	"\x0fEvaluateRequest\x12\x15\n" +
 	"\x06mas_id\x18\x01 \x01(\tR\x05masId\x12&\n" +
 	"\x0fsource_agent_id\x18\x02 \x01(\tR\rsourceAgentId\x124\n" +
@@ -1141,7 +1293,8 @@ const file_ce_proto_ce_v1_ce_proto_rawDesc = "" +
 	"\x05extra\x18\x11 \x03(\v2%.ioc.ce.v1.EvaluateRequest.ExtraEntryR\x05extra\x12:\n" +
 	"\bprotocol\x18\x13 \x01(\x0e2\x1e.ioc.ce.v1.InteractionProtocolR\bprotocol\x12*\n" +
 	"\x0edestination_id\x18\x14 \x01(\tH\x00R\rdestinationId\x88\x01\x01\x12*\n" +
-	"\x0eapplication_id\x18\x15 \x01(\tH\x01R\rapplicationId\x88\x01\x01\x1a8\n" +
+	"\x0eapplication_id\x18\x15 \x01(\tH\x01R\rapplicationId\x88\x01\x01\x12E\n" +
+	"\x10policy_selection\x18\x16 \x01(\v2\x1a.ioc.ce.v1.PolicySelectionR\x0fpolicySelection\x1a8\n" +
 	"\n" +
 	"ExtraEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
@@ -1221,7 +1374,7 @@ func file_ce_proto_ce_v1_ce_proto_rawDescGZIP() []byte {
 }
 
 var file_ce_proto_ce_v1_ce_proto_enumTypes = make([]protoimpl.EnumInfo, 7)
-var file_ce_proto_ce_v1_ce_proto_msgTypes = make([]protoimpl.MessageInfo, 11)
+var file_ce_proto_ce_v1_ce_proto_msgTypes = make([]protoimpl.MessageInfo, 13)
 var file_ce_proto_ce_v1_ce_proto_goTypes = []any{
 	(Decision)(0),                // 0: ioc.ce.v1.Decision
 	(ActionClass)(0),             // 1: ioc.ce.v1.ActionClass
@@ -1234,40 +1387,46 @@ var file_ce_proto_ce_v1_ce_proto_goTypes = []any{
 	(*A2ADelegationDetails)(nil), // 8: ioc.ce.v1.A2ADelegationDetails
 	(*AgentResponseDetails)(nil), // 9: ioc.ce.v1.AgentResponseDetails
 	(*CheckResult)(nil),          // 10: ioc.ce.v1.CheckResult
-	(*EvaluateRequest)(nil),      // 11: ioc.ce.v1.EvaluateRequest
-	(*EvaluateResponse)(nil),     // 12: ioc.ce.v1.EvaluateResponse
-	(*GetInfoRequest)(nil),       // 13: ioc.ce.v1.GetInfoRequest
-	(*GetInfoResponse)(nil),      // 14: ioc.ce.v1.GetInfoResponse
-	nil,                          // 15: ioc.ce.v1.ToolCallDetails.ArgsClassificationEntry
-	nil,                          // 16: ioc.ce.v1.EvaluateRequest.ExtraEntry
-	nil,                          // 17: ioc.ce.v1.EvaluateResponse.ModifiedActionEntry
-	(*structpb.Struct)(nil),      // 18: google.protobuf.Struct
+	(*PolicyApplication)(nil),    // 11: ioc.ce.v1.PolicyApplication
+	(*PolicySelection)(nil),      // 12: ioc.ce.v1.PolicySelection
+	(*EvaluateRequest)(nil),      // 13: ioc.ce.v1.EvaluateRequest
+	(*EvaluateResponse)(nil),     // 14: ioc.ce.v1.EvaluateResponse
+	(*GetInfoRequest)(nil),       // 15: ioc.ce.v1.GetInfoRequest
+	(*GetInfoResponse)(nil),      // 16: ioc.ce.v1.GetInfoResponse
+	nil,                          // 17: ioc.ce.v1.ToolCallDetails.ArgsClassificationEntry
+	nil,                          // 18: ioc.ce.v1.EvaluateRequest.ExtraEntry
+	nil,                          // 19: ioc.ce.v1.EvaluateResponse.ModifiedActionEntry
+	(*structpb.Struct)(nil),      // 20: google.protobuf.Struct
 }
 var file_ce_proto_ce_v1_ce_proto_depIdxs = []int32{
-	15, // 0: ioc.ce.v1.ToolCallDetails.args_classification:type_name -> ioc.ce.v1.ToolCallDetails.ArgsClassificationEntry
-	1,  // 1: ioc.ce.v1.EvaluateRequest.action_class:type_name -> ioc.ce.v1.ActionClass
-	2,  // 2: ioc.ce.v1.EvaluateRequest.direction:type_name -> ioc.ce.v1.Direction
-	7,  // 3: ioc.ce.v1.EvaluateRequest.tool_call:type_name -> ioc.ce.v1.ToolCallDetails
-	8,  // 4: ioc.ce.v1.EvaluateRequest.a2a_delegation:type_name -> ioc.ce.v1.A2ADelegationDetails
-	9,  // 5: ioc.ce.v1.EvaluateRequest.agent_response:type_name -> ioc.ce.v1.AgentResponseDetails
-	16, // 6: ioc.ce.v1.EvaluateRequest.extra:type_name -> ioc.ce.v1.EvaluateRequest.ExtraEntry
-	6,  // 7: ioc.ce.v1.EvaluateRequest.protocol:type_name -> ioc.ce.v1.InteractionProtocol
-	0,  // 8: ioc.ce.v1.EvaluateResponse.outcome:type_name -> ioc.ce.v1.Decision
-	3,  // 9: ioc.ce.v1.EvaluateResponse.denial_reason:type_name -> ioc.ce.v1.DenialReason
-	4,  // 10: ioc.ce.v1.EvaluateResponse.missing_context_cause:type_name -> ioc.ce.v1.MissingContextCause
-	10, // 11: ioc.ce.v1.EvaluateResponse.checks_run:type_name -> ioc.ce.v1.CheckResult
-	5,  // 12: ioc.ce.v1.EvaluateResponse.context_sufficiency:type_name -> ioc.ce.v1.ContextSufficiency
-	17, // 13: ioc.ce.v1.EvaluateResponse.modified_action:type_name -> ioc.ce.v1.EvaluateResponse.ModifiedActionEntry
-	18, // 14: ioc.ce.v1.EvaluateResponse.details:type_name -> google.protobuf.Struct
-	11, // 15: ioc.ce.v1.CognitionEngine.Evaluate:input_type -> ioc.ce.v1.EvaluateRequest
-	13, // 16: ioc.ce.v1.CognitionEngine.GetInfo:input_type -> ioc.ce.v1.GetInfoRequest
-	12, // 17: ioc.ce.v1.CognitionEngine.Evaluate:output_type -> ioc.ce.v1.EvaluateResponse
-	14, // 18: ioc.ce.v1.CognitionEngine.GetInfo:output_type -> ioc.ce.v1.GetInfoResponse
-	17, // [17:19] is the sub-list for method output_type
-	15, // [15:17] is the sub-list for method input_type
-	15, // [15:15] is the sub-list for extension type_name
-	15, // [15:15] is the sub-list for extension extendee
-	0,  // [0:15] is the sub-list for field type_name
+	17, // 0: ioc.ce.v1.ToolCallDetails.args_classification:type_name -> ioc.ce.v1.ToolCallDetails.ArgsClassificationEntry
+	20, // 1: ioc.ce.v1.PolicyApplication.policy:type_name -> google.protobuf.Struct
+	11, // 2: ioc.ce.v1.PolicyApplication.exceptions:type_name -> ioc.ce.v1.PolicyApplication
+	11, // 3: ioc.ce.v1.PolicySelection.policies:type_name -> ioc.ce.v1.PolicyApplication
+	1,  // 4: ioc.ce.v1.EvaluateRequest.action_class:type_name -> ioc.ce.v1.ActionClass
+	2,  // 5: ioc.ce.v1.EvaluateRequest.direction:type_name -> ioc.ce.v1.Direction
+	7,  // 6: ioc.ce.v1.EvaluateRequest.tool_call:type_name -> ioc.ce.v1.ToolCallDetails
+	8,  // 7: ioc.ce.v1.EvaluateRequest.a2a_delegation:type_name -> ioc.ce.v1.A2ADelegationDetails
+	9,  // 8: ioc.ce.v1.EvaluateRequest.agent_response:type_name -> ioc.ce.v1.AgentResponseDetails
+	18, // 9: ioc.ce.v1.EvaluateRequest.extra:type_name -> ioc.ce.v1.EvaluateRequest.ExtraEntry
+	6,  // 10: ioc.ce.v1.EvaluateRequest.protocol:type_name -> ioc.ce.v1.InteractionProtocol
+	12, // 11: ioc.ce.v1.EvaluateRequest.policy_selection:type_name -> ioc.ce.v1.PolicySelection
+	0,  // 12: ioc.ce.v1.EvaluateResponse.outcome:type_name -> ioc.ce.v1.Decision
+	3,  // 13: ioc.ce.v1.EvaluateResponse.denial_reason:type_name -> ioc.ce.v1.DenialReason
+	4,  // 14: ioc.ce.v1.EvaluateResponse.missing_context_cause:type_name -> ioc.ce.v1.MissingContextCause
+	10, // 15: ioc.ce.v1.EvaluateResponse.checks_run:type_name -> ioc.ce.v1.CheckResult
+	5,  // 16: ioc.ce.v1.EvaluateResponse.context_sufficiency:type_name -> ioc.ce.v1.ContextSufficiency
+	19, // 17: ioc.ce.v1.EvaluateResponse.modified_action:type_name -> ioc.ce.v1.EvaluateResponse.ModifiedActionEntry
+	20, // 18: ioc.ce.v1.EvaluateResponse.details:type_name -> google.protobuf.Struct
+	13, // 19: ioc.ce.v1.CognitionEngine.Evaluate:input_type -> ioc.ce.v1.EvaluateRequest
+	15, // 20: ioc.ce.v1.CognitionEngine.GetInfo:input_type -> ioc.ce.v1.GetInfoRequest
+	14, // 21: ioc.ce.v1.CognitionEngine.Evaluate:output_type -> ioc.ce.v1.EvaluateResponse
+	16, // 22: ioc.ce.v1.CognitionEngine.GetInfo:output_type -> ioc.ce.v1.GetInfoResponse
+	21, // [21:23] is the sub-list for method output_type
+	19, // [19:21] is the sub-list for method input_type
+	19, // [19:19] is the sub-list for extension type_name
+	19, // [19:19] is the sub-list for extension extendee
+	0,  // [0:19] is the sub-list for field type_name
 }
 
 func init() { file_ce_proto_ce_v1_ce_proto_init() }
@@ -1275,15 +1434,15 @@ func file_ce_proto_ce_v1_ce_proto_init() {
 	if File_ce_proto_ce_v1_ce_proto != nil {
 		return
 	}
-	file_ce_proto_ce_v1_ce_proto_msgTypes[4].OneofWrappers = []any{}
-	file_ce_proto_ce_v1_ce_proto_msgTypes[5].OneofWrappers = []any{}
+	file_ce_proto_ce_v1_ce_proto_msgTypes[6].OneofWrappers = []any{}
+	file_ce_proto_ce_v1_ce_proto_msgTypes[7].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_ce_proto_ce_v1_ce_proto_rawDesc), len(file_ce_proto_ce_v1_ce_proto_rawDesc)),
 			NumEnums:      7,
-			NumMessages:   11,
+			NumMessages:   13,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

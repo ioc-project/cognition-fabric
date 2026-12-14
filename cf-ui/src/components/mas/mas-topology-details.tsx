@@ -88,7 +88,7 @@ export function MASTopologyDetails({
         {node.kind === 'agent' && (
           <>
             <div className={styles.detailRow}>
-              <span>internal ID</span>
+              <span>CF agent UUID</span>
               {agent?.cf_agent_id ? (
                 <InlineId value={agent.cf_agent_id} truncate={false} alwaysShowCopyIcon className="min-w-0 text-slate-300 hover:text-slate-100" />
               ) : (

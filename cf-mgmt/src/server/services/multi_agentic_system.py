@@ -5,11 +5,13 @@
 """Multi-Agentic System (MAS) service - Business logic for MAS operations"""
 
 from server.utils.timestamps import utc_now
+from server.authz.authz_service import authz_service
 
 from fastapi import HTTPException, status
 from sqlalchemy.exc import IntegrityError
 
 from server.schemas.cognition_engine import ce_connection
+from server.schemas.policy import MAX_CONTEXT_BYTES
 from server.schemas.multi_agentic_system import (
     MultiAgenticSystemRequest,
     MultiAgenticSystemUpdate,
@@ -30,6 +32,13 @@ from server.database.relational_db.models.mcp_tool import MCPTool as MCPToolMode
 from server.database.relational_db.db import RelationalDB
 from server.services.workspace import workspace_service
 from server.utils import generate_uuid
+from server.services.policy import (
+    enforcement_context,
+    guard_inventory_removal,
+    delete_mas_policy_configuration,
+    save_group_in_session,
+    scoped_mas,
+)
 from server.services.mas_metadata import (
     apply_metadata,
     capture_native_snapshots,
@@ -203,6 +212,7 @@ class MultiAgenticSystemService:
         existing_map = {row.agent_id: row for row in existing_rows}
 
         incoming_ids = {agent_cfg.agent_id for agent_cfg in incoming_agents}
+        guard_inventory_removal(session, mas_id, agent_ids=incoming_ids)
         removed_rows = [row for agent_id, row in existing_map.items() if agent_id not in incoming_ids]
         for row in removed_rows:
             session.delete(row)
@@ -305,6 +315,7 @@ class MultiAgenticSystemService:
         now = utc_now()
 
         self._validate_mcp_server_names(incoming_servers)
+        guard_inventory_removal(session, mas_id, mcp_names={server.name for server in incoming_servers})
 
         existing_rows = session.query(MCPServerModel).filter(MCPServerModel.mas_id == mas_id).all()
         existing_map = {row.name: row for row in existing_rows}
@@ -430,13 +441,22 @@ class MultiAgenticSystemService:
                 cognition_engine_service._patch_mas_config(session, mas, ce_id, override, validate_keys=False)
 
     def create(
-        self, workspace_id: str, mas_data: MultiAgenticSystemRequest, user_id: str = "system"
+        self,
+        workspace_id: str,
+        mas_data: MultiAgenticSystemRequest,
+        user_id: str = "system",
+        group_user: dict | None = None,
     ) -> MultiAgenticSystemResponse:
         if not workspace_service.exists(workspace_id):
             raise HTTPException(
                 status_code=status.HTTP_404_NOT_FOUND,
                 detail="Workspace not found",
             )
+
+        if mas_data.agent_policy_groups:
+            if group_user is None:
+                raise HTTPException(403, "Agent policy group creation requires caller authorization")
+            authz_service.require_permission(group_user, "create", "agent_policy_group")
 
         try:
             db = RelationalDB()
@@ -475,6 +495,10 @@ class MultiAgenticSystemService:
                 self._save_mcp_servers(session, new_mas.id, mas_data.mcp_servers)
 
                 session.flush()
+                if mas_data.agent_policy_groups:
+                    scoped_mas(session, workspace_id, new_mas.id, group_user, write=True)
+                    for group in mas_data.agent_policy_groups:
+                        save_group_in_session(session, new_mas.id, group, group_user["id"])
                 apply_metadata(session, new_mas, mas_data)
                 validate_final_state(session, new_mas)
                 self._sync_ce_membership(session, new_mas, mas_data, user_id, creating=True)
@@ -621,7 +645,7 @@ class MultiAgenticSystemService:
                 detail=f"Failed to retrieve multi-agentic systems: {str(e)}",
             )
 
-    def get(self, workspace_id: str, mas_id: str) -> MultiAgenticSystemSchema:
+    def get(self, workspace_id: str, mas_id: str, include_policy_context: bool = False) -> MultiAgenticSystemSchema:
         try:
             db = RelationalDB()
             session = db.get_session()
@@ -680,7 +704,16 @@ class MultiAgenticSystemService:
 
                 mcp_servers = self._fetch_mcp_servers_for_mas(session, mas_id)
 
-                return self._enrich_mas(mas, agents, mcp_servers, ce_associations)
+                result = self._enrich_mas(mas, agents, mcp_servers, ce_associations)
+                if include_policy_context:
+                    try:
+                        result.policy_context = enforcement_context(session, mas_id)
+                        if result.policy_context.encoded_size() > MAX_CONTEXT_BYTES:
+                            raise ValueError("Policy context exceeds size limit")
+                    except Exception:
+                        # Validation diagnostics can contain complete stored definitions.
+                        raise HTTPException(500, "Invalid or oversized policy context") from None
+                return result
 
             finally:
                 session.close()
@@ -705,6 +738,14 @@ class MultiAgenticSystemService:
                 mas = lock_mas(session, mas_id, workspace_id)
                 previous_native = (
                     capture_native_snapshots(session, mas_id) if "tools" in mas_data.model_fields_set else None
+                )
+                guard_inventory_removal(
+                    session,
+                    mas_id,
+                    agent_ids={agent.agent_id for agent in mas_data.agents} if mas_data.agents is not None else None,
+                    mcp_names=(
+                        {server.name for server in mas_data.mcp_servers} if mas_data.mcp_servers is not None else None
+                    ),
                 )
 
                 if mas_data.name is not None:
@@ -932,6 +973,7 @@ class MultiAgenticSystemService:
 
             try:
                 mas = lock_mas(session, mas_id, workspace_id)
+                delete_mas_policy_configuration(session, mas_id)
 
                 now = utc_now()
 

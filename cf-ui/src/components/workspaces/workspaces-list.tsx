@@ -200,7 +200,7 @@ export function WorkspacesList() {
         }}
         onConfirm={handleDeleteWorkspace}
         title={`Delete ${deleteDialog.data?.name || 'Workspace'}`}
-        description={deleteError ?? `Delete "${deleteDialog.data?.name}"? This action is permanent and cannot be undone.`}
+        description={deleteError ?? `Delete "${deleteDialog.data?.name}"? This action cannot be undone.`}
         confirmText="Delete Workspace"
         variant="destructive"
         loading={deleteDialog.isLoading}

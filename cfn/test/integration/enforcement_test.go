@@ -36,6 +36,10 @@ var _ = Describe("GetDisposition", Serial, func() {
 		Expect(eval.GetWorkspaceId()).To(Equal(ids.workspaceID))
 		Expect(eval.GetSourceAgentId()).To(Equal("agent-src"))
 		Expect(eval.GetDestinationAgentId()).To(Equal("agent-dst"))
+		Expect(eval.PolicySelection).NotTo(BeNil())
+		Expect(eval.PolicySelection.GetSchemaVersion()).To(Equal("1"))
+		Expect(eval.PolicySelection.GetStatus()).To(Equal("none"))
+		Expect(eval.PolicySelection.GetPolicies()).To(BeEmpty())
 		_ = ceID
 	})
 

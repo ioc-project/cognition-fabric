@@ -12,6 +12,9 @@ import data.authz.operations.cognition_fabric_node
 import data.authz.operations.cognition_engine
 import data.authz.operations.memory_provider
 import data.authz.operations.multi_agentic_system
+import data.authz.operations.policy
+import data.authz.operations.agent_policy_group
+import data.authz.operations.policy_assignment
 
 # Viewer role permissions - read-only operations
 allow if {
@@ -54,4 +57,22 @@ allow if {
 	input.user.role == "viewer"
 	input.resource == "multi_agentic_system"
 	input.operation in multi_agentic_system.viewer
+}
+
+allow if {
+	input.user.role == "viewer"
+	input.resource == "policy"
+	input.operation in policy.viewer
+}
+
+allow if {
+	input.user.role == "viewer"
+	input.resource == "agent_policy_group"
+	input.operation in agent_policy_group.viewer
+}
+
+allow if {
+	input.user.role == "viewer"
+	input.resource == "policy_assignment"
+	input.operation in policy_assignment.viewer
 }

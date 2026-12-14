@@ -98,7 +98,7 @@ export function AgentCard({
       {isExpanded && (
         <div className="px-4 pb-4 border-t border-border bg-card">
           <div className={dtRow}>
-            <span className={dtLabel}>Internal ID</span>
+            <span className={dtLabel}>CF agent UUID</span>
             {cfAgentId ? (
               <InlineId value={cfAgentId} truncate={false} alwaysShowCopyIcon className="min-w-0 max-w-full" />
             ) : (

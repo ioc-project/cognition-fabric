@@ -25,6 +25,7 @@ class MCPServer(Base):
     __table_args__ = (
         Index("idx_mcp_server_mas_id", "mas_id"),
         UniqueConstraint("mas_id", "name", name="uq_mcp_server_mas_name"),
+        UniqueConstraint("mas_id", "id", name="uq_mcp_server_mas_id"),
     )
 
     def __repr__(self):

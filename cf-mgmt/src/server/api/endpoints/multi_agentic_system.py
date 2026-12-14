@@ -4,7 +4,9 @@
 
 from fastapi import APIRouter, Depends, HTTPException, status
 
+from server.api.policy_route import PolicyRoute
 from server.authn.auth import get_auth_user
+from server.schemas.policy import PolicyAPIError
 from server.authz.authz_service import authz_service
 from server.schemas.cognition_engine import CognitionEngineAssociateResponse
 from server.schemas.multi_agentic_system import (
@@ -19,7 +21,7 @@ from server.schemas.multi_agentic_system import (
 )
 from server.services import multi_agentic_system_service
 
-router = APIRouter()
+router = APIRouter(route_class=PolicyRoute)
 
 
 def check_workspace_exists(workspace_id: str) -> None:
@@ -37,6 +39,7 @@ def check_workspace_exists(workspace_id: str) -> None:
     "/{workspace_id}/multi-agentic-systems",
     response_model=MultiAgenticSystemResponse,
     status_code=status.HTTP_201_CREATED,
+    responses={422: {"model": PolicyAPIError, "description": "Validation or invalid onboarding group scope"}},
 )
 def create_multi_agentic_system(
     workspace_id: str,
@@ -56,7 +59,9 @@ def create_multi_agentic_system(
     """
     check_workspace_exists(workspace_id)
     authz_service.require_permission(auth_user, "create", "multi_agentic_system")
-    return multi_agentic_system_service.create(workspace_id, mas_data, auth_user["id"])
+    if mas_data.agent_policy_groups:
+        authz_service.require_permission(auth_user, "create", "agent_policy_group")
+    return multi_agentic_system_service.create(workspace_id, mas_data, auth_user["id"], group_user=auth_user)
 
 
 @router.get(
@@ -108,6 +113,7 @@ def query_multi_agentic_systems_by_identity(
 def get_multi_agentic_system(
     workspace_id: str,
     mas_id: str,
+    include_policy_context: bool = False,
     auth_user: dict = Depends(get_auth_user),
 ):
     """
@@ -116,16 +122,20 @@ def get_multi_agentic_system(
     - **workspace_id**: UUID of the workspace
     - **mas_id**: UUID of the multi-agentic system
 
+    Set **include_policy_context=true** for a coherent, versioned enforcement snapshot.
+    Default reads omit policy context.
+
     Returns detailed MAS information
     """
     check_workspace_exists(workspace_id)
     authz_service.require_permission(auth_user, "get", "multi_agentic_system")
-    return multi_agentic_system_service.get(workspace_id, mas_id)
+    return multi_agentic_system_service.get(workspace_id, mas_id, include_policy_context=include_policy_context)
 
 
 @router.put(
     "/{workspace_id}/multi-agentic-systems/{mas_id}",
     response_model=MultiAgenticSystem,
+    responses={422: {"model": PolicyAPIError, "description": "Validation or dangling inventory references"}},
 )
 def update_multi_agentic_system(
     workspace_id: str,

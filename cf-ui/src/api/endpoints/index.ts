@@ -8,3 +8,4 @@ export * from './mas';
 export * from './cognition-engine';
 export * from './cfn';
 export * from './audit';
+export * from './policy';

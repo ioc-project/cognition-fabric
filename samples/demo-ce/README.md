@@ -24,6 +24,12 @@ findings and logs retain their previous behavior. Existing consumers still decod
 outcome/reason; unchanged real CEs can keep using their existing bindings.
 See the [shared response contract](../../api/ce/docs/ce-evaluation-response.md).
 
+The gRPC receive limit is 4 MiB, matching CFN's bound for the complete prepared
+EvaluateRequest, including selected policy objects. Demo CE accepts the additive
+`policy_selection` envelope while continuing to evaluate its existing CE-owned
+JSON rules; it adds no evaluator for Management policies. See the
+[selection contract](../../api/ce/docs/policy-selection.md).
+
 The frozen descriptor under `internal/engine/testdata/` must remain independent
 of current generation.
 

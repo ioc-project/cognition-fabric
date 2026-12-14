@@ -172,3 +172,38 @@ def test_neutral_response_and_legacy_consumer(monkeypatch, decision, expected):
     assert old.outcome == expected
     assert old.reason == response.reason
     assert old.trace_id == "legacy-client-trace"
+
+
+@pytest.mark.parametrize("selection_status", ["matched", "none", "protocol_unresolved", None])
+def test_policy_selection_receipt(stub, caplog, selection_status):
+    import json
+
+    request = make_request()
+    if selection_status is not None:
+        request.policy_selection.schema_version = "1"
+        request.policy_selection.status = selection_status
+        if selection_status == "matched":
+            root = request.policy_selection.policies.add(assignment_id="root", coverage="any")
+            root.policy.update({"id": "policy", "extensions": {"private": "do not log"}})
+            child = root.exceptions.add(assignment_id="child", coverage="response")
+            child.policy.update({"id": "exception"})
+    original = request.SerializeToString()
+    with caplog.at_level(logging.INFO, logger="service"):
+        response = stub.Evaluate(request, timeout=5)
+    assert response.outcome == ce_pb2.DECISION_ALLOW  # Receipt, not semantic evaluation.
+    receipts = [record.getMessage() for record in caplog.records if "[Evaluate] Policy selection:" in record.getMessage()]
+    assert len(receipts) == 1
+    assert "do not log" not in receipts[0] and "extensions" not in receipts[0]
+    if selection_status is None:
+        assert "legacy_absent" in receipts[0]
+    else:
+        receipt = json.loads(receipts[0].split("Policy selection: ", 1)[1])
+        assert receipt["schema_version"] == "1" and receipt["status"] == selection_status
+        assert receipt["trace_id"] == request.trace_id
+        if selection_status == "matched":
+            assert receipt["policies"] == [{"assignment_id": "root", "policy_id": "policy", "exceptions": [
+                {"assignment_id": "child", "policy_id": "exception", "exceptions": []}
+            ]}]
+        else:
+            assert receipt["policies"] == []
+    assert request.SerializeToString() == original

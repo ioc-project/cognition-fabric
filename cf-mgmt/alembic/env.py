@@ -34,6 +34,7 @@ import server.database.relational_db.models.mcp_tool  # noqa: F401
 import server.database.relational_db.models.multi_agentic_system  # noqa: F401
 import server.database.relational_db.models.user  # noqa: F401
 import server.database.relational_db.models.workspace  # noqa: F401
+import server.database.relational_db.models.policy  # noqa: F401
 
 target_metadata = Base.metadata
 

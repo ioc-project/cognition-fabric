@@ -71,6 +71,15 @@ Management is authoritative for resource definitions and associations. CE/MAS
 associations determine which engines may be selected. An associated CE must
 belong to the CFN serving the MAS's workspace.
 
+The [policy configuration API](../api/mgmt/docs/POLICIES.md) owns workspace policies, global defaults
+and MAS-owned agent groups, assignments and scoped exceptions in
+Management PostgreSQL. Read-only defaults are migration-seeded; groups retain
+immutable CF agent references. CFN selects scopes and the CE evaluates content;
+the [policy selection contract](../api/ce/docs/policy-selection.md) defines snapshot
+consistency, filtering, delivery, audit and upgrades. The
+[policy UI](../cf-ui/README.md#policies) manages the same resources. Initial MAS POST
+can create agent groups atomically; assignments remain dedicated operations.
+
 CF assigns the canonical MAS ID during onboarding. Enforcement callers use that ID, and
 CFN uses it to resolve the workspace. An optional MAS `application_id` records
 the Observe/SCOPE application identifier separately. CFN passes it to CE Evaluate,
@@ -115,9 +124,13 @@ optional string metadata in `extra`.
 
 Known explicit protocol values are preserved. For omitted/zero protocol, CFN
 uses the fetched MAS inventory to infer A2A from a destination runtime-agent ID
-or MCP from an MCP server ID. Missing/malformed inventory and unmatched or
-ambiguous destinations leave it unspecified; unknown nonzero enum values also
-stay unspecified. This uses the existing Management fetch. CFN sends and audits
+or MCP from an MCP server ID. Unmatched or ambiguous destinations and unknown
+nonzero enum values stay unspecified. Upgraded CFN verifies the returned
+MAS/workspace identity before inference, then validates the full opt-in policy
+context before selection or CE invocation: missing, null or malformed inventories produce
+`POLICY_CONTEXT_INVALID` before CE invocation, including for explicit protocols
+and LLM requests. Valid inventory can supply an inferred protocol retained in
+audits of subsequent context failures. This uses the existing Management fetch. CFN sends and audits
 the same effective protocol; separately submitted Proxy evidence is unchanged.
 
 Optional caller direction classifies a request or its reply. CFN always assigns

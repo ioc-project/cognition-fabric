@@ -156,7 +156,7 @@ func fetchMASForRequest(ctx context.Context, masID string) (*mgmt.MASResponse, s
 	}
 
 	client := mgmt.New(MgmtURL, 30*time.Second)
-	mas, err := client.GetMAS(ctx, ws, masID)
+	mas, err := client.GetMASWithPolicyContext(ctx, ws, masID)
 	if err != nil {
 		if errors.Is(err, mgmt.ErrNotFound) {
 			return nil, "", errMASNotFound

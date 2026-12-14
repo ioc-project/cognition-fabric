@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import {z} from 'zod';
+import {OnboardingGroupsSchema} from '../policies/policy-draft';
 import type {MultiAgenticSystem, MultiAgenticSystemRequest, MultiAgenticSystemUpdate} from '@/api/endpoints/mas';
 import type {FormValues} from './mas-form-schema';
 
@@ -128,7 +129,7 @@ const fields = {
   tools: z.array(runtimeTool).optional()
 };
 // Mirrors Management writable fields; output-only identities and timestamps are excluded.
-export const CreateRequestSchema = z.object(fields).strict();
+export const CreateRequestSchema = z.object({...fields, agent_policy_groups: OnboardingGroupsSchema.optional()}).strict();
 export const UpdateRequestSchema = z.object({...fields, name: fields.name.nullable().optional(), cognition_engine_configs: configuration}).strict();
 
 export function jsonObject(text: string, label = 'Request'): RequestObject {

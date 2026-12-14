@@ -215,7 +215,7 @@ remain issue #38.
 ## Web UI and NOA declaration
 
 Create supports Form and full JSON. Edit offers full JSON at page level and a
-JSON editor in the fifth Topology tab. Untouched graph/binding fields are omitted
+JSON editor in the Topology tab, now sixth after the Policies tab. Untouched graph/binding fields are omitted
 by form saves; full JSON sends the explicit supported request. Read-only mode
 shows a read-only graph alongside persisted syntax-highlighted, collapsible JSON,
 with actual directed agent relationships and distinct optional Start/End nodes.
@@ -230,3 +230,21 @@ optional observed-source requests remain stage 5.
 The [NOA A2A declaration](../../samples/noa-trip-planner-a2a/mas/noa-a2a-mas.json)
 contains the networked agents, MCP server and tool assignments, and a partial
 topology. The operator can paste this JSON into the MAS form.
+
+
+### Policy group onboarding and assignment editors
+
+MAS POST optionally creates `agent_policy_groups` using explicit runtime agent
+IDs declared in that same request. Group validation and authorization share the
+[policy API contract](../../api/mgmt/docs/POLICIES.md#mas-configuration-and-agent-groups),
+and failed group creation rolls back the MAS/inventory/CE transaction. The group
+UUIDs are read through the group collection. This field is create-only; existing
+groups use dedicated APIs and the MAS Policies tab, not MAS PUT. Onboarding
+creates no policy definitions or assignments.
+
+The tab order is Overview, Agents, MCP Servers, Cognition Engines, Policies,
+Topology. Policies contains assignments/exceptions and reusable groups. Assignment
+create/update dialogs support Form/JSON over the existing write schema, with
+independent drafts and APIs. Their panel/dialogs are outside the MAS form in both
+the React tree and DOM; portals alone do not isolate submit propagation. MAS
+metadata writes are guarded by edit mode. See the [UI workflow](../../cf-ui/README.md#policies).

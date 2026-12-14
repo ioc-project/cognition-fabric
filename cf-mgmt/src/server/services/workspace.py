@@ -8,13 +8,14 @@ import logging
 from server.utils.timestamps import utc_now
 
 from fastapi import HTTPException, status
-from sqlalchemy import and_, exists
+from sqlalchemy import and_
 from sqlalchemy.exc import IntegrityError
 
 
 from server.database.relational_db.db import RelationalDB
 from server.database.relational_db.models.multi_agentic_system import MultiAgenticSystem as MASModel
 from server.database.relational_db.models.workspace import Workspace as WorkspaceModel
+from server.database.relational_db.models.policy import Policy
 from server.schemas.workspace import (
     WorkspaceCreate,
     WorkspaceDetail,
@@ -36,23 +37,18 @@ class WorkspaceService:
         """Check if workspace has dependent objects before deletion.
         Returns a tuple: (has_dependents: bool, detail: str)
         """
-        mas_exists = bool(
-            session.query(
-                exists().where(and_(MASModel.workspace_id == workspace_id, MASModel.deleted_at.is_(None)))
-            ).scalar()
-        )
-
-        if not mas_exists:
-            return False, ""
-
         mas_count = (
             session.query(MASModel).filter(MASModel.workspace_id == workspace_id, MASModel.deleted_at.is_(None)).count()
         )
-
+        policy_count = (
+            session.query(Policy).filter(Policy.workspace_id == workspace_id, Policy.deleted_at.is_(None)).count()
+        )
         found_parts = []
-        if mas_count > 0:
+        if mas_count:
             found_parts.append(f"{mas_count} MAS")
-        return True, ", ".join(found_parts)
+        if policy_count:
+            found_parts.append(f"{policy_count} policies")
+        return bool(found_parts), ", ".join(found_parts)
 
     def create(
         self, workspace_data: WorkspaceCreate, creator_user_id: str, workspace_id: str = None
@@ -499,6 +495,7 @@ class WorkspaceService:
                             WorkspaceModel.deleted_at.is_(None),
                         )
                     )
+                    .with_for_update()
                     .first()
                 )
 

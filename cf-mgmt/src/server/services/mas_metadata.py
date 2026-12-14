@@ -271,6 +271,9 @@ def apply_metadata(session, mas, request, previous_native=None):
 
 def validate_final_state(session, mas):
     session.flush()
+    from server.services.policy import validate_policy_scopes
+
+    validate_policy_scopes(session, mas.id)
     agents = {row.agent_id for row in session.query(Agent).filter(Agent.mas_id == mas.id)}
     tools = {tool["tool_id"] for tool in mas.runtime_tools or []}
     native = native_map(session, mas.id)

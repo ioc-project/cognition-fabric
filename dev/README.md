@@ -40,7 +40,7 @@ workflow:
 
 | Tool | Requirement and use |
 |---|---|
-| Git, Bash and standard Unix utilities | Clone the checkout and run the launchers. |
+| [Git](https://git-scm.com/downloads), Bash and standard Unix utilities | Clone the checkout and run the launchers. |
 | curl and OpenSSL | Check HTTP readiness and generate the UI authentication secret. |
 | [Docker with Compose](https://docs.docker.com/compose/install/) | Compose v2.24.4+ and a running Docker daemon for infrastructure, images and process integration tests. |
 | [Go Task](https://taskfile.dev/docs/installation) | Task v3 (`task --version`); use the upstream installation instructions for your platform. |
@@ -81,6 +81,11 @@ keep their existing Python settings.
 For Management alone using public PostgreSQL, follow the
 [standalone setup](../cf-mgmt/README.md#standalone-management-with-public-postgresql).
 It does not require SCOPE images, a root `.env`, or gateway credentials.
+
+For policy support, start compatible Management (including migration
+`policy_management_0012`) before CFN and the UI. See the
+[canonical compatibility and CE adoption requirements](../api/ce/docs/policy-selection.md#limits-audit-and-upgrades)
+and [policy REST setup and verification](../api/mgmt/docs/POLICIES.md).
 
 Prepare dependencies once, with compatible Python/Node versions selected:
 

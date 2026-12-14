@@ -10,6 +10,7 @@ export interface BreadcrumbItem {
 
 export const routes = {
   home: '/',
+  policies: {list: '/policies', details: (policyId: string) => `/policies/${encodeURIComponent(policyId)}`},
   login: '/login',
 
   workspaces: {
@@ -85,6 +86,10 @@ export function isRouteActive(currentPath: string, route: string): boolean {
 }
 
 export const breadcrumbs = {
+  policyDetails: (policyName: string): BreadcrumbItem[] => [
+    {link: routes.policies.list, text: 'Policies'},
+    {link: '', text: policyName, active: true}
+  ],
   workspacesList: (): BreadcrumbItem[] => [
     {link: routes.home, text: 'Home'},
     {link: '', text: 'Workspaces', active: true}

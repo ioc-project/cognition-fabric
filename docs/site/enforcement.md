@@ -4,6 +4,10 @@ The Enforcement API lets an Enforcement Proxy or a direct-enforcement MAS
 runtime ask a Cognition Fabric Node (CFN) whether an interaction should proceed.
 The caller applies the returned disposition.
 
+Management exposes [policy configuration APIs](policies.md). The
+[policy selection contract](https://github.com/ioc-project/cognition-fabric/blob/main/api/ce/docs/policy-selection.md) defines CFN
+filtering, CE delivery, audit, limits and compatibility.
+
 ## Ask for a disposition
 
 1. The Proxy intercepts a configured interaction and calls CFN via gRPC
@@ -33,8 +37,12 @@ Message injection is planned.
 Optional `protocol` is UNSPECIFIED (0), LLM (1), A2A (2) or MCP (3). Known explicit
 values take precedence. When omitted/zero, CFN uses the already-fetched MAS
 inventory: an exact destination match to an agent's runtime `agent_id` infers A2A;
-a match to an MCP server's `id` infers MCP. Missing/malformed inventories,
-unmatched or ambiguous IDs, and unknown nonzero enum values remain unspecified.
+a match to an MCP server's `id` infers MCP. Unmatched or ambiguous IDs and unknown
+nonzero enum values remain unspecified. Upgraded CFN verifies the returned
+MAS/workspace identity before inference and validates the opt-in policy context
+before CE invocation: missing, null or malformed inventories produce
+`POLICY_CONTEXT_INVALID` before CE invocation, including for explicit protocols
+and LLM requests.
 CFN uses the same resolved protocol for the CE request and its own audit;
 Proxy-submitted audit records retain their original protocol. CFN forwards both
 equal destination names to the CE and rejects conflicting aliases. See the

@@ -140,8 +140,24 @@ func setupTestEnvRecording(t *testing.T, masResponse map[string]any, paths *[]st
 		masID, _ := masResponse["id"].(string)
 		expected := fmt.Sprintf("/api/workspaces/%s/multi-agentic-systems/%s", wsID, masID)
 		if r.URL.Path == expected {
+			// Model the opt-in Management response without changing metadata reads.
+			response := make(map[string]any, len(masResponse)+3)
+			for key, value := range masResponse {
+				response[key] = value
+			}
+			if r.URL.Query().Get("include_policy_context") == "true" {
+				if _, ok := response["policy_context"]; !ok {
+					response["policy_context"] = map[string]any{"schema_version": "1", "mas_id": masID, "policies": []any{}, "groups": []any{}, "assignments": []any{}}
+				}
+				if _, ok := response["agents"]; !ok {
+					response["agents"] = []any{}
+				}
+				if _, ok := response["mcp_servers"]; !ok {
+					response["mcp_servers"] = []any{}
+				}
+			}
 			w.Header().Set("Content-Type", "application/json")
-			_ = json.NewEncoder(w).Encode(masResponse)
+			_ = json.NewEncoder(w).Encode(response)
 			return
 		}
 		w.WriteHeader(http.StatusNotFound)
@@ -1066,9 +1082,11 @@ func TestGetDisposition_NonDefaultWorkspace(t *testing.T) {
 
 func TestGetDisposition_DoesNotFallbackToDefaultCASA(t *testing.T) {
 	otherMAS := map[string]any{
-		"id":                "mas-other",
-		"workspace_id":      "ws-other",
-		"name":              "Other MAS",
+		"id":           "mas-other",
+		"workspace_id": "ws-other",
+		"name":         "Other MAS",
+		"agents":       []any{}, "mcp_servers": []any{},
+		"policy_context":    map[string]any{"schema_version": "1", "mas_id": "mas-other", "policies": []any{}, "groups": []any{}, "assignments": []any{}},
 		"cognition_engines": []map[string]any{},
 	}
 

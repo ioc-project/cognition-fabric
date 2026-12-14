@@ -556,6 +556,9 @@ export interface paths {
          *     - **workspace_id**: UUID of the workspace
          *     - **mas_id**: UUID of the multi-agentic system
          *
+         *     Set **include_policy_context=true** for a coherent, versioned enforcement snapshot.
+         *     Default reads omit policy context.
+         *
          *     Returns detailed MAS information
          */
         get: operations["get_multi_agentic_system_api_workspaces__workspace_id__multi_agentic_systems__mas_id__get"];
@@ -721,6 +724,126 @@ export interface paths {
         put?: never;
         post?: never;
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/policies": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Policies */
+        get: operations["list_policies_api_policies_get"];
+        put?: never;
+        /** Create Policy */
+        post: operations["create_policy_api_policies_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/policies/{policy_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Policy */
+        get: operations["get_policy_api_policies__policy_id__get"];
+        /**
+         * Replace Policy
+         * @description Replace editable fields; id, workspace_id, readonly and audit metadata are server-owned.
+         */
+        put: operations["replace_policy_api_policies__policy_id__put"];
+        post?: never;
+        /** Delete Policy */
+        delete: operations["delete_policy_api_policies__policy_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/workspaces/{workspace_id}/multi-agentic-systems/{mas_id}/agent-policy-groups": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Groups */
+        get: operations["list_groups_api_workspaces__workspace_id__multi_agentic_systems__mas_id__agent_policy_groups_get"];
+        put?: never;
+        /** Create Agent Policy Group */
+        post: operations["create_agent_policy_group_api_workspaces__workspace_id__multi_agentic_systems__mas_id__agent_policy_groups_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/workspaces/{workspace_id}/multi-agentic-systems/{mas_id}/agent-policy-groups/{group_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Agent Policy Group */
+        get: operations["get_agent_policy_group_api_workspaces__workspace_id__multi_agentic_systems__mas_id__agent_policy_groups__group_id__get"];
+        /**
+         * Replace Agent Policy Group
+         * @description Replace editable configuration; references are validated atomically.
+         */
+        put: operations["replace_agent_policy_group_api_workspaces__workspace_id__multi_agentic_systems__mas_id__agent_policy_groups__group_id__put"];
+        post?: never;
+        /** Delete Agent Policy Group */
+        delete: operations["delete_agent_policy_group_api_workspaces__workspace_id__multi_agentic_systems__mas_id__agent_policy_groups__group_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/workspaces/{workspace_id}/multi-agentic-systems/{mas_id}/policy-assignments": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Assignments */
+        get: operations["list_assignments_api_workspaces__workspace_id__multi_agentic_systems__mas_id__policy_assignments_get"];
+        put?: never;
+        /** Create Policy Assignment */
+        post: operations["create_policy_assignment_api_workspaces__workspace_id__multi_agentic_systems__mas_id__policy_assignments_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/workspaces/{workspace_id}/multi-agentic-systems/{mas_id}/policy-assignments/{assignment_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Policy Assignment */
+        get: operations["get_policy_assignment_api_workspaces__workspace_id__multi_agentic_systems__mas_id__policy_assignments__assignment_id__get"];
+        /**
+         * Replace Policy Assignment
+         * @description Replace editable configuration; references are validated atomically.
+         */
+        put: operations["replace_policy_assignment_api_workspaces__workspace_id__multi_agentic_systems__mas_id__policy_assignments__assignment_id__put"];
+        post?: never;
+        /** Delete Policy Assignment */
+        delete: operations["delete_policy_assignment_api_workspaces__workspace_id__multi_agentic_systems__mas_id__policy_assignments__assignment_id__delete"];
         options?: never;
         head?: never;
         patch?: never;
@@ -902,6 +1025,76 @@ export interface components {
             identifiers: {
                 [key: string]: string;
             };
+        };
+        /** AgentPolicyGroupList */
+        AgentPolicyGroupList: {
+            /** Groups */
+            groups: components["schemas"]["AgentPolicyGroupRead"][];
+            /** Total */
+            total: number;
+        };
+        /** AgentPolicyGroupRead */
+        AgentPolicyGroupRead: {
+            /** Name */
+            name: string;
+            /**
+             * Description
+             * @default
+             */
+            description: string;
+            /** Members */
+            members?: string[];
+            /** Id */
+            id: string;
+            /** Mas Id */
+            mas_id: string;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+            /** Created By */
+            created_by: string;
+            /** Updated By */
+            updated_by: string;
+        };
+        /** AgentPolicyGroupWrite */
+        AgentPolicyGroupWrite: {
+            /** Name */
+            name: string;
+            /**
+             * Description
+             * @default
+             */
+            description: string;
+            /** Members */
+            members?: string[];
+        };
+        /** AgentSelector */
+        AgentSelector: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "agent";
+            /**
+             * Cf Agent Id
+             * Format: uuid
+             */
+            cf_agent_id: string;
+        };
+        /** AnySelector */
+        AnySelector: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "any";
         };
         /**
          * AuditCfnEventListResponse
@@ -1759,6 +1952,19 @@ export interface components {
         } & {
             [key: string]: unknown;
         };
+        /** GroupSelector */
+        GroupSelector: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "group";
+            /**
+             * Group Id
+             * Format: uuid
+             */
+            group_id: string;
+        };
         /** HTTPValidationError */
         HTTPValidationError: {
             /** Detail */
@@ -1781,6 +1987,19 @@ export interface components {
             identity_identifiers?: {
                 [key: string]: string;
             } | null;
+        };
+        /** MCPSelector */
+        MCPSelector: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "mcp_server";
+            /**
+             * Mcp Server Id
+             * Format: uuid
+             */
+            mcp_server_id: string;
         };
         /**
          * MCPServerConfig
@@ -2067,6 +2286,8 @@ export interface components {
             } | null;
             /** Cognition Engines */
             cognition_engines?: components["schemas"]["MasCognitionEngineItem"][] | null;
+            /** @description Opt-in coherent enforcement snapshot (include_policy_context=true); omitted by default. */
+            policy_context?: components["schemas"]["PolicyContextRead"] | null;
             /**
              * Created At
              * Format: date-time
@@ -2105,6 +2326,11 @@ export interface components {
             tools?: components["schemas"]["RuntimeTool"][];
             /** Topologies */
             topologies?: components["schemas"]["ProvidedTopology"][];
+            /**
+             * Agent Policy Groups
+             * @description Initial agent policy groups; members reference explicit agent_id values in this request. Create only.
+             */
+            agent_policy_groups?: components["schemas"]["AgentPolicyGroupWrite"][];
             /**
              * Name
              * @description Unique name within the workspace for the multi-agentic system
@@ -2234,6 +2460,203 @@ export interface components {
              * @description List of multi-agentic systems in the workspace
              */
             systems: components["schemas"]["MultiAgenticSystem"][];
+        };
+        /** PolicyAPIError */
+        PolicyAPIError: {
+            /** Detail */
+            detail: components["schemas"]["PolicyErrorDetail"] | {
+                [key: string]: unknown;
+            }[] | string;
+        };
+        /** PolicyAssignmentList */
+        PolicyAssignmentList: {
+            /** Assignments */
+            assignments: components["schemas"]["PolicyAssignmentRead"][];
+            /** Total */
+            total: number;
+        };
+        /** PolicyAssignmentRead */
+        PolicyAssignmentRead: {
+            /**
+             * Policy Id
+             * Format: uuid
+             */
+            policy_id: string;
+            /**
+             * Protocol
+             * @enum {string}
+             */
+            protocol: "a2a" | "mcp";
+            /** Source */
+            source: components["schemas"]["AnySelector"] | components["schemas"]["AgentSelector"] | components["schemas"]["GroupSelector"] | components["schemas"]["MCPSelector"];
+            /** Destination */
+            destination: components["schemas"]["AnySelector"] | components["schemas"]["AgentSelector"] | components["schemas"]["GroupSelector"] | components["schemas"]["MCPSelector"];
+            /**
+             * Coverage
+             * @default any
+             * @enum {string}
+             */
+            coverage: "any" | "request" | "response";
+            /**
+             * Enabled
+             * @default true
+             */
+            enabled: boolean;
+            /** Exception To Assignment Id */
+            exception_to_assignment_id?: string | null;
+            /** Id */
+            id: string;
+            /** Mas Id */
+            mas_id: string;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+            /** Created By */
+            created_by: string;
+            /** Updated By */
+            updated_by: string;
+        };
+        /** PolicyAssignmentWrite */
+        PolicyAssignmentWrite: {
+            /**
+             * Policy Id
+             * Format: uuid
+             */
+            policy_id: string;
+            /**
+             * Protocol
+             * @enum {string}
+             */
+            protocol: "a2a" | "mcp";
+            /** Source */
+            source: components["schemas"]["AnySelector"] | components["schemas"]["AgentSelector"] | components["schemas"]["GroupSelector"] | components["schemas"]["MCPSelector"];
+            /** Destination */
+            destination: components["schemas"]["AnySelector"] | components["schemas"]["AgentSelector"] | components["schemas"]["GroupSelector"] | components["schemas"]["MCPSelector"];
+            /**
+             * Coverage
+             * @default any
+             * @enum {string}
+             */
+            coverage: "any" | "request" | "response";
+            /**
+             * Enabled
+             * @default true
+             */
+            enabled: boolean;
+            /** Exception To Assignment Id */
+            exception_to_assignment_id?: string | null;
+        };
+        /**
+         * PolicyContextRead
+         * @description Versioned enforcement snapshot; definitions retain their exact REST shape.
+         */
+        PolicyContextRead: {
+            /**
+             * Schema Version
+             * @default 1
+             * @constant
+             */
+            schema_version: "1";
+            /** Mas Id */
+            mas_id: string;
+            /** Policies */
+            policies: components["schemas"]["PolicyRead"][];
+            /** Groups */
+            groups: components["schemas"]["AgentPolicyGroupRead"][];
+            /** Assignments */
+            assignments: components["schemas"]["PolicyAssignmentRead"][];
+        };
+        /** PolicyErrorDetail */
+        PolicyErrorDetail: {
+            /**
+             * Code
+             * @enum {string}
+             */
+            code: "invalid_policy_scope" | "policy_conflict" | "readonly_policy" | "policy_in_use" | "policy_configuration_in_use" | "dangling_references";
+            /** Message */
+            message: string;
+            /** References */
+            references?: {
+                [key: string]: unknown;
+            }[] | null;
+        };
+        /** PolicyList */
+        PolicyList: {
+            /** Policies */
+            policies: components["schemas"]["PolicyRead"][];
+            /** Total */
+            total: number;
+        };
+        /** PolicyRead */
+        PolicyRead: {
+            /**
+             * Schema Version
+             * @default 1
+             * @constant
+             */
+            schema_version: "1";
+            /** Name */
+            name: string;
+            /** Description */
+            description: string;
+            /**
+             * Effect
+             * @enum {string}
+             */
+            effect: "allow" | "deny";
+            /** Extensions */
+            extensions?: {
+                [key: string]: unknown;
+            };
+            /** Id */
+            id: string;
+            /** Workspace Id */
+            readonly workspace_id: string | null;
+            /** Readonly */
+            readonly readonly: boolean;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+            /** Created By */
+            created_by: string;
+            /** Updated By */
+            updated_by: string;
+        };
+        /** PolicyWrite */
+        PolicyWrite: {
+            /**
+             * Schema Version
+             * @default 1
+             * @constant
+             */
+            schema_version: "1";
+            /** Name */
+            name: string;
+            /** Description */
+            description: string;
+            /**
+             * Effect
+             * @enum {string}
+             */
+            effect: "allow" | "deny";
+            /** Extensions */
+            extensions?: {
+                [key: string]: unknown;
+            };
         };
         /** ProvidedTopology */
         ProvidedTopology: {
@@ -3137,13 +3560,13 @@ export interface operations {
                     "application/json": components["schemas"]["MultiAgenticSystemResponse"];
                 };
             };
-            /** @description Validation Error */
+            /** @description Validation or invalid onboarding group scope */
             422: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["PolicyAPIError"];
                 };
             };
         };
@@ -3185,7 +3608,9 @@ export interface operations {
     };
     get_multi_agentic_system_api_workspaces__workspace_id__multi_agentic_systems__mas_id__get: {
         parameters: {
-            query?: never;
+            query?: {
+                include_policy_context?: boolean;
+            };
             header?: never;
             path: {
                 workspace_id: string;
@@ -3240,13 +3665,13 @@ export interface operations {
                     "application/json": components["schemas"]["MultiAgenticSystem"];
                 };
             };
-            /** @description Validation Error */
+            /** @description Validation or dangling inventory references */
             422: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["PolicyAPIError"];
                 };
             };
         };
@@ -3668,6 +4093,894 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+        };
+    };
+    list_policies_api_policies_get: {
+        parameters: {
+            query?: {
+                limit?: number;
+                offset?: number;
+                workspace_id?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PolicyList"];
+                };
+            };
+            /** @description Permission denied */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Resource not found in the accessible scope */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PolicyAPIError"];
+                };
+            };
+            /** @description Read-only policy, dependency or uniqueness conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PolicyAPIError"];
+                };
+            };
+            /** @description Invalid payload, selector, membership or exception scope */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PolicyAPIError"];
+                };
+            };
+        };
+    };
+    create_policy_api_policies_post: {
+        parameters: {
+            query: {
+                workspace_id: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PolicyWrite"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PolicyRead"];
+                };
+            };
+            /** @description Permission denied */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Resource not found in the accessible scope */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PolicyAPIError"];
+                };
+            };
+            /** @description Read-only policy, dependency or uniqueness conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PolicyAPIError"];
+                };
+            };
+            /** @description Invalid payload, selector, membership or exception scope */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PolicyAPIError"];
+                };
+            };
+        };
+    };
+    get_policy_api_policies__policy_id__get: {
+        parameters: {
+            query?: {
+                workspace_id?: string | null;
+            };
+            header?: never;
+            path: {
+                policy_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PolicyRead"];
+                };
+            };
+            /** @description Permission denied */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Resource not found in the accessible scope */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PolicyAPIError"];
+                };
+            };
+            /** @description Read-only policy, dependency or uniqueness conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PolicyAPIError"];
+                };
+            };
+            /** @description Invalid payload, selector, membership or exception scope */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PolicyAPIError"];
+                };
+            };
+        };
+    };
+    replace_policy_api_policies__policy_id__put: {
+        parameters: {
+            query: {
+                workspace_id: string;
+            };
+            header?: never;
+            path: {
+                policy_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PolicyWrite"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PolicyRead"];
+                };
+            };
+            /** @description Permission denied */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Resource not found in the accessible scope */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PolicyAPIError"];
+                };
+            };
+            /** @description Read-only policy, dependency or uniqueness conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PolicyAPIError"];
+                };
+            };
+            /** @description Invalid payload, selector, membership or exception scope */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PolicyAPIError"];
+                };
+            };
+        };
+    };
+    delete_policy_api_policies__policy_id__delete: {
+        parameters: {
+            query: {
+                workspace_id: string;
+            };
+            header?: never;
+            path: {
+                policy_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Permission denied */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Resource not found in the accessible scope */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PolicyAPIError"];
+                };
+            };
+            /** @description Read-only policy, dependency or uniqueness conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PolicyAPIError"];
+                };
+            };
+            /** @description Invalid payload, selector, membership or exception scope */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PolicyAPIError"];
+                };
+            };
+        };
+    };
+    list_groups_api_workspaces__workspace_id__multi_agentic_systems__mas_id__agent_policy_groups_get: {
+        parameters: {
+            query?: {
+                limit?: number;
+                offset?: number;
+            };
+            header?: never;
+            path: {
+                workspace_id: string;
+                mas_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgentPolicyGroupList"];
+                };
+            };
+            /** @description Permission denied */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Resource not found in the accessible scope */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PolicyAPIError"];
+                };
+            };
+            /** @description Read-only policy, dependency or uniqueness conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PolicyAPIError"];
+                };
+            };
+            /** @description Invalid payload, selector, membership or exception scope */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PolicyAPIError"];
+                };
+            };
+        };
+    };
+    create_agent_policy_group_api_workspaces__workspace_id__multi_agentic_systems__mas_id__agent_policy_groups_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspace_id: string;
+                mas_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AgentPolicyGroupWrite"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgentPolicyGroupRead"];
+                };
+            };
+            /** @description Permission denied */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Resource not found in the accessible scope */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PolicyAPIError"];
+                };
+            };
+            /** @description Read-only policy, dependency or uniqueness conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PolicyAPIError"];
+                };
+            };
+            /** @description Invalid payload, selector, membership or exception scope */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PolicyAPIError"];
+                };
+            };
+        };
+    };
+    get_agent_policy_group_api_workspaces__workspace_id__multi_agentic_systems__mas_id__agent_policy_groups__group_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspace_id: string;
+                mas_id: string;
+                group_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgentPolicyGroupRead"];
+                };
+            };
+            /** @description Permission denied */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Resource not found in the accessible scope */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PolicyAPIError"];
+                };
+            };
+            /** @description Read-only policy, dependency or uniqueness conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PolicyAPIError"];
+                };
+            };
+            /** @description Invalid payload, selector, membership or exception scope */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PolicyAPIError"];
+                };
+            };
+        };
+    };
+    replace_agent_policy_group_api_workspaces__workspace_id__multi_agentic_systems__mas_id__agent_policy_groups__group_id__put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspace_id: string;
+                mas_id: string;
+                group_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AgentPolicyGroupWrite"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgentPolicyGroupRead"];
+                };
+            };
+            /** @description Permission denied */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Resource not found in the accessible scope */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PolicyAPIError"];
+                };
+            };
+            /** @description Read-only policy, dependency or uniqueness conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PolicyAPIError"];
+                };
+            };
+            /** @description Invalid payload, selector, membership or exception scope */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PolicyAPIError"];
+                };
+            };
+        };
+    };
+    delete_agent_policy_group_api_workspaces__workspace_id__multi_agentic_systems__mas_id__agent_policy_groups__group_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspace_id: string;
+                mas_id: string;
+                group_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Permission denied */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Resource not found in the accessible scope */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PolicyAPIError"];
+                };
+            };
+            /** @description Read-only policy, dependency or uniqueness conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PolicyAPIError"];
+                };
+            };
+            /** @description Invalid payload, selector, membership or exception scope */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PolicyAPIError"];
+                };
+            };
+        };
+    };
+    list_assignments_api_workspaces__workspace_id__multi_agentic_systems__mas_id__policy_assignments_get: {
+        parameters: {
+            query?: {
+                limit?: number;
+                offset?: number;
+            };
+            header?: never;
+            path: {
+                workspace_id: string;
+                mas_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PolicyAssignmentList"];
+                };
+            };
+            /** @description Permission denied */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Resource not found in the accessible scope */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PolicyAPIError"];
+                };
+            };
+            /** @description Read-only policy, dependency or uniqueness conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PolicyAPIError"];
+                };
+            };
+            /** @description Invalid payload, selector, membership or exception scope */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PolicyAPIError"];
+                };
+            };
+        };
+    };
+    create_policy_assignment_api_workspaces__workspace_id__multi_agentic_systems__mas_id__policy_assignments_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspace_id: string;
+                mas_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PolicyAssignmentWrite"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PolicyAssignmentRead"];
+                };
+            };
+            /** @description Permission denied */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Resource not found in the accessible scope */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PolicyAPIError"];
+                };
+            };
+            /** @description Read-only policy, dependency or uniqueness conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PolicyAPIError"];
+                };
+            };
+            /** @description Invalid payload, selector, membership or exception scope */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PolicyAPIError"];
+                };
+            };
+        };
+    };
+    get_policy_assignment_api_workspaces__workspace_id__multi_agentic_systems__mas_id__policy_assignments__assignment_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspace_id: string;
+                mas_id: string;
+                assignment_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PolicyAssignmentRead"];
+                };
+            };
+            /** @description Permission denied */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Resource not found in the accessible scope */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PolicyAPIError"];
+                };
+            };
+            /** @description Read-only policy, dependency or uniqueness conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PolicyAPIError"];
+                };
+            };
+            /** @description Invalid payload, selector, membership or exception scope */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PolicyAPIError"];
+                };
+            };
+        };
+    };
+    replace_policy_assignment_api_workspaces__workspace_id__multi_agentic_systems__mas_id__policy_assignments__assignment_id__put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspace_id: string;
+                mas_id: string;
+                assignment_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PolicyAssignmentWrite"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PolicyAssignmentRead"];
+                };
+            };
+            /** @description Permission denied */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Resource not found in the accessible scope */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PolicyAPIError"];
+                };
+            };
+            /** @description Read-only policy, dependency or uniqueness conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PolicyAPIError"];
+                };
+            };
+            /** @description Invalid payload, selector, membership or exception scope */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PolicyAPIError"];
+                };
+            };
+        };
+    };
+    delete_policy_assignment_api_workspaces__workspace_id__multi_agentic_systems__mas_id__policy_assignments__assignment_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspace_id: string;
+                mas_id: string;
+                assignment_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Permission denied */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Resource not found in the accessible scope */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PolicyAPIError"];
+                };
+            };
+            /** @description Read-only policy, dependency or uniqueness conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PolicyAPIError"];
+                };
+            };
+            /** @description Invalid payload, selector, membership or exception scope */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PolicyAPIError"];
+                };
             };
         };
     };

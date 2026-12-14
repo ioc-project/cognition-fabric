@@ -12,6 +12,7 @@ import (
 	"unicode/utf8"
 
 	cev1 "github.com/ioc-project/cognition-fabric/api/ce/v1"
+	"github.com/ioc-project/cognition-fabric/cfn/pkg/policy"
 	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/types/known/structpb"
 )
@@ -23,7 +24,11 @@ const (
 	MaxChecks          = 50
 	MaxCheckIDBytes    = 128
 	MaxCEResponseBytes = 16 * 1024
+	// Covers 128 filtering snapshots with two maximum-length escaped selectors.
+	MaxPolicySelectionBytes = 512 * 1024
 
+	FailurePolicyContext         = "POLICY_CONTEXT_INVALID"
+	FailurePolicyPreparation     = "POLICY_PREPARATION_FAILED"
 	FailureInvalidRequest        = "INVALID_REQUEST"
 	FailureConfiguration         = "CFN_CONFIGURATION_ERROR"
 	FailureMASNotFound           = "MAS_NOT_FOUND"
@@ -39,6 +44,7 @@ const (
 
 // DispositionInformation is CFN's payload, not a schema imposed on other producers.
 type DispositionInformation struct {
+	PolicySelection    *PolicySelection   `json:"policy_selection,omitempty"`
 	Action             string             `json:"action"`
 	MASID              string             `json:"mas_id"`
 	SourceAgentID      string             `json:"source_agent_id"`
@@ -236,4 +242,77 @@ func (d *DispositionInformation) markTruncated(field string) {
 		}
 	}
 	d.TruncatedFields = append(d.TruncatedFields, field)
+}
+
+// PolicySelection preserves the selected applications' filtering scope at the
+// time of evaluation. Its separate budget excludes policy bodies and memberships.
+type PolicySelection struct {
+	SchemaVersion string              `json:"schema_version"`
+	Status        string              `json:"status"`
+	Policies      []PolicyApplication `json:"policies"`
+}
+type PolicyApplication struct {
+	Source       policy.SelectorSnapshot `json:"source"`
+	Destination  policy.SelectorSnapshot `json:"destination"`
+	Protocol     string                  `json:"protocol"`
+	Coverage     string                  `json:"coverage"`
+	AssignmentID string                  `json:"assignment_id"`
+	PolicyID     string                  `json:"policy_id"`
+	Exceptions   []PolicyApplication     `json:"exceptions,omitempty"`
+}
+
+func (d *DispositionInformation) CapturePolicySelection(selection *cev1.PolicySelection, lookup func(string) (policy.AssignmentScope, bool)) error {
+	if selection == nil || selection.SchemaVersion != "1" {
+		return errors.New("invalid policy selection")
+	}
+	switch selection.Status {
+	case "matched", "none", "protocol_unresolved":
+	default:
+		return errors.New("invalid policy selection status")
+	}
+	summary := &PolicySelection{SchemaVersion: selection.SchemaVersion, Status: selection.Status, Policies: []PolicyApplication{}}
+	count := 0
+	var capture func(*cev1.PolicyApplication, int, string) (PolicyApplication, error)
+	capture = func(application *cev1.PolicyApplication, depth int, parentID string) (PolicyApplication, error) {
+		count++
+		if application == nil || depth > 1 || count > policy.MaxAssignments {
+			return PolicyApplication{}, errors.New("invalid policy selection bounds")
+		}
+		policyID := application.GetPolicy().GetFields()["id"].GetStringValue()
+		if len(application.AssignmentId) != 36 || len(policyID) != 36 {
+			return PolicyApplication{}, errors.New("invalid policy selection identifiers")
+		}
+		if lookup == nil {
+			return PolicyApplication{}, errors.New("missing assignment scope lookup")
+		}
+		scope, ok := lookup(application.AssignmentId)
+		if !ok || scope.PolicyID != policyID || scope.ParentID != parentID || scope.Coverage != application.Coverage || (scope.Protocol != "a2a" && scope.Protocol != "mcp") {
+			return PolicyApplication{}, errors.New("selected application does not match assignment snapshot")
+		}
+		result := PolicyApplication{AssignmentID: application.AssignmentId, PolicyID: policyID, Source: scope.Source, Destination: scope.Destination, Protocol: scope.Protocol, Coverage: scope.Coverage}
+		for _, child := range application.Exceptions {
+			value, err := capture(child, depth+1, application.AssignmentId)
+			if err != nil {
+				return PolicyApplication{}, err
+			}
+			result.Exceptions = append(result.Exceptions, value)
+		}
+		return result, nil
+	}
+	for _, application := range selection.Policies {
+		value, err := capture(application, 0, "")
+		if err != nil {
+			return err
+		}
+		summary.Policies = append(summary.Policies, value)
+	}
+	if (selection.Status == "matched") != (len(summary.Policies) > 0) {
+		return errors.New("inconsistent policy selection status")
+	}
+	encoded, err := json.Marshal(summary)
+	if err != nil || len(encoded) > MaxPolicySelectionBytes {
+		return errors.New("policy selection audit exceeds size limit")
+	}
+	d.PolicySelection = summary
+	return nil
 }

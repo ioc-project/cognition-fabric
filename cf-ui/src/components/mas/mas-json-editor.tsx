@@ -12,18 +12,22 @@ import {Switch} from '@/components/ui/switch';
 import {JsonEditor} from '@/components/ui/json-editor';
 import {CollapsibleJsonField} from './collapsible-json-field';
 
-export function MASInputMode({mode, onChange, disabled}: {mode: 'form' | 'json'; onChange: (mode: 'form' | 'json') => void; disabled?: boolean}) {
+export function MASInputMode({
+  mode,
+  onChange,
+  disabled,
+  label = 'Edit full JSON request'
+}: {
+  mode: 'form' | 'json';
+  onChange: (mode: 'form' | 'json') => void;
+  disabled?: boolean;
+  label?: string;
+}) {
   const id = useId();
   return (
     <div className="flex items-center gap-2 text-sm">
       <span>Form</span>
-      <Switch
-        id={id}
-        aria-label="Edit full JSON request"
-        checked={mode === 'json'}
-        onCheckedChange={(json) => onChange(json ? 'json' : 'form')}
-        disabled={disabled}
-      />
+      <Switch id={id} aria-label={label} checked={mode === 'json'} onCheckedChange={(json) => onChange(json ? 'json' : 'form')} disabled={disabled} />
       <label htmlFor={id} className="cursor-pointer">
         JSON
       </label>

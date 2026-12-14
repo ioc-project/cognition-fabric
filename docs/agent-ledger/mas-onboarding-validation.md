@@ -132,3 +132,23 @@ selection: no hidden nodes and no missing edges after initial layout settles.
 Evidence: [graph view](../../cf-ui/src/components/mas/mas-topology.tsx),
 [source/model tests](../../cf-ui/tests/mas-topology.test.mjs), and
 [the UI guidance](../../cf-ui/README.md#mas-metadata-onboarding).
+
+## Policy configuration boundaries
+
+Policy-only CRUD owns its resource timestamps and must not advance MAS
+`updated_at`. CFN publishes that value as `last_updated_on` and uses it to send
+CE lifecycle notifications; an unrelated later config regeneration must not
+announce a delayed policy-only change. The existing MAS row lock serializes
+policy/group/assignment writes without a timestamp update.
+
+Policy references require inventory-removal preflight before destructive agent
+or MCP synchronization and its intermediate flushes. Post-flush final-state
+validation alone is too late. Keep the bounded, lossless JSON restrictions on
+the policy definition contract; existing opaque MAS/native snapshots retain
+their separate compatibility rules, including large integer values.
+
+Evidence: [policy service](../../cf-mgmt/src/server/services/policy.py),
+[CFN notifications](../../cfn/pkg/app/notification.go),
+[policy contract](../../api/mgmt/docs/POLICIES.md), and
+[policy regressions](../../cf-mgmt/tests/test_policy_management.py).
+Revisit freshness signaling only with an explicit runtime delivery design change.

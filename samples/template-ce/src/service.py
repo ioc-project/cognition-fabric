@@ -8,6 +8,7 @@ Implements the ioc.ce.v1.CognitionEngine service.
 """
 import asyncio
 import logging
+import json
 import os
 from concurrent import futures
 from datetime import datetime, timezone
@@ -70,6 +71,27 @@ class CognitionEngineServicer(ce_pb2_grpc.CognitionEngineServicer):
                 f"trace_id={request.trace_id} span_id={request.span_id} session_id={request.session_id} "
                 f"application_id={request.application_id}"
             )
+
+            # Receipt evidence contains selected identifiers, never policy contents.
+            if request.HasField("policy_selection"):
+                def identifiers(application):
+                    policy_id = application.policy.fields.get("id")
+                    return {
+                        "assignment_id": application.assignment_id,
+                        "policy_id": policy_id.string_value if policy_id is not None else "",
+                        "exceptions": [identifiers(child) for child in application.exceptions],
+                    }
+                selection = request.policy_selection
+                logger.info("[Evaluate] Policy selection: %s", json.dumps({
+                    "schema_version": selection.schema_version,
+                    "status": selection.status,
+                    "policies": [identifiers(item) for item in selection.policies],
+                    "trace_id": request.trace_id,
+                    "span_id": request.span_id,
+                }, ensure_ascii=True))
+            else:
+                logger.info("[Evaluate] Policy selection: legacy_absent trace_id=%s span_id=%s",
+                            request.trace_id, request.span_id)
 
             # 1. Read prior findings from Cognition Store
             client = get_cognition_store_client()

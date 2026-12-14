@@ -42,13 +42,13 @@ func TestGetDispositionProtocolInference(t *testing.T) {
 		{name: "legacy alias MCP", alias: serverID, wantProtocol: cev1.InteractionProtocol_INTERACTION_PROTOCOL_MCP, wantAudit: "mcp"},
 		{name: "unknown or other MAS destination", destination: "another-mas-agent"},
 		{name: "LLM literal", destination: "llm"},
-		{name: "missing inventory", destination: "agent-target", missingInventory: true},
-		{name: "malformed inventory after match", destination: "agent-target", badInventory: true},
+		{name: "missing inventory", destination: "agent-target", missingInventory: true, wantCode: codes.Internal},
+		{name: "malformed inventory after match", destination: "agent-target", badInventory: true, wantCode: codes.Internal},
 		{name: "ambiguous destination", destination: "agent-target", ambiguous: true},
 		{name: "explicit LLM wins", destination: "agent-target", protocol: 1, wantProtocol: cev1.InteractionProtocol_INTERACTION_PROTOCOL_LLM, wantAudit: "llm"},
 		{name: "explicit A2A wins", destination: serverID, protocol: 2, wantProtocol: cev1.InteractionProtocol_INTERACTION_PROTOCOL_A2A, wantAudit: "a2a"},
 		{name: "explicit MCP wins", destination: "agent-target", protocol: 3, wantProtocol: cev1.InteractionProtocol_INTERACTION_PROTOCOL_MCP, wantAudit: "mcp"},
-		{name: "explicit protocol ignores bad inventory", destination: "agent-target", protocol: 2, badInventory: true, wantProtocol: cev1.InteractionProtocol_INTERACTION_PROTOCOL_A2A, wantAudit: "a2a"},
+		{name: "explicit protocol rejects invalid policy inventory", destination: "agent-target", protocol: 2, badInventory: true, wantCode: codes.Internal, wantProtocol: cev1.InteractionProtocol_INTERACTION_PROTOCOL_A2A, wantAudit: "a2a"},
 		{name: "unknown enum is not inferred", destination: "agent-target", protocol: 99},
 		{name: "negative enum is not inferred", destination: serverID, protocol: -1},
 		{name: "inferred protocol before CE eligibility failure", destination: "agent-target", disabled: true, wantAudit: "a2a", wantCode: codes.Unavailable},
@@ -68,17 +68,17 @@ func TestGetDispositionProtocolInference(t *testing.T) {
 			defer closeCE()
 			mas := map[string]any{
 				"id": "mas-123", "workspace_id": "ws-test-123",
-				"agents":      []map[string]any{{"agent_id": "agent-target", "cf_agent_id": "storage-id"}},
+				"agents":      []map[string]any{{"agent_id": "agent-target", "cf_agent_id": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"}},
 				"mcp_servers": []map[string]any{{"id": serverID}},
 				"cognition_engines": []map[string]any{{
 					"ce_id": "test-ce", "ce_type": "CASA", "enabled": !tc.disabled, "status": "online", "enforcing_url": addr,
 				}},
 			}
 			if tc.badInventory {
-				mas["agents"] = []map[string]any{{"agent_id": "agent-target"}, {"agent_id": 42}}
+				mas["agents"] = []map[string]any{{"agent_id": "agent-target", "cf_agent_id": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"}, {"agent_id": 42, "cf_agent_id": "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"}}
 			}
 			if tc.missingInventory {
-				delete(mas, "mcp_servers")
+				mas["mcp_servers"] = nil
 			}
 			if tc.ambiguous {
 				mas["mcp_servers"] = []map[string]any{{"id": "agent-target"}}
@@ -165,7 +165,7 @@ func TestAppendAuditPreservesProducerProtocol(t *testing.T) {
 	record.DestinationAgentId = "agent-target"
 	mas := map[string]any{
 		"id": record.MasId, "workspace_id": "ws-test-123",
-		"agents": []map[string]any{{"agent_id": "agent-target"}}, "mcp_servers": []any{},
+		"agents": []map[string]any{{"agent_id": "agent-target", "cf_agent_id": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"}}, "mcp_servers": []any{},
 	}
 	var paths []string
 	cleanup, _ := setupTestEnvRecording(t, mas, &paths)
