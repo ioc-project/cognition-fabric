@@ -326,12 +326,17 @@ tasks:
           printf '%s\n' "kind cluster $name does not exist"
         fi
 
+  helm:deps:
+    desc: Fetch the published ioc-scale-db chart that cognition-fabric depends on
+    cmds:
+      - helm dependency update deploy/helm/cognition-fabric
+
   helm:lint:
     desc: Lint the CF Helm charts
     cmds:
-      - diff -q deploy/scripts/init-multi-db.sh deploy/helm/cognition-fabric/charts/ioc-scale-db/files/init-multi-db.sh
-      - diff -q deploy/scripts/ensure-databases.sh deploy/helm/cognition-fabric/charts/ioc-scale-db/files/ensure-databases.sh
-      - helm lint deploy/helm/cognition-fabric/charts/ioc-scale-db -f deploy/helm/ci/ioc-scale-db.yaml
+      - task: helm:deps
+      - test -L deploy/helm/ioc-scale-db/files/init-multi-db.sh -a -L deploy/helm/ioc-scale-db/files/ensure-databases.sh
+      - helm lint deploy/helm/ioc-scale-db -f deploy/helm/ci/ioc-scale-db.yaml
       - helm lint deploy/helm/cognition-fabric/charts/cf-mgmt -f deploy/helm/ci/cf-mgmt.yaml
       - helm lint deploy/helm/cognition-fabric/charts/cfn -f deploy/helm/ci/cfn.yaml
       - helm lint deploy/helm/cognition-fabric/charts/cf-ui -f deploy/helm/ci/cf-ui.yaml
@@ -352,7 +357,7 @@ tasks:
         if [ "$tag" = latest ]; then
           pull_policy=Always
         fi
-        helm upgrade --install "${HELM_DB_RELEASE:-ioc-scale-db}" deploy/helm/cognition-fabric/charts/ioc-scale-db \
+        helm upgrade --install "${HELM_DB_RELEASE:-ioc-scale-db}" deploy/helm/ioc-scale-db \
           --namespace "${HELM_NAMESPACE:-default}" \
           --create-namespace \
           --wait \
@@ -490,6 +495,7 @@ tasks:
   helm:up:
     desc: Install db, Management, CFN, and UI as one Helm release
     cmds:
+      - task: helm:deps
       - |
         set -e
         if [ -z "${IOC_SCALE_DB_USER:-}" ] || [ -z "${IOC_SCALE_DB_PASSWORD:-}" ]; then

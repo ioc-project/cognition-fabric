@@ -11,17 +11,17 @@ appVersion: "1.0.0"
 dependencies:
   - name: ioc-scale-db
     version: 0.1.0
-    repository: "file://charts/ioc-scale-db"
+    repository: "oci://ghcr.io/ioc-project/charts"
     condition: ioc-scale-db.enabled
   - name: cf-mgmt
     version: 0.1.0
-    repository: "file://charts/cf-mgmt"
+    repository: ""
     condition: cf-mgmt.enabled
   - name: cfn
     version: 0.1.0
-    repository: "file://charts/cfn"
+    repository: ""
     condition: cfn.enabled
   - name: cf-ui
     version: 0.1.0
-    repository: "file://charts/cf-ui"
+    repository: ""
     condition: cf-ui.enabled

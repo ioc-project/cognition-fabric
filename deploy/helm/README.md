@@ -22,14 +22,29 @@ deploy/helm/
   README.md                  # operator guide (this file)
   cognition-fabric/          # parent chart (`task helm:up`)
     README.md
-    charts/ioc-scale-db/
     charts/cf-mgmt/
     charts/cfn/
     charts/cf-ui/
+  ioc-scale-db/              # its own chart; the parent depends on the published one
   template-ce/               # sample CE; not part of helm:up
     README.md
   ci/                        # lint/template fixtures (not packaged)
 ```
+
+`ioc-scale-db/` is its own chart, released separately, and `cognition-fabric`
+depends on the **published** chart (`oci://ghcr.io/ioc-project/charts`) at an
+exact version. `task helm:lint` and `task helm:up` run `task helm:deps`
+(`helm dependency update deploy/helm/cognition-fabric`) to download it into the
+git-ignored `charts/*.tgz`, so they need network access and that version in the
+registry. To try a local change to `ioc-scale-db`, install it directly with
+`task helm:db:up`, which uses the source directory. The other three subcharts
+stay unpacked in `cognition-fabric/charts/` with an empty `repository:`.
+
+The two files in `ioc-scale-db/files/` are symlinks to `deploy/scripts/`, which
+Compose also mounts. Edit the scripts, not the links. `helm package` inlines
+them, so published charts contain real files. On Windows, clone with
+`git config core.symlinks true` (and symlink permission), or the links check
+out as plain text files and the chart breaks.
 
 `task helm:up` installs the parent chart as one release in
 `${HELM_NAMESPACE:-default}`. Per-chart tasks (`helm:db:up`, `helm:mgmt:up`,
@@ -50,6 +65,8 @@ ClusterIP `template-ce`.
 - A kube-context (Docker Desktop Kubernetes, [kind](https://kind.sigs.k8s.io/docs/user/quick-start/#installation),
   or k3d). For kind, install the CLI (**v0.33.0 or newer**; required for
   `kindest/node:v1.37.0`) and run `task cluster:up`.
+- Network access to `ghcr.io/ioc-project/charts` for the parent chart's
+  `ioc-scale-db` dependency (`task helm:deps`)
 - Published image access (`ghcr.io/ioc-project/ioc-scale-db`,
   `ioc-scale-cf-mgmt-svc`, `ioc-scale-cfn-svc`, `ioc-scale-cf-ui`, and
   `ioc-scale-cf-demo-ce/template-ce` for the optional Template CE chart),
@@ -305,3 +322,12 @@ charts so they are not packaged). CI job `helm` in
 `.github/workflows/ci.yaml` runs the same lints plus `helm template` and
 fail-closed checks (Helm 3.18.4). It does not stand up a cluster or pull
 images.
+
+## Releases
+
+A `helm/cognition-fabric/vX.Y.Z`, `helm/ioc-scale-db/vX.Y.Z` or
+`helm/template-ce/vX.Y.Z` tag publishes that chart to
+`oci://ghcr.io/ioc-project/charts`. The charts are versioned independently:
+bump `version` in the chart's `Chart.yaml` first. Release `ioc-scale-db` before
+the parent, which depends on the published chart. See
+[Helm chart releases](../../docs/releases.md#helm-chart-releases).

@@ -76,7 +76,8 @@ Helm charts live in [`helm/`](helm/README.md). `task cluster:up` creates a kind
 cluster with the host-native `kindest/node` image (it ignores Compose
 `DOCKER_DEFAULT_PLATFORM`); `task cluster:down` deletes it. Skip `cluster:up` if you already use
 Docker Desktop Kubernetes or another cluster. `task helm:up` installs
-`ioc-scale-db`, `cf-mgmt`, `cfn`, and `cf-ui` as one Helm release. Optional
+`ioc-scale-db`, `cf-mgmt`, `cfn`, and `cf-ui` as one Helm release (it first
+downloads the `ioc-scale-db` chart from `ghcr.io`, so it needs network access). Optional
 `task helm:template-ce:up` installs the sample Template CE as a separate
 release. SCOPE is a separate Helm chart
 ([ioc-project/scope](https://github.com/ioc-project/scope/tree/main/deploy/k8s/charts/scope)),

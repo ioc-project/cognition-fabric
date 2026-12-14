@@ -1,0 +1,186 @@
+# Copyright 2026 Cisco Systems, Inc. and its affiliates
+#
+# SPDX-License-Identifier: Apache-2.0
+
+name: Release Helm charts
+
+on:
+  # A helm/<chart>/vX.Y.Z tag publishes that chart. Each chart is versioned
+  # independently. A tag handles only its own chart. Pull requests and manual
+  # runs lint and package all charts without publishing (dry run).
+  #
+  # Release ioc-scale-db first: cognition-fabric depends on the published
+  # ioc-scale-db chart, so its tag fails until that version is in the registry.
+  push:
+    tags:
+      - 'helm/cognition-fabric/v*'
+      - 'helm/ioc-scale-db/v*'
+      - 'helm/template-ce/v*'
+  pull_request:
+    branches: [main]
+    paths:
+      - 'deploy/helm/**'
+      - 'deploy/scripts/init-multi-db.sh'
+      - 'deploy/scripts/ensure-databases.sh'
+      - '.github/workflows/release-helm-charts.yaml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  HELM_DIR: deploy/helm
+  OCI_REGISTRY: ghcr.io
+  OCI_REPO: ghcr.io/ioc-project/charts
+
+jobs:
+  package:
+    name: Lint and package charts
+    runs-on: ubuntu-latest
+    outputs:
+      chart: ${{ steps.target.outputs.chart }}
+      version: ${{ steps.target.outputs.version }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: azure/setup-helm@1a275c3b69536ee54be43f2070a358922e12c8d4 # v4.3.1
+        with:
+          version: v3.18.4
+
+      # The tag names the chart and its version: helm/<chart>/vX.Y.Z.
+      - name: Resolve release target and verify chart version
+        id: target
+        if: github.event_name == 'push' && github.ref_type == 'tag'
+        run: |
+          TAG="${GITHUB_REF_NAME#helm/}"
+          CHART="${TAG%/v*}"
+          VERSION="${TAG##*/v}"
+          case "$CHART" in
+            cognition-fabric|ioc-scale-db|template-ce) ;;
+            *)
+              echo "::error::Tag '$GITHUB_REF_NAME' must be helm/cognition-fabric/vX.Y.Z, helm/ioc-scale-db/vX.Y.Z or helm/template-ce/vX.Y.Z."
+              exit 1
+              ;;
+          esac
+          if [[ "$TAG" != "$CHART/v$VERSION" || ! "$VERSION" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-[0-9A-Za-z.-]+)?$ ]]; then
+            echo "::error::Tag '$GITHUB_REF_NAME' must be helm/$CHART/vX.Y.Z[-prerelease]."
+            exit 1
+          fi
+          ACTUAL=$(helm show chart "$HELM_DIR/$CHART" | awk '/^version:/ {gsub(/"/, "", $2); print $2}')
+          if [[ "$ACTUAL" != "$VERSION" ]]; then
+            echo "::error::Chart '$CHART' is version '$ACTUAL' but tag '$GITHUB_REF_NAME' expects '$VERSION'. Bump Chart.yaml before tagging."
+            exit 1
+          fi
+          echo "chart=$CHART" >> "$GITHUB_OUTPUT"
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+
+      # A tag handles only its own chart; dry runs cover all of them.
+      - name: Select charts
+        env:
+          CHART: ${{ steps.target.outputs.chart }}
+        run: echo "CHARTS=${CHART:-cognition-fabric ioc-scale-db template-ce}" >> "$GITHUB_ENV"
+
+      # cognition-fabric depends on the published ioc-scale-db chart, which
+      # helm dependency update downloads from the registry. Its cf-mgmt, cfn and
+      # cf-ui subcharts are unpacked in charts/ and ship inside its package.
+      - name: Lint charts
+        run: |
+          # The DB scripts are symlinks to deploy/scripts; helm package inlines them.
+          test -L "$HELM_DIR/ioc-scale-db/files/init-multi-db.sh" -a -L "$HELM_DIR/ioc-scale-db/files/ensure-databases.sh"
+          for chart in $CHARTS; do
+            if [[ "$chart" == cognition-fabric ]]; then
+              helm dependency update "$HELM_DIR/$chart"
+            fi
+            helm lint "$HELM_DIR/$chart" -f "$HELM_DIR/ci/$chart.yaml"
+          done
+
+      - name: Package charts
+        run: |
+          paths=()
+          for chart in $CHARTS; do paths+=("$HELM_DIR/$chart"); done
+          helm package "${paths[@]}" --destination dist
+
+      # Render the packages, not the sources, to prove the embedded subcharts resolve.
+      - name: Render packaged charts
+        run: |
+          for chart in $CHARTS; do
+            helm template "$chart" dist/"$chart"-[0-9]*.tgz -f "$HELM_DIR/ci/$chart.yaml" > /dev/null
+          done
+
+      - name: Summary
+        if: always()
+        run: |
+          {
+            echo "## Helm chart packages"
+            echo ""
+            echo "- **Ref**: \`${GITHUB_REF_NAME}\`"
+            echo "- **Published**: ${{ github.event_name == 'push' && github.ref_type == 'tag' && 'pending the publish job' || 'no (dry run)' }}"
+            echo "- **Registry**: \`oci://${OCI_REPO}\`"
+            echo ""
+            ls -lh dist/ 2>/dev/null || true
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  publish:
+    name: Publish charts
+    needs: [package]
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write # create the GitHub release
+      packages: write # push charts to GHCR
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: azure/setup-helm@1a275c3b69536ee54be43f2070a358922e12c8d4 # v4.3.1
+        with:
+          version: v3.18.4
+
+      - name: Log in to GHCR
+        env:
+          REGISTRY_USER: ${{ github.actor }}
+          REGISTRY_PASSWORD: ${{ secrets.GITHUB_TOKEN }}
+        run: echo "$REGISTRY_PASSWORD" | helm registry login "$OCI_REGISTRY" -u "$REGISTRY_USER" --password-stdin
+
+      # --dependency-update downloads the published ioc-scale-db chart for
+      # cognition-fabric. It does nothing for charts without dependencies.
+      - name: Package chart
+        env:
+          CHART: ${{ needs.package.outputs.chart }}
+        run: helm package "$HELM_DIR/$CHART" --dependency-update --destination dist
+
+      - name: Push chart
+        run: helm push dist/*.tgz "oci://$OCI_REPO"
+
+      - name: Create GitHub release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          CHART: ${{ needs.package.outputs.chart }}
+          VERSION: ${{ needs.package.outputs.version }}
+        run: |
+          PRERELEASE=()
+          if [[ "$VERSION" == *-* ]]; then
+            PRERELEASE=(--prerelease)
+          fi
+          # A rerun after a partial failure must not fail on the existing release.
+          if gh release view "$GITHUB_REF_NAME" > /dev/null 2>&1; then
+            gh release upload "$GITHUB_REF_NAME" dist/*.tgz --clobber
+          else
+            gh release create "$GITHUB_REF_NAME" dist/*.tgz \
+              --title "Helm chart $CHART $VERSION" \
+              --generate-notes \
+              --latest=false \
+              "${PRERELEASE[@]}"
+          fi
+
+      - name: Summary
+        env:
+          CHART: ${{ needs.package.outputs.chart }}
+          VERSION: ${{ needs.package.outputs.version }}
+        run: |
+          {
+            echo "## Published Helm chart"
+            echo ""
+            echo "- \`oci://${OCI_REPO}/${CHART}\` version \`${VERSION}\`"
+          } >> "$GITHUB_STEP_SUMMARY"

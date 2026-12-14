@@ -14,9 +14,15 @@ run `task helm:db:up` / `helm:mgmt:up` / `helm:cfn:up` / `helm:ui:up` in the
 same namespace (`fullnameOverride` would collide). Those tasks are for
 hybrid or partial installs.
 
+The `ioc-scale-db` subchart is downloaded from the registry
+(`oci://ghcr.io/ioc-project/charts`) at the version in `Chart.yaml`, which must
+already be published. `task helm:up` fetches it; with plain Helm run
+`helm dependency update` first.
+
 Equivalent Helm (pass secrets; do not commit them):
 
 ```bash
+helm dependency update deploy/helm/cognition-fabric
 helm upgrade --install cognition-fabric deploy/helm/cognition-fabric \
   --namespace default --create-namespace --wait --timeout 10m \
   --set-string ioc-scale-db.auth.username="$IOC_SCALE_DB_USER" \

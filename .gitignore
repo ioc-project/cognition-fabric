@@ -18,3 +18,7 @@
 **/coverage.html
 **/*.out
 .DS_Store
+
+# Helm: ioc-scale-db is fetched from the registry by `helm dependency update`
+/deploy/helm/cognition-fabric/charts/*.tgz
+/deploy/helm/cognition-fabric/Chart.lock

@@ -1,0 +1,1 @@
+../../../scripts/ensure-databases.sh
