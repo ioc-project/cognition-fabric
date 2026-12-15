@@ -1,0 +1,100 @@
+# Copyright 2026 Cisco Systems, Inc. and its affiliates
+#
+# SPDX-License-Identifier: Apache-2.0
+
+version: '3'
+vars:
+  _taskfile:
+    sh: cat Taskfile.yml
+  _versions:
+    sh: cat versions.yaml
+  _catalogue:
+    sh: cat components.yaml
+tasks:
+  up:
+    desc: Start the selected published components
+    silent: true
+    env: &testbed_env
+      IOC_TESTBED__INTERNAL_CONTEXT: '{{toJson .}}'
+      IOC_TESTBED__INTERNAL_METADATA: '{{dict "versions" (fromYaml ._versions) "catalogue" (fromYaml ._catalogue) "taskfile" (fromYaml ._taskfile) | toJson}}'
+    cmds:
+    - uv run --no-project --no-config --no-env-file --python 3.11 python scripts/testbed.py entry up
+  init:
+    desc: Repeat database and telemetry initialization
+    silent: true
+    env: *testbed_env
+    cmds:
+    - uv run --no-project --no-config --no-env-file --python 3.11 python scripts/testbed.py entry init
+  health:
+    desc: Check managed readiness and configured external CFN
+    silent: true
+    env: *testbed_env
+    cmds:
+    - uv run --no-project --no-config --no-env-file --python 3.11 python scripts/testbed.py entry health
+  down:
+    desc: Remove project containers and retain data/network
+    silent: true
+    env: *testbed_env
+    cmds:
+    - uv run --no-project --no-config --no-env-file --python 3.11 python scripts/testbed.py entry down
+  status:
+    desc: Show grouped readiness, CF registration and browser URLs
+    silent: true
+    env: *testbed_env
+    cmds:
+    - uv run --no-project --no-config --no-env-file --python 3.11 python scripts/testbed.py entry status
+  logs:
+    desc: Show project logs, optionally filtered by IOC_TESTBED__UNIT
+    silent: true
+    env: *testbed_env
+    cmds:
+    - uv run --no-project --no-config --no-env-file --python 3.11 python scripts/testbed.py entry logs
+  pull:
+    desc: Pull selected published images
+    silent: true
+    env: *testbed_env
+    cmds:
+    - uv run --no-project --no-config --no-env-file --python 3.11 python scripts/testbed.py entry pull
+  delete:
+    desc: Delete project containers and persistent data after typed confirmation
+    silent: true
+    env: *testbed_env
+    cmds:
+    - uv run --no-project --no-config --no-env-file --python 3.11 python scripts/testbed.py entry delete
+  config:
+    desc: Print selected Compose configuration (contains secrets with a real .env)
+    silent: true
+    env: *testbed_env
+    cmds:
+    - uv run --no-project --no-config --no-env-file --python 3.11 python scripts/testbed.py entry config
+  check:
+    desc: Validate public files, effective configuration and live credentials
+    silent: true
+    env: *testbed_env
+    cmds:
+    - uv run --no-project --no-config --no-env-file --python 3.11 python scripts/testbed.py entry check
+  check:offline:
+    desc: Check public configuration with offline fixtures only
+    silent: true
+    env: *testbed_env
+    cmds:
+    - uv run --no-project --no-config --no-env-file --python 3.11 python scripts/testbed.py entry check:offline
+  _cf_registration_settings:
+    silent: true
+    dotenv:
+    - .env
+    env: *testbed_env
+    cmds:
+    - uv run --no-project --no-config --no-env-file --python 3.11 python scripts/cf-verify-registration.py _api_settings
+  _runtime:
+    silent: true
+    dotenv:
+    - .env
+    env: *testbed_env
+    cmds:
+    - uv run --no-project --no-config --no-env-file --python 3.11 python scripts/testbed.py runtime
+  _dispatch:
+    silent: true
+    env: *testbed_env
+    cmds:
+    - uv run --no-project --no-config --no-env-file --python 3.11 python scripts/testbed.py dispatch

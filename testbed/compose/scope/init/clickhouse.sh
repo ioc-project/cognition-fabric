@@ -1,0 +1,45 @@
+#!/bin/sh
+# Copyright 2026 Cisco Systems, Inc. and its affiliates
+#
+# SPDX-License-Identifier: Apache-2.0
+
+set -eu
+
+# ClickHouse 24.8 settings require literals. Validate the two template tokens.
+case "$RABBITMQ_ADDRESS" in ''|*[!a-zA-Z0-9_.:-]*) echo 'Invalid RabbitMQ address' >&2; exit 1;; esac
+case "$CLICKHOUSE_DATABASE" in ''|*[!a-z0-9_]*) echo 'Invalid ClickHouse database' >&2; exit 1;; esac
+sed -e "s/__RABBITMQ_ADDRESS__/$RABBITMQ_ADDRESS/g" \
+    -e "s/__DATABASE__/$CLICKHOUSE_DATABASE/g" \
+    /scripts/init-scope-clickhouse.sql > /tmp/testbed-clickhouse.sql
+
+sleep "${SCOPE_INIT_DELAY_SECONDS:-5}"
+
+attempt=1
+while [ "$attempt" -le 30 ]; do
+    if [ "$(clickhouse-client \
+        --host "$CLICKHOUSE_HOST" \
+        --port "$CLICKHOUSE_NATIVE_PORT" \
+        --user "$CLICKHOUSE_USERNAME" \
+        --password "$CLICKHOUSE_PASSWORD" \
+        --query "EXISTS TABLE ${CLICKHOUSE_DATABASE}.otel_traces" 2>/dev/null || true)" = "1" ]; then
+        break
+    fi
+
+    if [ "$attempt" -eq 30 ]; then
+        echo "Timed out waiting for default.otel_traces" >&2
+        exit 1
+    fi
+
+    attempt=$((attempt + 1))
+    sleep 2
+done
+
+clickhouse-client \
+    --host "$CLICKHOUSE_HOST" \
+    --port "$CLICKHOUSE_NATIVE_PORT" \
+    --user "$CLICKHOUSE_USERNAME" \
+    --password "$CLICKHOUSE_PASSWORD" \
+    --multiquery \
+    < /tmp/testbed-clickhouse.sql
+
+echo "ClickHouse-to-RabbitMQ bridge initialized"

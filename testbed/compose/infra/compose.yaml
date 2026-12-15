@@ -1,0 +1,173 @@
+# Copyright 2026 Cisco Systems, Inc. and its affiliates
+#
+# SPDX-License-Identifier: Apache-2.0
+
+services:
+  db:
+    networks:
+      default:
+        aliases:
+        - ioc-testbed-db
+    image: ${IOC_TESTBED__INTERNAL_IMAGE_DB}
+    environment:
+      POSTGRES_DB: ${IOC_TESTBED__SCALE_DB_BOOTSTRAP_DB:-testbed}
+      POSTGRES_USER: ${IOC_TESTBED__SCALE_DB_USER:-testbed}
+      POSTGRES_PASSWORD: ${IOC_TESTBED__SCALE_DB_PASSWORD}
+      IOC_TESTBED__INTERNAL_DATABASES: ${IOC_TESTBED__INTERNAL_DATABASES}
+    ports:
+    - 127.0.0.1:${IOC_TESTBED__SCALE_DB_PORT:-5456}:5432
+    volumes:
+    - db-data:/var/lib/postgresql/data
+    - ./compose/infra/db/init.sh:/docker-entrypoint-initdb.d/init.sh:ro
+    - ./compose/infra/db/ensure.sh:/scripts/ensure.sh:ro
+    restart: unless-stopped
+    healthcheck:
+      test:
+      - CMD-SHELL
+      - pg_isready -h 127.0.0.1 -U "$${POSTGRES_USER}" -d "$${POSTGRES_DB}"
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+    extra_hosts:
+    - host.docker.internal:host-gateway
+  db-init:
+    networks:
+      default:
+        aliases:
+        - ioc-testbed-db-init
+    image: ${IOC_TESTBED__INTERNAL_IMAGE_POSTGRES}
+    entrypoint:
+    - /bin/sh
+    - /scripts/ensure.sh
+    environment:
+      POSTGRES_HOST: ${IOC_TESTBED__SCALE_DB_HOST:-ioc-testbed-db}
+      POSTGRES_PORT: ${IOC_TESTBED__SCALE_DB_INTERNAL_PORT:-5432}
+      POSTGRES_USER: ${IOC_TESTBED__SCALE_DB_USER:-testbed}
+      POSTGRES_PASSWORD: ${IOC_TESTBED__SCALE_DB_PASSWORD}
+      POSTGRES_DB: ${IOC_TESTBED__SCALE_DB_BOOTSTRAP_DB:-testbed}
+      PGPASSWORD: ${IOC_TESTBED__SCALE_DB_PASSWORD}
+      IOC_TESTBED__INTERNAL_DATABASES: ${IOC_TESTBED__INTERNAL_DATABASES}
+    volumes:
+    - ./compose/infra/db/ensure.sh:/scripts/ensure.sh:ro
+    restart: 'no'
+    depends_on:
+      db:
+        condition: service_healthy
+    extra_hosts:
+    - host.docker.internal:host-gateway
+  rabbitmq:
+    networks:
+      default:
+        aliases:
+        - ioc-testbed-rabbitmq
+    image: ${IOC_TESTBED__INTERNAL_IMAGE_RABBITMQ}
+    ports:
+    - 127.0.0.1:${IOC_TESTBED__SCOPE_RABBITMQ_AMQP_PORT:-5672}:5672
+    - 127.0.0.1:${IOC_TESTBED__SCOPE_RABBITMQ_MANAGEMENT_PORT:-15672}:15672
+    environment:
+      RABBITMQ_DEFAULT_USER: ${IOC_TESTBED__SCOPE_RABBITMQ_USER:-testbed}
+      RABBITMQ_DEFAULT_PASS: ${IOC_TESTBED__SCOPE_RABBITMQ_PASSWORD}
+    restart: unless-stopped
+    healthcheck:
+      test:
+      - CMD
+      - rabbitmqctl
+      - status
+      interval: 10s
+      timeout: 10s
+      retries: 5
+      start_period: 30s
+    extra_hosts:
+    - host.docker.internal:host-gateway
+    volumes:
+    - rabbitmq-data:/var/lib/rabbitmq
+  neo4j:
+    networks:
+      default:
+        aliases:
+        - ioc-testbed-neo4j
+    image: ${IOC_TESTBED__INTERNAL_IMAGE_NEO4J}
+    volumes:
+    - neo4j-data:/data
+    - neo4j-logs:/logs
+    ports:
+    - 127.0.0.1:${IOC_TESTBED__SCOPE_NEO4J_HTTP_PORT:-7474}:7474
+    - 127.0.0.1:${IOC_TESTBED__SCOPE_NEO4J_BOLT_PORT:-7687}:7687
+    restart: unless-stopped
+    environment:
+      NEO4J_AUTH: neo4j/${IOC_TESTBED__SCOPE_NEO4J_PASSWORD}
+    healthcheck:
+      test:
+      - CMD-SHELL
+      - wget -q --spider http://localhost:7474 || exit 1
+      interval: 10s
+      timeout: 10s
+      retries: 10
+      start_period: 30s
+    extra_hosts:
+    - host.docker.internal:host-gateway
+  clickhouse:
+    networks:
+      default:
+        aliases:
+        - ioc-testbed-clickhouse
+    image: ${IOC_TESTBED__INTERNAL_IMAGE_CLICKHOUSE}
+    ports:
+    - 127.0.0.1:${IOC_TESTBED__SCOPE_CLICKHOUSE_HTTP_PORT:-8123}:8123
+    - 127.0.0.1:${IOC_TESTBED__SCOPE_CLICKHOUSE_NATIVE_PORT:-9009}:9000
+    environment:
+      CLICKHOUSE_USER: ${IOC_TESTBED__SCOPE_CLICKHOUSE_USER:-testbed}
+      CLICKHOUSE_PASSWORD: ${IOC_TESTBED__SCOPE_CLICKHOUSE_PASSWORD}
+      RABBITMQ_USER: ${IOC_TESTBED__SCOPE_RABBITMQ_USER:-testbed}
+      RABBITMQ_PASSWORD: ${IOC_TESTBED__SCOPE_RABBITMQ_PASSWORD}
+      CLICKHOUSE_DB: ${IOC_TESTBED__SCOPE_CLICKHOUSE_DATABASE:-default}
+    ulimits:
+      nofile:
+        soft: 262144
+        hard: 262144
+    volumes:
+    - clickhouse-data:/var/lib/clickhouse
+    - clickhouse-logs:/var/log/clickhouse-server
+    - ./compose/infra/clickhouse/rabbitmq.xml:/etc/clickhouse-server/config.d/rabbitmq.xml:ro
+    restart: unless-stopped
+    healthcheck:
+      test:
+      - CMD
+      - wget
+      - --no-verbose
+      - --tries=1
+      - --spider
+      - http://localhost:8123/ping
+      interval: 5s
+      timeout: 3s
+      retries: 5
+      start_period: 10s
+    extra_hosts:
+    - host.docker.internal:host-gateway
+  otel:
+    networks:
+      default:
+        aliases:
+        - ioc-testbed-otel
+    image: ${IOC_TESTBED__INTERNAL_IMAGE_OTEL}
+    ports:
+    - 127.0.0.1:${IOC_TESTBED__OTEL_COLLECTOR_GRPC_PORT:-4317}:4317
+    - 127.0.0.1:${IOC_TESTBED__OTEL_COLLECTOR_HTTP_PORT:-4318}:4318
+    volumes:
+    - ./compose/infra/otel/config.yaml:/etc/otel-collector-config.yaml:ro
+    command:
+    - --config
+    - /etc/otel-collector-config.yaml
+    environment:
+      CLICKHOUSE_USERNAME: ${IOC_TESTBED__SCOPE_CLICKHOUSE_USER:-testbed}
+      CLICKHOUSE_PASSWORD: ${IOC_TESTBED__SCOPE_CLICKHOUSE_PASSWORD}
+      CLICKHOUSE_DATABASE: ${IOC_TESTBED__SCOPE_CLICKHOUSE_DATABASE:-default}
+      CLICKHOUSE_NATIVE_ENDPOINT: ${IOC_TESTBED__SCOPE_CLICKHOUSE_NATIVE_ENDPOINT:-tcp://ioc-testbed-clickhouse:9000}
+      EVENT_EXPORTER_ENDPOINT: ${IOC_TESTBED__SCOPE_EVENT_EXPORTER_ENDPOINT:-http://ioc-testbed-event-exporter:4417}
+    restart: unless-stopped
+    depends_on:
+      clickhouse:
+        condition: service_healthy
+    extra_hosts:
+    - host.docker.internal:host-gateway

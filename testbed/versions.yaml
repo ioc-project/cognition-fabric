@@ -1,0 +1,78 @@
+# Copyright 2026 Cisco Systems, Inc. and its affiliates
+#
+# SPDX-License-Identifier: Apache-2.0
+
+images:
+  db:
+    repository: ghcr.io/ioc-project/ioc-scale-db
+    tag: 0.2.0
+    tag_variable: IOC_TESTBED__SCALE_DB_TAG
+    image_variable: IOC_TESTBED__SCALE_DB_IMAGE
+  postgres:
+    repository: postgres
+    tag: 16.6-alpine
+    tag_variable: IOC_TESTBED__SCALE_DB_INIT_TAG
+    image_variable: IOC_TESTBED__SCALE_DB_INIT_IMAGE
+  cf-mgmt:
+    repository: ghcr.io/ioc-project/ioc-scale-cf-mgmt-svc
+    tag: 2026-12-14-5bc422a
+    tag_variable: IOC_TESTBED__CF_MGMT_TAG
+    image_variable: IOC_TESTBED__CF_MGMT_IMAGE
+  cf-ui:
+    repository: ghcr.io/ioc-project/ioc-scale-cf-ui
+    tag: 2026-12-14-5bc422a
+    tag_variable: IOC_TESTBED__CF_UI_TAG
+    image_variable: IOC_TESTBED__CF_UI_IMAGE
+  cfn:
+    repository: ghcr.io/ioc-project/ioc-scale-cfn-svc
+    tag: 2026-12-14-5bc422a
+    tag_variable: IOC_TESTBED__CFN_TAG
+    image_variable: IOC_TESTBED__CFN_IMAGE
+  ce-template:
+    repository: ghcr.io/ioc-project/ioc-scale-cf-demo-ce/template-ce
+    tag: 2026-12-14-5bc422a
+    tag_variable: IOC_TESTBED__CE_TEMPLATE_TAG
+    image_variable: IOC_TESTBED__CE_TEMPLATE_IMAGE
+  ce-demo:
+    repository: ghcr.io/ioc-project/ioc-scale-cf-demo-ce/demo-ce
+    tag: 2026-12-14-5bc422a
+    tag_variable: IOC_TESTBED__CE_DEMO_TAG
+    image_variable: IOC_TESTBED__CE_DEMO_IMAGE
+  rabbitmq:
+    repository: rabbitmq
+    tag: 3.13.7-management
+    tag_variable: IOC_TESTBED__SCOPE_RABBITMQ_TAG
+    image_variable: IOC_TESTBED__SCOPE_RABBITMQ_IMAGE
+    native: true
+  neo4j:
+    repository: neo4j
+    tag: 5.26.0
+    tag_variable: IOC_TESTBED__SCOPE_NEO4J_TAG
+    image_variable: IOC_TESTBED__SCOPE_NEO4J_IMAGE
+  clickhouse:
+    repository: clickhouse/clickhouse-server
+    tag: 24.8.4.13
+    tag_variable: IOC_TESTBED__SCOPE_CLICKHOUSE_TAG
+    image_variable: IOC_TESTBED__SCOPE_CLICKHOUSE_IMAGE
+  otel:
+    repository: otel/opentelemetry-collector-contrib
+    tag: 0.121.0
+    tag_variable: IOC_TESTBED__OTEL_COLLECTOR_TAG
+    image_variable: IOC_TESTBED__OTEL_COLLECTOR_IMAGE
+  scope-api:
+    repository: ghcr.io/ioc-project/container-images/scope-cognition-fabric-ioc-analytics-api
+    tag: '0.2'
+    tag_variable: IOC_TESTBED__SCOPE_API_TAG
+    image_variable: IOC_TESTBED__SCOPE_API_IMAGE
+    platform: linux/amd64
+  scope-norm:
+    repository: ghcr.io/ioc-project/container-images/scope-norm-worker
+    tag: 1.2.0
+    tag_variable: IOC_TESTBED__SCOPE_NORM_TAG
+    image_variable: IOC_TESTBED__SCOPE_NORM_IMAGE
+    platform: linux/amd64
+  event-exporter:
+    repository: ghcr.io/ioc-project/container-images/scope-cognition-fabric-event-exporter
+    tag: '0.2'
+    tag_variable: IOC_TESTBED__SCOPE_EVENT_EXPORTER_TAG
+    image_variable: IOC_TESTBED__SCOPE_EVENT_EXPORTER_IMAGE

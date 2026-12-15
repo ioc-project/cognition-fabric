@@ -1,0 +1,612 @@
+# Copyright 2026 Cisco Systems, Inc. and its affiliates
+#
+# SPDX-License-Identifier: Apache-2.0
+
+"""Published-image Compose testbed. Task provides native YAML and dotenv parsing."""
+
+import errno
+import json
+import os
+from pathlib import Path
+import re
+import subprocess
+import socket
+import shlex
+import sys
+import tempfile
+import time
+
+from console import colorize
+
+ROOT = Path(__file__).resolve().parents[1]
+PROJECT = 'ioc-testbed'
+ACTIONS = {'up', 'init', 'health', 'down', 'status', 'logs', 'pull', 'delete', 'config', 'check', 'check:offline'}
+EXCLUDABLE = {'cf', 'cf.mgmt', 'cf.cfn', 'cf.ui', 'scope', 'scope.api', 'scope.norm',
+              'scope.event-exporter', 'ce.template', 'ce.demo'}
+SECRET_SETTINGS = {
+    'POSTGRES_PASSWORD': 'IOC_TESTBED__SCALE_DB_PASSWORD',
+    'PGPASSWORD': 'IOC_TESTBED__SCALE_DB_PASSWORD',
+    'RABBITMQ_DEFAULT_PASS': 'IOC_TESTBED__SCOPE_RABBITMQ_PASSWORD',
+    'RABBITMQ_PASSWORD': 'IOC_TESTBED__SCOPE_RABBITMQ_PASSWORD',
+    'CLICKHOUSE_PASSWORD': 'IOC_TESTBED__SCOPE_CLICKHOUSE_PASSWORD',
+    'NEO4J_AUTH': 'IOC_TESTBED__SCOPE_NEO4J_PASSWORD',
+    'NEO4J_PASSWORD': 'IOC_TESTBED__SCOPE_NEO4J_PASSWORD',
+    'ADMIN_USER_PASSWORD': 'IOC_TESTBED__CF_MGMT_ADMIN_USER_PASSWORD',
+    'NEXTAUTH_SECRET': 'IOC_TESTBED__CF_UI_NEXTAUTH_SECRET',
+}
+SECRETS = set(SECRET_SETTINGS.values())
+
+
+class Error(Exception):
+    pass
+
+
+def contained(path, *, exists=False):
+    path = Path(path)
+    if '..' in path.parts:
+        raise Error('Parent traversal is not allowed in testbed paths')
+    resolved = (ROOT / path).resolve()
+    if not resolved.is_relative_to(ROOT):
+        raise Error('File reference resolves outside testbed/')
+    if exists and not resolved.is_file():
+        raise Error(f'Required file missing: {resolved.relative_to(ROOT)}')
+    return resolved
+
+
+def metadata():
+    data = json.loads(os.environ['IOC_TESTBED__INTERNAL_METADATA'])
+    catalogue, versions = data['catalogue'], data['versions']['images']
+    units = catalogue['units']
+    if not isinstance(units, dict) or not units:
+        raise Error('components.yaml must define units')
+    for unit, item in units.items():
+        if item['role'] not in ('daemon', 'job') or item['image'] not in versions:
+            raise Error(f'Invalid catalogue entry: {unit}')
+        if not re.fullmatch('[a-z][a-z0-9-]*', item['service']) or item['service'].startswith(PROJECT + '-'):
+            raise Error(f'Use a short Compose service name without the project prefix: {unit}')
+        if set(item['requires']) - units.keys():
+            raise Error(f'Unknown prerequisites: {unit}')
+        probe = item.get('external_probe')
+        if probe is not None:
+            fields = ('origin', 'url_setting', 'default_url', 'path')
+            if not isinstance(probe, dict) or any(not isinstance(probe.get(key), str) or not probe[key] for key in fields):
+                raise Error(f'Invalid external probe definition: {unit}')
+            if probe['origin'] not in units or probe['origin'] == unit:
+                raise Error(f'Invalid external probe origin: {unit}')
+        contained(item['fragment'], exists=True)
+    for name, check in catalogue.get('status_checks', {}).items():
+        required = set(check['requires'])
+        if required - units.keys() or not {check['subject'], check['origin']} <= required:
+            raise Error(f'Invalid status check prerequisites: {name}')
+    if len({u['service'] for u in units.values()}) != len(units):
+        raise Error('Catalogue service names must be unique')
+    for artifact, item in versions.items():
+        if not item['tag'] or item['tag'] in ('latest', 'main') or '@' in item['tag']:
+            raise Error(f'Explicit version tag required: {artifact}')
+    return catalogue, versions
+
+
+def public_keys(catalogue, versions):
+    keys = {'IOC_TESTBED__CES', 'IOC_TESTBED__EXCLUDE', 'IOC_TESTBED__UNIT', 'IOC_TESTBED__PLATFORM', 'IOC_TESTBED__CF_MGMT_API_TOKEN'}
+    for fragment in {u['fragment'] for u in catalogue['units'].values()}:
+        keys.update(re.findall(r'(?<!\$)\$\{([A-Z][A-Z0-9_]*)', contained(fragment).read_text()))
+    for unit in catalogue['units'].values():
+        keys.update(link['override'] for link in unit.get('urls', {}).values() if link.get('override'))
+        if unit.get('external_probe'):
+            keys.add(unit['external_probe']['url_setting'])
+    keys = {k for k in keys if not k.startswith('IOC_TESTBED__INTERNAL_')}
+    for item in versions.values():
+        keys.update((item['tag_variable'], item['image_variable']))
+    if any(not key.startswith('IOC_TESTBED__') for key in keys):
+        raise Error('All testbed settings must start with IOC_TESTBED__')
+    return keys
+
+
+def effective():
+    context = dict(os.environ)
+    context.update(json.loads(os.environ['IOC_TESTBED__INTERNAL_CONTEXT']))
+    context.update(json.loads(os.environ.get('IOC_TESTBED__INTERNAL_CALLER', '{}')))
+    return {k: str(v) for k, v in context.items() if isinstance(v, (str, int, float))}
+
+
+def command(args, *, env=None, capture=False, check=True):
+    result = subprocess.run(args, cwd=ROOT, env=env, text=True,
+                            stdout=subprocess.PIPE if capture else None,
+                            stderr=subprocess.PIPE if capture else None)
+    if check and result.returncode:
+        # Captured Compose validation output may include resolved secrets.
+        raise Error(f'{args[0]} {args[1] if len(args) > 1 else ""} failed (exit {result.returncode})')
+    return result
+
+
+def docker(*args, capture=True, check=True):
+    return command(['docker', *args], capture=capture, check=check)
+
+
+def compose_env(values):
+    env = {k: v for k, v in os.environ.items()
+           if not k.startswith(('COMPOSE_', 'IOC_TESTBED__INTERNAL_')) and k != 'DOCKER_DEFAULT_PLATFORM'}
+    env.update({k: v for k, v in values.items() if not k.startswith(('COMPOSE_', 'IOC_TESTBED__INTERNAL_'))})
+    return env
+
+
+def compose_args(files):
+    args = ['docker', 'compose', '--project-name', PROJECT, '--project-directory', str(ROOT),
+            '--env-file', str(contained('scripts/empty.env', exists=True))]
+    for file in files:
+        args.extend(('-f', str(file)))
+    return args
+
+
+def select(catalogue, values):
+    units = catalogue['units']
+    ces = {c.strip() for c in values.get('IOC_TESTBED__CES', catalogue['defaults']['ces']).split(',') if c.strip()}
+    available_ces = {u[3:] for u in units if u.startswith('ce.')}
+    if ces - available_ces:
+        raise Error('Unknown IOC_TESTBED__CES value; available: ' + ', '.join(sorted(available_ces)))
+    excluded = {x.strip() for x in values.get('IOC_TESTBED__EXCLUDE', '').split(',') if x.strip()}
+    if excluded - EXCLUDABLE:
+        raise Error('Unknown IOC_TESTBED__EXCLUDE value: ' + ', '.join(sorted(excluded - EXCLUDABLE)))
+    chosen = {u for u in units if not u.startswith('ce.') or u[3:] in ces}
+    external = {u for u in chosen if u in excluded or u.split('.')[0] in excluded}
+    chosen -= external
+    deferred = set()
+    while True:
+        new = {u for u in chosen - deferred if units[u]['role'] == 'job'
+               and set(units[u]['requires']) - (chosen - deferred)}
+        if not new:
+            break
+        deferred |= new
+    return chosen - deferred, external, deferred
+
+
+def render(catalogue, versions, values, *, include_deferred=False):
+    selected, external, deferred = select(catalogue, values)
+    if include_deferred:
+        selected |= deferred
+        deferred = set()
+    env = compose_env(values)
+    databases = [values.get('IOC_TESTBED__CF_MGMT_DB_NAME', catalogue['databases'][0]),
+                 values.get('IOC_TESTBED__SCOPE_API_DB_NAME', catalogue['databases'][1]),
+                 values.get('IOC_TESTBED__CFN_AUDIT_DB_NAME', catalogue['databases'][2])]
+    if any(not re.fullmatch('[a-z][a-z0-9_]*', name) for name in databases):
+        raise Error('Application database names require lowercase letters, digits and underscores')
+    env['IOC_TESTBED__INTERNAL_DATABASES'] = ' '.join(dict.fromkeys(databases))
+    for artifact, item in versions.items():
+        image = values.get(item['image_variable']) or (item['repository'] + ':' +
+                    (values.get(item['tag_variable']) or item['tag']))
+        if not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9_./:@+-]*', image):
+            raise Error(f'Invalid image reference for {artifact}')
+        env['IOC_TESTBED__INTERNAL_IMAGE_' + artifact.upper().replace('-', '_')] = image
+    fragments = sorted({u['fragment'] for u in catalogue['units'].values()})
+    files = [contained('compose/base.yaml', exists=True)] + [contained(p, exists=True) for p in fragments]
+    result = command(compose_args(files) + ['config', '--format', 'json'], env=env, capture=True)
+    model = json.loads(result.stdout)
+    all_services = model['services']
+    if set(all_services) != {u['service'] for u in catalogue['units'].values()}:
+        raise Error('Catalogue and Compose services differ')
+    services = {catalogue['units'][u]['service'] for u in selected}
+    model['services'] = {s: item for s, item in all_services.items() if s in services}
+    for unit in selected:
+        item = catalogue['units'][unit]
+        service = model['services'][item['service']]
+        service['depends_on'] = {s: d for s, d in service.get('depends_on', {}).items() if s in services}
+        if not service['depends_on']:
+            service.pop('depends_on')
+        image = versions[item['image']]
+        platform = image.get('platform') or (None if image.get('native') else values.get('IOC_TESTBED__PLATFORM'))
+        if platform:
+            if platform not in ('linux/amd64', 'linux/arm64'):
+                raise Error('IOC_TESTBED__PLATFORM must be linux/amd64 or linux/arm64')
+            service['platform'] = platform
+    validate_model(model)
+    return model, selected, external, deferred
+
+
+def validate_model(model, *, startup=False):
+    for service in model['services'].values():
+        if 'build' in service or service.get('env_file') or service.get('container_name'):
+            raise Error('Use published images and explicit environments without global container names')
+        for mount in service.get('volumes', []):
+            if mount['type'] == 'bind':
+                contained(mount['source'], exists=startup)
+                mount.setdefault('bind', {})['create_host_path'] = False
+        for key in ('configs', 'secrets'):
+            for item in service.get(key, []):
+                definition = model.get(key, {}).get(item['source'], {})
+                if 'file' in definition:
+                    contained(definition['file'], exists=startup)
+
+
+def project_containers(unit=None, catalogue=None):
+    args = ['ps', '-aq', '--filter', f'label=com.docker.compose.project={PROJECT}']
+    if unit:
+        if unit not in catalogue['units']:
+            raise Error('Unknown IOC_TESTBED__UNIT')
+        args += ['--filter', 'label=com.docker.compose.service=' + catalogue['units'][unit]['service']]
+    ids = docker(*args).stdout.split()
+    return json.loads(docker('inspect', *ids).stdout) if ids else []
+
+
+def healthy(state, role):
+    if role == 'job':
+        return state.get('Status') == 'exited' and state.get('ExitCode') == 0
+    return state.get('Status') == 'running' and state.get('Health', {}).get('Status', 'healthy') == 'healthy'
+
+
+def wait_ready(catalogue, selected, *, timeout=240):
+    """Compose starts the dependency graph; catalogue roles determine readiness."""
+    deadline = time.monotonic() + timeout
+    while True:
+        containers = {c['Config']['Labels']['com.docker.compose.service']: c for c in project_containers()}
+        pending = []
+        for unit in sorted(selected):
+            entry = catalogue['units'][unit]
+            container = containers.get(entry['service'])
+            state = container['State'] if container else {}
+            if healthy(state, entry['role']):
+                continue
+            if state.get('Status') in ('exited', 'dead'):
+                raise Error(f'{unit} failed readiness: {state["Status"]} (exit {state.get("ExitCode", "unknown")})')
+            pending.append(unit)
+        if not pending:
+            print('Selected managed components are ready')
+            return
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            raise Error('Readiness timed out: ' + ', '.join(pending))
+        time.sleep(min(2, remaining))
+
+
+def assess_health(catalogue, selected, external, deferred, values, containers, *, verify_external=True):
+    """Share managed readiness; external verification is explicit in health."""
+    for unit in sorted(selected):
+        entry = catalogue['units'][unit]
+        container = containers.get(entry['service'])
+        ready = bool(container and healthy(container['State'], entry['role']))
+        if not container:
+            status = 'Not created'
+        else:
+            state = container['State']
+            if state.get('Status') == 'exited':
+                status = f'Exited ({state.get("ExitCode", "unknown")})'
+                if entry['role'] == 'daemon':
+                    status += ': daemon stopped'
+            elif ready:
+                status = 'Healthy' if state.get('Health') else 'Running'
+            elif state.get('Status') == 'running':
+                status = state.get('Health', {}).get('Status', 'not ready').capitalize()
+            else:
+                status = (state.get('Status') or 'not ready').capitalize()
+        yield unit, status, 32 if ready else 31, ready
+    for unit in sorted(deferred):
+        if not verify_external:
+            yield unit, 'Deferred: excluded prerequisite', 90, True
+            continue
+        container = containers.get(catalogue['units'][unit]['service'])
+        completed = bool(container and healthy(container['State'], 'job'))
+        yield unit, 'Exited (0)' if completed else 'Deferred: external prerequisite required', 32 if completed else 33, completed
+    for unit in sorted(external):
+        if catalogue['units'][unit]['service'] in containers:
+            yield unit, 'Conflict: managed container still present; rerun task up with the same IOC_TESTBED__EXCLUDE', 31, False
+            continue
+        if not verify_external:
+            yield unit, 'Excluded', 90, True
+            continue
+        definition = catalogue['units'][unit].get('external_probe')
+        if not definition:
+            yield unit, 'Not probed', 33, False
+            continue
+        origin_unit = definition['origin']
+        origin = containers.get(catalogue['units'][origin_unit]['service']) if origin_unit in selected else None
+        if not origin or origin['State']['Status'] != 'running':
+            yield unit, 'Not probed: no managed origin', 33, False
+            continue
+        url = values.get(definition['url_setting']) or definition['default_url']
+        if not re.fullmatch(r'https?://[^\s]+', url):
+            raise Error(definition['url_setting'] + ' must be an HTTP(S) URL')
+        probe = docker('exec', origin['Id'], 'curl', '--fail', '--silent', '--output', '/dev/null',
+                       '--max-time', '5', '--', url.rstrip('/') + definition['path'], check=False)
+        verified = probe.returncode == 0
+        yield unit, 'Verified healthy' if verified else 'Probe failed', 32 if verified else 31, verified
+
+
+def health(catalogue, selected, external, deferred, values):
+    containers = {c['Config']['Labels']['com.docker.compose.service']: c for c in project_containers()}
+    labels = {}
+    for unit in selected | external | deferred:
+        service = catalogue['units'][unit]['service']
+        container = containers.get(service)
+        name = container.get('Name') if container else None
+        if name:
+            labels[unit] = 'Container ' + name.lstrip('/')
+        elif unit in external:
+            labels[unit] = 'External ' + unit
+        else:
+            labels[unit] = 'Service ' + service
+    width = max((len(label) for label in labels.values()), default=0) + 2
+    ok = True
+    for unit, status, code, ready in assess_health(catalogue, selected, external, deferred, values, containers):
+        print(f'{labels[unit]:<{width}}{colorize(status, code)}', flush=True)
+        ok &= ready
+    return ok
+
+
+def maintenance(action, values, catalogue):
+    if action == 'delete':
+        delete_data()
+        return
+    containers = project_containers(values.get('IOC_TESTBED__UNIT') if action == 'logs' else None, catalogue)
+    if action == 'down':
+        if containers:
+            docker('rm', '-f', *[c['Id'] for c in containers], capture=False)
+        print('Project containers removed; shared network and persistent volumes retained')
+    else:
+        for c in containers:
+            print(c['Name'], flush=True)
+            docker('logs', '--tail', '100', c['Id'], capture=False)
+
+
+def delete_data():
+    if not sys.stdin.isatty():
+        raise Error('Deletion cancelled: an interactive terminal and typed confirmation are required')
+    containers = project_containers()
+    volumes = docker('volume', 'ls', '--quiet', '--filter',
+                     f'label=com.docker.compose.project={PROJECT}').stdout.split()
+    if any(not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9_.-]*', name) for name in volumes):
+        raise Error('Invalid project volume name; deletion cancelled')
+    if not containers and not volumes:
+        print('No testbed containers or project-owned volumes to delete')
+        return
+    print('This permanently deletes the following testbed containers and persistent data:', flush=True)
+    print('Containers:', flush=True)
+    for container in containers:
+        print('  ' + container['Name'].lstrip('/'), flush=True)
+    print('Volumes:', flush=True)
+    for volume in volumes:
+        print('  ' + volume, flush=True)
+    try:
+        answer = input('Type delete to confirm: ')
+    except EOFError:
+        raise Error('Deletion cancelled: confirmation was not provided') from None
+    if answer != 'delete':
+        raise Error('Deletion cancelled: confirmation did not match delete')
+    if containers:
+        docker('rm', '-f', *[c['Id'] for c in containers])
+    if volumes:
+        # Docker refuses to remove volumes still attached to any external container.
+        result = docker('volume', 'rm', *volumes, check=False)
+        if result.returncode:
+            remaining = docker('volume', 'ls', '--quiet', '--filter',
+                               f'label=com.docker.compose.project={PROJECT}', check=False)
+            if remaining.returncode == 0:
+                print('Remaining project volumes:', flush=True)
+                for volume in remaining.stdout.split():
+                    print('  ' + volume, flush=True)
+            if 'in use' in result.stderr.lower():
+                raise Error('Some project volumes remain in use; attached containers were preserved. Inspect Docker before retrying task delete')
+            raise Error('Could not delete all project volumes; inspect Docker before retrying task delete')
+    print('Testbed containers and persistent data deleted; shared network retained. Run task up to initialize again')
+
+
+def check_ports(model):
+    owned = set()
+    for container in project_containers():
+        for bindings in (container['NetworkSettings'].get('Ports') or {}).values():
+            for binding in bindings or []:
+                owned.add(int(binding['HostPort']))
+    for service in model['services'].values():
+        for port in service.get('ports', []):
+            number = int(port['published'])
+            if number in owned:
+                continue
+            conflict = f'Host port {number} is occupied; free it or change its host-port override'
+            # A loopback connection also detects wildcard listeners that BSD address reuse permits beside a bind.
+            with socket.socket() as probe:
+                probe.settimeout(1)
+                outcome = probe.connect_ex(('127.0.0.1', number))
+                if outcome == 0:
+                    raise Error(conflict)
+                if outcome != errno.ECONNREFUSED:
+                    raise Error(f'Could not check host port {number} (TCP error {outcome})')
+            with socket.socket() as sock:
+                # Permit recently closed connections, as a replacement TCP listener does.
+                sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+                try:
+                    sock.bind(('127.0.0.1', number))
+                    # Binding alone can succeed beside a listener on some platforms.
+                    sock.listen(1)
+                except OSError:
+                    raise Error(conflict) from None
+
+
+def network():
+    result = docker('network', 'inspect', PROJECT, check=False)
+    if result.returncode:
+        docker('network', 'create', '--driver', 'bridge', PROJECT)
+    else:
+        item = json.loads(result.stdout)[0]
+        if item['Driver'] != 'bridge' or item.get('Internal'):
+            raise Error('ioc-testbed must be a non-internal bridge network')
+
+
+def validate_secrets(model, catalogue, selected):
+    for unit in selected:
+        service = model['services'][catalogue['units'][unit]['service']]
+        for name, value in service.get('environment', {}).items():
+            setting = SECRET_SETTINGS.get(name)
+            if setting and (not value or 'change-me' in value
+                            or (name == 'NEO4J_AUTH' and not value.partition('/')[2])):
+                raise Error(f'Set the required secret for {unit} ({setting}) in testbed/.env')
+
+
+def runtime(action, catalogue, versions, values):
+    static_check(catalogue)
+    model, selected, external, deferred = render(catalogue, versions, values, include_deferred=action == 'init')
+    if action == 'config':
+        print(json.dumps(model, indent=2))
+        return
+    if action == 'health':
+        if not health(catalogue, selected, external, deferred, values):
+            raise Error('Testbed is not fully ready')
+        return
+    if action == 'status':
+        from status_report import show_status
+        containers = {c['Config']['Labels']['com.docker.compose.service']: c for c in project_containers()}
+        rows = list(assess_health(catalogue, selected, external, deferred, values, containers, verify_external=False))
+        if not show_status(catalogue, model, rows, containers, values, compose_env(values)):
+            raise Error('Testbed status includes unready components or failed CF registration')
+        return
+    if action == 'check':
+        from diagnostics import DiagnosticError, diagnose, report
+        contained('.env', exists=True)
+        validate_secrets(model, catalogue, selected)
+        print('Testbed checks (effective configuration and live credentials)', flush=True)
+        try:
+            results, _ = diagnose(sys.modules[__name__], catalogue, model, selected)
+            ok = report(results)
+        except DiagnosticError as error:
+            raise Error(str(error)) from None
+        if not ok:
+            raise Error('Configured service checks failed; inspect task status and task logs. '
+                        'Use task delete only to erase retained testbed data and start fresh')
+        print('Configured service checks passed', flush=True)
+        return
+    if action in ('up', 'init'):
+        validate_model(model, startup=True)
+        validate_secrets(model, catalogue, selected)
+    local = contained('.local')
+    local.mkdir(mode=0o700, exist_ok=True)
+    os.chmod(local, 0o700)
+    with tempfile.NamedTemporaryFile(mode='w', suffix='.json', dir=local) as stream:
+        json.dump(model, stream)
+        stream.flush()
+        args = compose_args([stream.name])
+        env = compose_env({})
+        if action == 'pull':
+            command(args + ['pull'], env=env)
+            return
+        if action == 'up':
+            check_ports(model)
+        network()
+        if action == 'init':
+            for unit in catalogue['units']:
+                if unit in selected and catalogue['units'][unit]['role'] == 'job':
+                    service = catalogue['units'][unit]['service']
+                    command(args + ['up', '--no-deps', '--force-recreate', '--abort-on-container-exit',
+                                    '--exit-code-from', service, service], env=env)
+            if deferred:
+                raise Error('Initialization incomplete: ' + ', '.join(sorted(deferred)))
+            return
+        unwanted = [c['Id'] for c in project_containers()
+                    if c['Config']['Labels']['com.docker.compose.service'] not in model['services']]
+        if unwanted:
+            docker('rm', '-f', *unwanted, capture=False)
+        try:
+            command(args + ['up', '-d'], env=env)
+        except Error:
+            raise Error('Startup incomplete; run task check for diagnostics. '
+                        'Use task delete only to erase retained testbed data and start fresh') from None
+        wait_ready(catalogue, selected)
+        for unit in sorted(external | deferred):
+            print(f'{unit}: external/deferred; repeat selectors on task health after replacement is ready')
+
+
+def static_check(catalogue):
+    taskfile = json.loads(os.environ['IOC_TESTBED__INTERNAL_METADATA'])['taskfile']
+    for task in [taskfile, *taskfile.get('tasks', {}).values()]:
+        for path in task.get('dotenv', []):
+            contained(path)
+        if 'dir' in task:
+            contained(task['dir'])
+        for cmd in task.get('cmds', []):
+            if isinstance(cmd, str):
+                words = shlex.split(cmd)
+                if words and words[0] == 'uv':
+                    launcher = ['uv', 'run', '--no-project', '--no-config', '--no-env-file',
+                                '--python', '3.11', 'python']
+                    if words[:len(launcher)] != launcher or len(words) <= len(launcher):
+                        raise Error('Task Python commands must use the standalone uv launcher')
+                    words = ['python3', *words[len(launcher):]]
+                if words and words[0] in ('python3', 'sh', 'bash') and len(words) > 1:
+                    contained(words[1], exists=True)
+    for value in taskfile.get('vars', {}).values():
+        if isinstance(value, dict) and 'sh' in value:
+            words = shlex.split(value['sh'])
+            if words and words[0] == 'cat':
+                for path in words[1:]:
+                    contained(path, exists=True)
+    public = [ROOT / 'Taskfile.yml', ROOT / 'components.yaml', ROOT / 'versions.yaml']
+    public += [p for p in (ROOT / 'compose').rglob('*') if p.is_file()]
+    for path in public:
+        contained(path, exists=True)
+        if re.search(r'(^|[\s\"\x27:=])\.\./|^\s*(build|include|includes|extends|env_file)\s*:', path.read_text(), re.M):
+            raise Error(f'Outside reference or build context: {path.relative_to(ROOT)}')
+    for file in (ROOT / 'scripts').glob('*'):
+        if file.is_file():
+            contained(file, exists=True)
+
+
+def check(catalogue, versions):
+    from checks import check_item, run_checks
+    with check_item('Self-contained paths and published-image configuration'):
+        static_check(catalogue)
+    run_checks(sys.modules[__name__], catalogue, versions)
+    print('Offline checks passed.', flush=True)
+
+
+def main():
+    if sys.version_info < (3, 11):
+        raise Error('Python 3.11+ is required; run the testbed through Task and uv')
+    mode = sys.argv[1]
+    if mode == 'entry':
+        action = sys.argv[2]
+        if action not in ACTIONS:
+            raise Error('Unknown action')
+        # Forward data only. Re-evaluate the YAML metadata in a fresh Task invocation,
+        # so caller Task variables cannot override the internal metadata handoff.
+        values = {k: v for k, v in effective().items()
+                  if re.fullmatch('[A-Z][A-Z0-9_]*', k) and not k.startswith(('IOC_TESTBED__INTERNAL_', 'COMPOSE_'))}
+        offline = action in ('check', 'check:offline', 'down', 'logs', 'delete')
+        if not offline:
+            contained('.env', exists=action in ('up', 'init'))
+        child_env = {k: v for k, v in os.environ.items()
+                     if not k.startswith('IOC_TESTBED__INTERNAL_') and k not in ('_versions', '_catalogue', '_taskfile')}
+        child_env.update(IOC_TESTBED__INTERNAL_ACTION=action, IOC_TESTBED__INTERNAL_CALLER=json.dumps(values))
+        for key in ('IOC_TESTBED__NO_COLOR', 'IOC_TESTBED__FORCE_COLOR'):
+            if key in values:
+                child_env[key] = values[key]
+        helper = '_dispatch' if offline else '_runtime'
+        command(['task', '--dir', str(ROOT), '--taskfile', str(ROOT / 'Taskfile.yml'), helper], env=child_env)
+    elif mode in ('runtime', 'dispatch'):
+        action = os.environ['IOC_TESTBED__INTERNAL_ACTION']
+        if mode == 'dispatch' and action in ('check', 'check:offline'):
+            from checks import check_item
+            print('Testbed checks (offline, public fixtures)', flush=True)
+            with check_item('Catalogue and version pins'):
+                catalogue, versions = metadata()
+        else:
+            catalogue, versions = metadata()
+        values = effective()
+        values = {k: values[k] for k in public_keys(catalogue, versions) if k in values}
+        if mode == 'runtime':
+            contained('.env')
+            runtime(action, catalogue, versions, values)
+        elif action in ('check', 'check:offline'):
+            check(catalogue, versions)
+            if action == 'check':
+                command(['task', '--dir', str(ROOT), '--taskfile', str(ROOT / 'Taskfile.yml'), '_runtime'])
+        elif action in ('down', 'logs', 'delete'):
+            maintenance(action, values, catalogue)
+        else:
+            raise Error('Invalid offline action')
+    else:
+        raise Error('Unknown entry mode')
+
+
+if __name__ == '__main__':
+    try:
+        main()
+    except (Error, OSError, ValueError, KeyError, AssertionError) as error:
+        print(f'testbed: {error}', file=sys.stderr)
+        sys.exit(1)

@@ -1,0 +1,64 @@
+# Copyright 2026 Cisco Systems, Inc. and its affiliates
+#
+# SPDX-License-Identifier: Apache-2.0
+
+"""Check API-reported CFN/workspace/Template registration through Management."""
+
+import argparse
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+
+from cf_registration import APIError, RegistrationError, read_registration, timestamp, verify_registration
+from testbed import Error, contained, effective
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def main():
+    if sys.argv[1:] == ['_api_settings']:
+        print(json.dumps({'token': effective().get('IOC_TESTBED__CF_MGMT_API_TOKEN', '')}))
+        return
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--api-url', help='Management API base URL; defaults to its configured published host port')
+    parser.add_argument('--report', action='store_true', help='Report registration, including offline/disabled CE state')
+    parser.add_argument('--cfn-id', help='Require this API-reported CFN identity')
+    parser.add_argument('--since', help='Require API last_seen after this ISO-8601 timestamp with timezone')
+    args = parser.parse_args()
+    if args.since is not None:
+        timestamp(args.since)
+    result = subprocess.run(['task', 'config', 'IOC_TESTBED__EXCLUDE='], cwd=ROOT, text=True, capture_output=True, check=True)
+    services = json.loads(result.stdout)['services']
+    if 'ce-template' not in services:
+        raise RegistrationError('Template registration verification requires IOC_TESTBED__CES=template or IOC_TESTBED__CES=template,demo')
+    cfn_name = services['cfn']['environment']['CFN_NAME'].replace('$$', '$')
+    ce_name = services['ce-template']['environment']['CE_NAME'].replace('$$', '$')
+    api_url = args.api_url
+    if not api_url:
+        port = next(item for item in services['cf-mgmt']['ports'] if str(item['target']) == '9000')
+        api_url = 'http://localhost:' + str(port['published'])
+    contained('.env')
+    settings_env = {key: value for key, value in os.environ.items() if not key.startswith('IOC_TESTBED__INTERNAL_')}
+    settings = subprocess.run(['task', '_cf_registration_settings'], cwd=ROOT, env=settings_env,
+                              text=True, capture_output=True, check=True)
+    token = json.loads(settings.stdout)['token']
+    record = read_registration(api_url, cfn_name, ce_name, token=token)
+    if not args.report or args.cfn_id is not None or args.since is not None:
+        verify_registration(record, cfn_id=args.cfn_id, since=args.since)
+    print(json.dumps(record, indent=2))
+
+
+if __name__ == '__main__':
+    try:
+        main()
+    except APIError as error:
+        print(str(error), file=sys.stderr)
+        sys.exit(2)
+    except RegistrationError as error:
+        print(str(error), file=sys.stderr)
+        sys.exit(1)
+    except (Error, subprocess.CalledProcessError, OSError, ValueError, KeyError, StopIteration):
+        print('Testbed API check configuration could not be loaded', file=sys.stderr)
+        sys.exit(2)

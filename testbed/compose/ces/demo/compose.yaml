@@ -1,0 +1,53 @@
+# Copyright 2026 Cisco Systems, Inc. and its affiliates
+#
+# SPDX-License-Identifier: Apache-2.0
+
+services:
+  ce-demo:
+    networks:
+      default:
+        aliases:
+        - ioc-testbed-ce-demo
+    image: ${IOC_TESTBED__INTERNAL_IMAGE_CE_DEMO}
+    ports:
+    - 127.0.0.1:${IOC_TESTBED__CE_DEMO_GRPC_PORT:-18001}:18001
+    - 127.0.0.1:${IOC_TESTBED__CE_DEMO_HTTP_PORT:-18000}:18000
+    restart: unless-stopped
+    environment:
+      CFN_URL: ${IOC_TESTBED__CFN_URL:-http://ioc-testbed-cfn:9002}
+      SCOPE_API_URL: ${IOC_TESTBED__SCOPE_API_URL:-http://ioc-testbed-scope-api:8000}
+      ADVERTISED_GRPC_ADDRESS: ${IOC_TESTBED__CE_DEMO_GRPC_ADDRESS:-ioc-testbed-ce-demo:18001}
+      ADVERTISED_HEALTH_URL: ${IOC_TESTBED__CE_DEMO_HEALTH_URL:-http://ioc-testbed-ce-demo:18000}
+      ADVERTISED_NOTIFICATION_URL: ${IOC_TESTBED__CE_DEMO_NOTIFICATION_URL:-http://ioc-testbed-ce-demo:18000}
+      CE_NAME: ${IOC_TESTBED__CE_DEMO_NAME:-demo-ce}
+      CE_VERSION: 1.0.0
+      CE_TYPE: CASA
+      CE_CONFIG_FILE: /etc/demo-ce/config.json
+      LOG_FORMAT: console
+      LOG_LEVEL: ${IOC_TESTBED__CE_DEMO_LOG_LEVEL:-INFO}
+      CE_CONTEXT_WAIT: 1s
+      CE_CONTEXT_ATTEMPTS: '5'
+      CE_CONTEXT_RETRY_WAIT: 0.2s
+    volumes:
+    - type: bind
+      source: ${IOC_TESTBED__CE_DEMO_CONFIG_FILE:-./compose/ces/demo/config/config.json}
+      target: /etc/demo-ce/config.json
+      read_only: true
+      bind:
+        create_host_path: false
+    depends_on:
+      cfn:
+        condition: service_healthy
+    healthcheck:
+      test:
+      - CMD
+      - wget
+      - -q
+      - --spider
+      - http://localhost:18000/readyz
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 15s
+    extra_hosts:
+    - host.docker.internal:host-gateway

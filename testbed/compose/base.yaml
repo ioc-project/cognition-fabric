@@ -1,0 +1,17 @@
+# Copyright 2026 Cisco Systems, Inc. and its affiliates
+#
+# SPDX-License-Identifier: Apache-2.0
+
+name: ioc-testbed
+services: {}
+networks:
+  default:
+    external: true
+    name: ioc-testbed
+volumes:
+  db-data: {}
+  rabbitmq-data: {}
+  neo4j-data: {}
+  neo4j-logs: {}
+  clickhouse-data: {}
+  clickhouse-logs: {}

@@ -1,0 +1,161 @@
+# Copyright 2026 Cisco Systems, Inc. and its affiliates
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defaults:
+  ces: template
+status_checks:
+  cf.registration:
+    subject: ce.template
+    origin: cf.mgmt
+    requires:
+    - cf.mgmt
+    - cf.cfn
+    - ce.template
+databases:
+- cfn_mgmt
+- cognition_store
+- cfn_audit
+units:
+  infra.db:
+    service: db
+    fragment: compose/infra/compose.yaml
+    image: db
+    role: daemon
+    requires: []
+  infra.db-init:
+    service: db-init
+    fragment: compose/infra/compose.yaml
+    image: postgres
+    role: job
+    requires:
+    - infra.db
+  cf.mgmt:
+    urls:
+      api_url:
+        port: 9000
+        override: IOC_TESTBED__CF_UI_BROWSER_API_URL
+    service: cf-mgmt
+    fragment: compose/cf/compose.yaml
+    image: cf-mgmt
+    role: daemon
+    requires:
+    - infra.db
+    - infra.db-init
+  cf.ui:
+    urls:
+      url:
+        port: 9001
+        override: IOC_TESTBED__CF_UI_AUTH_URL
+    service: cf-ui
+    fragment: compose/cf/compose.yaml
+    image: cf-ui
+    role: daemon
+    requires:
+    - cf.mgmt
+  cf.cfn:
+    external_probe:
+      origin: cf.mgmt
+      url_setting: IOC_TESTBED__CFN_URL
+      default_url: http://ioc-testbed-cfn:9002
+      path: /api/internal/diagnostics/health
+    service: cfn
+    fragment: compose/cf/compose.yaml
+    image: cfn
+    role: daemon
+    requires:
+    - infra.db
+    - infra.db-init
+    - cf.mgmt
+  ce.demo:
+    service: ce-demo
+    fragment: compose/ces/demo/compose.yaml
+    image: ce-demo
+    role: daemon
+    requires:
+    - cf.cfn
+  ce.template:
+    service: ce-template
+    fragment: compose/ces/template/compose.yaml
+    image: ce-template
+    role: daemon
+    requires:
+    - cf.cfn
+  infra.rabbitmq:
+    urls:
+      url:
+        port: 15672
+    service: rabbitmq
+    fragment: compose/infra/compose.yaml
+    image: rabbitmq
+    role: daemon
+    requires: []
+  scope.api:
+    urls:
+      api_url:
+        port: 8000
+    service: scope-api
+    fragment: compose/scope/compose.yaml
+    image: scope-api
+    role: daemon
+    requires:
+    - infra.neo4j
+    - infra.db
+    - infra.db-init
+    - infra.clickhouse
+  infra.neo4j:
+    urls:
+      url:
+        port: 7474
+    service: neo4j
+    fragment: compose/infra/compose.yaml
+    image: neo4j
+    role: daemon
+    requires: []
+  infra.clickhouse:
+    service: clickhouse
+    fragment: compose/infra/compose.yaml
+    image: clickhouse
+    role: daemon
+    requires: []
+  infra.otel:
+    service: otel
+    fragment: compose/infra/compose.yaml
+    image: otel
+    role: daemon
+    requires:
+    - infra.clickhouse
+  scope.event-exporter:
+    service: event-exporter
+    fragment: compose/scope/compose.yaml
+    image: event-exporter
+    role: daemon
+    requires:
+    - infra.clickhouse
+  scope.clickhouse-init:
+    service: scope-clickhouse-init
+    fragment: compose/scope/compose.yaml
+    image: clickhouse
+    role: job
+    requires:
+    - infra.clickhouse
+    - infra.rabbitmq
+    - infra.otel
+  scope.rabbitmq-init:
+    service: scope-rabbitmq-init
+    fragment: compose/scope/compose.yaml
+    image: rabbitmq
+    role: job
+    requires:
+    - infra.rabbitmq
+    - scope.norm
+    - scope.clickhouse-init
+  scope.norm:
+    service: scope-norm
+    fragment: compose/scope/compose.yaml
+    image: scope-norm
+    role: daemon
+    requires:
+    - infra.rabbitmq
+    - infra.neo4j
+    - infra.clickhouse

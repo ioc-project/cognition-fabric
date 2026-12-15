@@ -1,0 +1,111 @@
+# Copyright 2026 Cisco Systems, Inc. and its affiliates
+#
+# SPDX-License-Identifier: Apache-2.0
+
+services:
+  cf-mgmt:
+    networks:
+      default:
+        aliases:
+        - ioc-testbed-cf-mgmt
+    image: ${IOC_TESTBED__INTERNAL_IMAGE_CF_MGMT}
+    ports:
+    - 127.0.0.1:${IOC_TESTBED__CF_MGMT_PORT:-9000}:9000
+    environment:
+      POSTGRES_HOST: ${IOC_TESTBED__SCALE_DB_HOST:-ioc-testbed-db}
+      POSTGRES_PORT: ${IOC_TESTBED__SCALE_DB_INTERNAL_PORT:-5432}
+      POSTGRES_USER: ${IOC_TESTBED__SCALE_DB_USER:-testbed}
+      POSTGRES_PASSWORD: ${IOC_TESTBED__SCALE_DB_PASSWORD}
+      POSTGRES_DB: ${IOC_TESTBED__CF_MGMT_DB_NAME:-cfn_mgmt}
+      SERVICE_NAME: ioc-testbed-cf-mgmt
+      LOG_LEVEL: ${IOC_TESTBED__CF_MGMT_LOG_LEVEL:-INFO}
+      ADMIN_USER_PASSWORD: ${IOC_TESTBED__CF_MGMT_ADMIN_USER_PASSWORD}
+      PORT: '9000'
+      CFN_NAME: ${IOC_TESTBED__CFN_NAME:-testbed-cfn}
+      CFN_DEV_MODE: 'false'
+      CFN_SVC_URL: ${IOC_TESTBED__CFN_URL:-http://ioc-testbed-cfn:9002}
+      CE_PROBE_INTERVAL_SECONDS: '2'
+      CE_PROBE_TIMEOUT_SECONDS: '1'
+      CE_OFFLINE_THRESHOLD_SECONDS: '6'
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+      db-init:
+        condition: service_completed_successfully
+    healthcheck:
+      test:
+      - CMD
+      - curl
+      - -fsS
+      - http://127.0.0.1:9000/api/internal/diagnostics/health
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 40s
+    extra_hosts:
+    - host.docker.internal:host-gateway
+  cf-ui:
+    networks:
+      default:
+        aliases:
+        - ioc-testbed-cf-ui
+    image: ${IOC_TESTBED__INTERNAL_IMAGE_CF_UI}
+    ports:
+    - 127.0.0.1:${IOC_TESTBED__CF_UI_PORT:-9001}:9001
+    environment:
+      NODE_ENV: production
+      PORT: '9001'
+      CFN_UI_API_BASE_URL: ${IOC_TESTBED__CF_UI_INTERNAL_API_URL:-http://ioc-testbed-cf-mgmt:9000}
+      NEXT_PUBLIC_CFN_UI_API_BASE_URL: ${IOC_TESTBED__CF_UI_BROWSER_API_URL:-http://localhost:9000}
+      NEXTAUTH_URL: ${IOC_TESTBED__CF_UI_AUTH_URL:-http://localhost:9001}
+      NEXTAUTH_SECRET: ${IOC_TESTBED__CF_UI_NEXTAUTH_SECRET}
+    restart: unless-stopped
+    depends_on:
+      cf-mgmt:
+        condition: service_healthy
+    extra_hosts:
+    - host.docker.internal:host-gateway
+  cfn:
+    networks:
+      default:
+        aliases:
+        - ioc-testbed-cfn
+    image: ${IOC_TESTBED__INTERNAL_IMAGE_CFN}
+    restart: unless-stopped
+    ports:
+    - 127.0.0.1:${IOC_TESTBED__CFN_HTTP_PORT:-9002}:9002
+    - 127.0.0.1:${IOC_TESTBED__CFN_GRPC_PORT:-9003}:9003
+    environment:
+      POSTGRES_HOST: ${IOC_TESTBED__SCALE_DB_HOST:-ioc-testbed-db}
+      POSTGRES_PORT: ${IOC_TESTBED__SCALE_DB_INTERNAL_PORT:-5432}
+      POSTGRES_USER: ${IOC_TESTBED__SCALE_DB_USER:-testbed}
+      POSTGRES_PASSWORD: ${IOC_TESTBED__SCALE_DB_PASSWORD}
+      MGMT_URL: ${IOC_TESTBED__CF_MGMT_URL:-http://ioc-testbed-cf-mgmt:9000}
+      CFN_NAME: ${IOC_TESTBED__CFN_NAME:-testbed-cfn}
+      CFN_IP: ${IOC_TESTBED__CFN_IP:-Not Set}
+      HEARTBEAT_INTERVAL_SECONDS: '10'
+      SERVICE_NAME: ioc-testbed-cfn
+      LOG_LEVEL: ${IOC_TESTBED__CFN_LOG_LEVEL:-INFO}
+      CE_PROBE_TIMEOUT_SECONDS: '1'
+      POSTGRES_AUDIT_DB: ${IOC_TESTBED__CFN_AUDIT_DB_NAME:-cfn_audit}
+    depends_on:
+      db:
+        condition: service_healthy
+      db-init:
+        condition: service_completed_successfully
+      cf-mgmt:
+        condition: service_healthy
+    healthcheck:
+      test:
+      - CMD
+      - wget
+      - -q
+      - --spider
+      - http://localhost:9002/api/internal/diagnostics/health
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 40s
+    extra_hosts:
+    - host.docker.internal:host-gateway
