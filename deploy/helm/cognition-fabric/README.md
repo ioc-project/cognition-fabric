@@ -14,9 +14,9 @@ run `task helm:db:up` / `helm:mgmt:up` / `helm:cfn:up` / `helm:ui:up` in the
 same namespace (`fullnameOverride` would collide). Those tasks are for
 hybrid or partial installs.
 
-The `ioc-scale-db` subchart is downloaded from the registry
-(`oci://ghcr.io/ioc-project/charts`) at the version in `Chart.yaml`, which must
-already be published. `task helm:up` fetches it; with plain Helm run
+The `ioc-scale-db` subchart is the local `deploy/helm/ioc-scale-db` chart
+(`file://../ioc-scale-db`), and the version in `Chart.yaml` must equal that
+chart's `version`. `task helm:up` packs it; with plain Helm run
 `helm dependency update` first.
 
 Equivalent Helm (pass secrets; do not commit them):

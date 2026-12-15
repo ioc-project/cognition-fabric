@@ -19,6 +19,6 @@
 **/*.out
 .DS_Store
 
-# Helm: ioc-scale-db is fetched from the registry by `helm dependency update`
+# Helm: `helm dependency update` packs the local ioc-scale-db chart here
 /deploy/helm/cognition-fabric/charts/*.tgz
 /deploy/helm/cognition-fabric/Chart.lock

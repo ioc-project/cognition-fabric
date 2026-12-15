@@ -327,7 +327,7 @@ tasks:
         fi
 
   helm:deps:
-    desc: Fetch the published ioc-scale-db chart that cognition-fabric depends on
+    desc: Pack the local ioc-scale-db chart that cognition-fabric depends on
     cmds:
       - helm dependency update deploy/helm/cognition-fabric
 

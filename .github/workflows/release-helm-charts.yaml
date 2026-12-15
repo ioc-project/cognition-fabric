@@ -9,8 +9,8 @@ on:
   # independently. A tag handles only its own chart. Pull requests and manual
   # runs lint and package all charts without publishing (dry run).
   #
-  # Release ioc-scale-db first: cognition-fabric depends on the published
-  # ioc-scale-db chart, so its tag fails until that version is in the registry.
+  # cognition-fabric embeds the ioc-scale-db chart from the same commit
+  # (file://../ioc-scale-db). Its tag requires the matching ioc-scale-db tag.
   push:
     tags:
       - 'helm/cognition-fabric/v*'
@@ -77,6 +77,22 @@ jobs:
           echo "chart=$CHART" >> "$GITHUB_OUTPUT"
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
 
+      # The parent embeds the ioc-scale-db chart from this commit. Require that
+      # version to have been released under its own tag first.
+      - name: Verify the embedded ioc-scale-db version is tagged
+        if: steps.target.outputs.chart == 'cognition-fabric'
+        run: |
+          DB_VERSION=$(helm dependency list "$HELM_DIR/cognition-fabric" | awk '$1 == "ioc-scale-db" {print $2}')
+          if [[ ! "$DB_VERSION" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-[0-9A-Za-z.-]+)?$ ]]; then
+            echo "::error::The ioc-scale-db dependency version '$DB_VERSION' in deploy/helm/cognition-fabric/Chart.yaml must be an exact version."
+            exit 1
+          fi
+          DB_TAG="helm/ioc-scale-db/v$DB_VERSION"
+          if ! git ls-remote --exit-code --tags origin "refs/tags/$DB_TAG" > /dev/null; then
+            echo "::error::Tag '$DB_TAG' does not exist. Release ioc-scale-db $DB_VERSION first, or fix the dependency version in deploy/helm/cognition-fabric/Chart.yaml."
+            exit 1
+          fi
+
       # A tag handles only its own chart; dry runs cover all of them.
       # CHARTS are the released charts. CHART_DIRS adds the cf-mgmt, cfn and
       # cf-ui subcharts, which are also installable on their own.
@@ -95,9 +111,9 @@ jobs:
           echo "CHARTS=$CHARTS" >> "$GITHUB_ENV"
           echo "CHART_DIRS=${dirs[*]}" >> "$GITHUB_ENV"
 
-      # cognition-fabric depends on the published ioc-scale-db chart, which
-      # helm dependency update downloads from the registry. Its cf-mgmt, cfn and
-      # cf-ui subcharts are unpacked in charts/ and ship inside its package.
+      # helm dependency update packs the local ioc-scale-db chart into the
+      # git-ignored charts/ of cognition-fabric. Its cf-mgmt, cfn and cf-ui
+      # subcharts are unpacked in charts/ and ship inside its package.
       - name: Lint charts
         run: |
           # The DB scripts are symlinks to deploy/scripts; helm package inlines them.
@@ -169,7 +185,7 @@ jobs:
           REGISTRY_PASSWORD: ${{ secrets.GITHUB_TOKEN }}
         run: echo "$REGISTRY_PASSWORD" | helm registry login "$OCI_REGISTRY" -u "$REGISTRY_USER" --password-stdin
 
-      # --dependency-update downloads the published ioc-scale-db chart for
+      # --dependency-update packs the local ioc-scale-db chart into
       # cognition-fabric. It does nothing for charts without dependencies.
       - name: Package chart
         env:

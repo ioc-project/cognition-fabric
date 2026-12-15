@@ -5,9 +5,9 @@
 **Guidance:** Keep one parent chart at `deploy/helm/cognition-fabric/` with
 application charts as unpacked subcharts in `charts/` (`cf-mgmt`, `cfn`,
 `cf-ui`; empty `repository:` in `Chart.yaml`). `ioc-scale-db` is published on
-its own and lives at `deploy/helm/ioc-scale-db/`; the parent depends on the
-published chart (`oci://ghcr.io/ioc-project/charts`), which `helm dependency
-update` downloads (`task helm:deps`, run by `helm:lint` and `helm:up`).
+its own and lives at `deploy/helm/ioc-scale-db/`; the parent depends on it as
+`file://../ioc-scale-db`, which `helm dependency update` packs locally with no
+network (`task helm:deps`, run by `helm:lint` and `helm:up`).
 Do not gitignore `charts/` (the unpacked subcharts live there), but `charts/*.tgz`
 and `Chart.lock` are ignored. Do not add helper
 shell scripts for lint/install; `task helm:lint` and `task helm:*:up` invoke
@@ -78,8 +78,8 @@ unwired Compose `CFN_POSTGRES_*` env vars.
 **Why:** Compose already lives in `deploy/` ([ADR 0004](../decisions/0004-include-deployment-in-monorepo.md)).
 The application subcharts (`cf-mgmt`, `cfn`, `cf-ui`) stay unpacked so they
 need no `helm dependency build` and no packed `.tgz`. `ioc-scale-db` is the
-exception: it is released as its own chart, so the parent downloads the
-published package (`helm dependency update`) instead of embedding a copy.
+exception: it is released as its own chart, and the parent packs the local copy
+(`helm dependency update`) into the git-ignored `charts/*.tgz`.
 Empty default URLs must fail closed so the browser never receives in-cluster DNS.
 `GET /api/config` `apiBaseUrl` is sourced only from
 `NEXT_PUBLIC_CFN_UI_API_BASE_URL`; do not fall back to `CFN_UI_API_BASE_URL`.
@@ -94,22 +94,22 @@ Release the parent, `ioc-scale-db` and `template-ce` charts to
 `helm/<chart>/vX.Y.Z` tag (`.github/workflows/release-helm-charts.yaml`).
 They are versioned independently, and the tag version must equal that
 chart's `Chart.yaml` `version` because `helm push` overwrites an existing
-version. Release `ioc-scale-db` first: the parent's dependency `version` is
-exact, so the parent's lint, CI and release fail with `not found` until that
-version is in the registry. To ship a new database chart, bump `ioc-scale-db`,
+version. The parent's dependency `version` is exact and must equal
+`ioc-scale-db`'s `version`. To ship a new database chart, bump `ioc-scale-db`,
 release it, then bump the parent's dependency `version` and release the
-parent. Keep the other subcharts' `repository:` empty: a `file://charts/<name>`
-repository makes `helm dependency update` repackage them as `.tgz` beside the
-unpacked directories and the package then holds each twice. Do not push
-`cf-mgmt`, `cfn` or `cf-ui` separately. The `ioc-scale-db` package must be
-public for unauthenticated `helm dependency update`.
+parent. The parent's release fails unless the tag
+`helm/ioc-scale-db/v<dependency version>` exists; it does not compare the
+contents with that tag. Keep the other subcharts' `repository:` empty: a
+`file://charts/<name>` repository makes `helm dependency update` repackage them
+as `.tgz` beside the unpacked directories and the package then holds each
+twice. Do not push `cf-mgmt`, `cfn` or `cf-ui` separately.
 
 **Evidence:** Issues #175–#178 and #206, PR #204, `deploy/helm/README.md`,
 `cf-ui/README.md`, `cf-ui/app/api/config/route.ts`, `task helm:up`, and
 `task cluster:up`.
 
 **Revisit when:** `cf-mgmt`, `cfn` or `cf-ui` needs its own published version
-(as `ioc-scale-db` has), local changes to `ioc-scale-db` need to be tried in
-the parent before release (it only resolves the published chart), restricted
+(as `ioc-scale-db` has), a parent release embeds an `ioc-scale-db` that differs
+from its tag (the check only tests that the tag exists), restricted
 PodSecurity blocks the DB root entrypoint, or Demo CE / Enforcement join the
 cluster.
