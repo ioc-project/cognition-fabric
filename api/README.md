@@ -58,7 +58,9 @@ Never regenerate or modify them when refreshing current bindings. Their old
 source paths and module options are intentional provenance.
 
 CE `EvaluateRequest.policy_selection` (field 22) carries authoritative selected
-assignments, complete REST policy objects and matched exceptions. It is always
+assignments, complete REST policy objects and matched exceptions. Each
+PolicyApplication carries effect (allow/deny, field 5); policy definitions have
+no effect, and exception applications carry the parent decision's opposite. It is always
 present from upgraded CFN, including empty selections. See the
 [policy selection contract](ce/docs/policy-selection.md) for filtering, bounds,
 audit, legacy absence and the Management-before-CFN upgrade order.

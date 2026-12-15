@@ -256,6 +256,7 @@ type PolicyApplication struct {
 	Destination  policy.SelectorSnapshot `json:"destination"`
 	Protocol     string                  `json:"protocol"`
 	Coverage     string                  `json:"coverage"`
+	Effect       string                  `json:"effect"`
 	AssignmentID string                  `json:"assignment_id"`
 	PolicyID     string                  `json:"policy_id"`
 	Exceptions   []PolicyApplication     `json:"exceptions,omitempty"`
@@ -286,10 +287,10 @@ func (d *DispositionInformation) CapturePolicySelection(selection *cev1.PolicySe
 			return PolicyApplication{}, errors.New("missing assignment scope lookup")
 		}
 		scope, ok := lookup(application.AssignmentId)
-		if !ok || scope.PolicyID != policyID || scope.ParentID != parentID || scope.Coverage != application.Coverage || (scope.Protocol != "a2a" && scope.Protocol != "mcp") {
+		if !ok || scope.PolicyID != policyID || scope.ParentID != parentID || scope.Coverage != application.Coverage || scope.Effect != application.Effect || (scope.Effect != "allow" && scope.Effect != "deny") || (scope.Protocol != "a2a" && scope.Protocol != "mcp") {
 			return PolicyApplication{}, errors.New("selected application does not match assignment snapshot")
 		}
-		result := PolicyApplication{AssignmentID: application.AssignmentId, PolicyID: policyID, Source: scope.Source, Destination: scope.Destination, Protocol: scope.Protocol, Coverage: scope.Coverage}
+		result := PolicyApplication{AssignmentID: application.AssignmentId, PolicyID: policyID, Source: scope.Source, Destination: scope.Destination, Protocol: scope.Protocol, Coverage: scope.Coverage, Effect: scope.Effect}
 		for _, child := range application.Exceptions {
 			value, err := capture(child, depth+1, application.AssignmentId)
 			if err != nil {

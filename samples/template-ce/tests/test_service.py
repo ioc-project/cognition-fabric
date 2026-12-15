@@ -183,9 +183,9 @@ def test_policy_selection_receipt(stub, caplog, selection_status):
         request.policy_selection.schema_version = "1"
         request.policy_selection.status = selection_status
         if selection_status == "matched":
-            root = request.policy_selection.policies.add(assignment_id="root", coverage="any")
+            root = request.policy_selection.policies.add(assignment_id="root", coverage="any", effect="deny")
             root.policy.update({"id": "policy", "extensions": {"private": "do not log"}})
-            child = root.exceptions.add(assignment_id="child", coverage="response")
+            child = root.exceptions.add(assignment_id="child", coverage="response", effect="allow")
             child.policy.update({"id": "exception"})
     original = request.SerializeToString()
     with caplog.at_level(logging.INFO, logger="service"):
@@ -201,8 +201,8 @@ def test_policy_selection_receipt(stub, caplog, selection_status):
         assert receipt["schema_version"] == "1" and receipt["status"] == selection_status
         assert receipt["trace_id"] == request.trace_id
         if selection_status == "matched":
-            assert receipt["policies"] == [{"assignment_id": "root", "policy_id": "policy", "exceptions": [
-                {"assignment_id": "child", "policy_id": "exception", "exceptions": []}
+            assert receipt["policies"] == [{"assignment_id": "root", "effect": "deny", "policy_id": "policy", "exceptions": [
+                {"assignment_id": "child", "effect": "allow", "policy_id": "exception", "exceptions": []}
             ]}]
         else:
             assert receipt["policies"] == []

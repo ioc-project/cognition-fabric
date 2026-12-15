@@ -53,12 +53,10 @@ def upgrade():
         sa.Column("schema_version", sa.String(16), nullable=False),
         sa.Column("name", sa.String(255), nullable=False),
         sa.Column("description", sa.Text(), nullable=False),
-        sa.Column("effect", sa.String(8), nullable=False),
         sa.Column("readonly", sa.Boolean(), nullable=False, server_default=sa.text("false")),
         sa.Column("extensions", postgresql.JSONB(), nullable=False, server_default=sa.text("'{}'::jsonb")),
         *timestamps(),
         sa.Column("deleted_at", sa.DateTime(timezone=True)),
-        sa.CheckConstraint("effect IN ('allow', 'deny')", name="ck_policy_effect"),
         sa.CheckConstraint("schema_version = '1'", name="ck_policy_schema_version"),
     )
     op.create_index("idx_policy_deleted_at", "policy", ["deleted_at"])
@@ -98,6 +96,7 @@ def upgrade():
             "mas_id", sa.String(36), sa.ForeignKey("multi_agentic_system.id", ondelete="CASCADE"), nullable=False
         ),
         sa.Column("policy_id", sa.String(36), sa.ForeignKey("policy.id"), nullable=False),
+        sa.Column("effect", sa.String(8), nullable=True),
         sa.Column("protocol", sa.String(8), nullable=False),
         sa.Column("coverage", sa.String(8), nullable=False, server_default="any"),
         sa.Column("enabled", sa.Boolean(), nullable=False, server_default=sa.text("true")),
@@ -135,6 +134,11 @@ def upgrade():
         sa.ForeignKeyConstraint(
             ["mas_id", "destination_mcp_server_id"], ["mcp_server.mas_id", "mcp_server.id"], name="fk_policy_dest_mcp"
         ),
+        sa.CheckConstraint("effect IN ('allow', 'deny')", name="ck_policy_assignment_effect"),
+        sa.CheckConstraint(
+            "(exception_to_assignment_id IS NULL) = (effect IS NOT NULL)",
+            name="ck_policy_assignment_effect_owner",
+        ),
         sa.CheckConstraint("protocol IN ('a2a', 'mcp')", name="ck_policy_assignment_protocol"),
         sa.CheckConstraint("coverage IN ('any', 'request', 'response')", name="ck_policy_assignment_coverage"),
         sa.CheckConstraint(selector_check("source"), name="ck_policy_assignment_source"),
@@ -162,7 +166,6 @@ def upgrade():
         sa.column("schema_version", sa.String),
         sa.column("name", sa.String),
         sa.column("description", sa.Text),
-        sa.column("effect", sa.String),
         sa.column("readonly", sa.Boolean),
         sa.column("created_by", sa.String),
         sa.column("updated_by", sa.String),
@@ -174,8 +177,7 @@ def upgrade():
                 "id": "6ed85c24-a550-4dc0-b97a-d72122e41c01",
                 "schema_version": "1",
                 "name": "Credentials",
-                "description": "Do not disclose passwords, API keys, access tokens or other authentication secrets.",
-                "effect": "deny",
+                "description": "Passwords, API keys, access tokens and other authentication secrets.",
                 "readonly": True,
                 "created_by": SYSTEM_ACTOR_ID,
                 "updated_by": SYSTEM_ACTOR_ID,
@@ -184,8 +186,7 @@ def upgrade():
                 "id": "6ed85c24-a550-4dc0-b97a-d72122e41c02",
                 "schema_version": "1",
                 "name": "Personal customer data",
-                "description": "Do not disclose personal customer data, including names, email addresses and phone numbers.",
-                "effect": "deny",
+                "description": "Personal customer data such as names, email addresses and phone numbers.",
                 "readonly": True,
                 "created_by": SYSTEM_ACTOR_ID,
                 "updated_by": SYSTEM_ACTOR_ID,

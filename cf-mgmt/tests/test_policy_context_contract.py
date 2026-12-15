@@ -43,12 +43,11 @@ def management_response(client, workspace_id):
             {
                 "name": name,
                 "description": "Detect café, 雪 and ☃ data.",
-                "effect": effect,
                 "extensions": {"values": [None, True, 1.5, 9007199254740991, {"label": "雪"}]},
             },
             params={"workspace_id": workspace_id},
         )
-        for name, effect in [("Sensitive data", "deny"), ("Approved data", "allow")]
+        for name in ["Sensitive data", "Approved data"]
     ]
     team = post(path + "/agent-policy-groups", {"name": "Équipe ☃", "members": ["initiator"]})
     direct = {"type": "agent", "cf_agent_id": agents["initiator"]}
@@ -57,6 +56,7 @@ def management_response(client, workspace_id):
         path + "/policy-assignments",
         {
             "policy_id": policies[0]["id"],
+            "effect": "deny",
             "protocol": "a2a",
             "source": {"type": "group", "group_id": team["id"]},
             "destination": destination,
@@ -77,6 +77,7 @@ def management_response(client, workspace_id):
         path + "/policy-assignments",
         {
             "policy_id": policies[0]["id"],
+            "effect": "deny",
             "protocol": "mcp",
             "source": {"type": "any"},
             "destination": {"type": "mcp_server", "mcp_server_id": server},

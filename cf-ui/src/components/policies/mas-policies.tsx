@@ -6,7 +6,7 @@
 
 import {RefreshErrorNotice} from '@/components/ui/refresh-error-notice';
 
-import {useState} from 'react';
+import {useRef, useState} from 'react';
 import {toast} from 'sonner';
 import {CollapsibleJsonField} from '@/components/mas/collapsible-json-field';
 import {CornerDownRight, Edit, Eye, Plus, ShieldCheck, Trash2, Users} from 'lucide-react';
@@ -27,7 +27,7 @@ import {
   type GroupWrite,
   type Selector
 } from '@/api/endpoints/policy';
-import {useMASPolicies, usePolicyOptions} from '@/hooks/usePolicies';
+import {useMASPolicies, usePolicyOptions, refreshMASPolicies} from '@/hooks/usePolicies';
 import {Button} from '@/components/ui/button';
 import {Input} from '@/components/ui/input';
 import {Textarea} from '@/components/ui/textarea';
@@ -47,13 +47,17 @@ import {
 } from './policy-dialog';
 import {
   assignmentWrite,
+  assignmentWithParent,
+  oppositeEffect,
+  selectorContained,
+  isExceptionDecisionError,
   parseAssignment,
   parseAssignmentDraft,
   AssignmentWriteSchema,
   GroupWriteSchema,
   policyFieldErrors,
   clearPolicyFieldError,
-  selectAssignmentParent,
+  parentChangeFieldErrors,
   assignmentParentErrors,
   policyAssignmentOptions,
   coverageLabels,
@@ -61,6 +65,7 @@ import {
   type AssignmentSelectorDraft
 } from './policy-draft';
 
+const decisionChangedMessage = "The parent's decision changed. Close and reopen this editor to load the current decision. Your draft is kept.";
 type Inventory = Pick<MultiAgenticSystem, 'agents' | 'mcp_servers'>;
 
 function agentLabel(agent: NonNullable<Inventory['agents']>[number]) {
@@ -74,7 +79,8 @@ function EndpointEditor({
   protocol,
   destination,
   inventory,
-  groups
+  groups,
+  parentSelector
 }: {
   label: string;
   value: AssignmentSelectorDraft;
@@ -83,6 +89,7 @@ function EndpointEditor({
   destination?: boolean;
   inventory: Inventory;
   groups: AgentPolicyGroup[];
+  parentSelector?: AssignmentSelectorDraft;
 }) {
   const kinds = destination && protocol === 'mcp' ? ['any', 'mcp_server'] : ['any', 'agent', 'group'];
   const labels: Record<string, string> = {
@@ -91,12 +98,31 @@ function EndpointEditor({
     group: 'Agent group',
     mcp_server: 'MCP server'
   };
-  const options =
+  const candidates =
     value.type === 'group'
       ? groups.map((group) => ({value: group.id, label: group.name}))
       : value.type === 'mcp_server'
         ? (inventory.mcp_servers ?? []).map((server) => ({value: server.id, label: server.name}))
         : (inventory.agents ?? []).map((agent) => ({value: agent.cf_agent_id, label: agentLabel(agent)}));
+  const legal = (candidate: AssignmentSelectorDraft) => !parentSelector || selectorContained(parentSelector, candidate, inventory, groups);
+  const options = candidates.filter((option) =>
+    legal(
+      value.type === 'group'
+        ? {type: 'group', group_id: option.value}
+        : value.type === 'mcp_server'
+          ? {type: 'mcp_server', mcp_server_id: option.value}
+          : {type: 'agent', cf_agent_id: option.value}
+    )
+  );
+  const legalKinds = kinds.filter((kind) =>
+    kind === 'any'
+      ? legal({type: 'any'})
+      : kind === 'agent'
+        ? (inventory.agents ?? []).some((agent) => legal({type: 'agent', cf_agent_id: agent.cf_agent_id}))
+        : kind === 'group'
+          ? groups.some((group) => legal({type: 'group', group_id: group.id}))
+          : (inventory.mcp_servers ?? []).some((server) => legal({type: 'mcp_server', mcp_server_id: server.id}))
+  );
   const selected =
     value.type === 'agent' ? value.cf_agent_id : value.type === 'group' ? value.group_id : value.type === 'mcp_server' ? value.mcp_server_id : '';
   const hasSelection = Boolean(value.type && ['agent', 'group', 'mcp_server'].includes(value.type));
@@ -116,7 +142,7 @@ function EndpointEditor({
         name={hasSelection ? `${label.toLowerCase()}.type` : label.toLowerCase()}
         value={value.type ?? ''}
         onChange={(type) => onChange(choose(type))}
-        options={kinds.map((kind) => ({value: kind, label: labels[kind]}))}
+        options={legalKinds.map((kind) => ({value: kind, label: labels[kind]}))}
       />
       {hasSelection && (
         <PolicySelect
@@ -141,7 +167,8 @@ function AssignmentEditor({
   row,
   parent,
   onClose,
-  onSaved
+  onSaved,
+  onRefresh
 }: {
   workspaceId: string;
   mas: MultiAgenticSystem;
@@ -152,16 +179,47 @@ function AssignmentEditor({
   parent?: PolicyAssignment;
   onClose: () => void;
   onSaved: () => void;
+  onRefresh: () => Promise<unknown>;
 }) {
   const [body, setBody] = useState<AssignmentDraft>(() =>
-    parent ? {...assignmentWrite(parent), policy_id: '', exception_to_assignment_id: parent.id, enabled: true} : assignmentWrite(row)
+    parent
+      ? {...assignmentWrite(parent), policy_id: '', exception_to_assignment_id: parent.id, effect: oppositeEffect(parent.effect), enabled: true}
+      : assignmentWrite(row)
   );
   const [mode, setMode] = useState<'form' | 'json'>('form');
   const [json, setJson] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
+  const [refreshFailed, setRefreshFailed] = useState(false);
+  const refreshInFlight = useRef<Promise<void> | null>(null);
   const selectedParent = assignments.find((candidate) => candidate.id === body.exception_to_assignment_id);
+  const expectedEffect = selectedParent ? oppositeEffect(selectedParent.effect) : undefined;
+  const decisionHelp = body.exception_to_assignment_id
+    ? `Exception to ${policies.find((policy) => policy.id === selectedParent?.policy_id)?.name ?? 'unavailable parent'}. ${body.effect != null && expectedEffect && body.effect !== expectedEffect ? `The retained decision differs from the parent's current opposite (${expectedEffect === 'allow' ? 'Allow' : 'Deny'}). Re-read before saving.` : 'The decision is always the opposite of the parent.'}`
+    : undefined;
+  const refreshDecision = () => {
+    if (refreshInFlight.current) return refreshInFlight.current;
+    const attempt = (async () => {
+      try {
+        await onRefresh();
+        setRefreshFailed(false);
+        setError(new Error(decisionChangedMessage));
+      } catch {
+        setRefreshFailed(true);
+        setError(
+          new Error(
+            "The parent's decision changed. Could not refresh policy configuration. Retry, then close and reopen this editor to load the current decision. Your draft is kept."
+          )
+        );
+      }
+    })();
+    refreshInFlight.current = attempt;
+    void attempt.finally(() => {
+      refreshInFlight.current = null;
+    });
+    return attempt;
+  };
   const roots = assignments.filter(
     (candidate) =>
       !candidate.exception_to_assignment_id &&
@@ -178,6 +236,7 @@ function AssignmentEditor({
   }
   const switchMode = (next: 'form' | 'json') => {
     if (next === mode) return;
+    setRefreshFailed(false);
     try {
       if (next === 'json') setJson(JSON.stringify(body, null, 2));
       else setBody(parseAssignmentDraft(json));
@@ -191,6 +250,7 @@ function AssignmentEditor({
   const save = async () => {
     if (busy) return;
     setError(null);
+    setRefreshFailed(false);
     setFieldErrors({});
     let request: AssignmentWrite;
     try {
@@ -230,7 +290,10 @@ function AssignmentEditor({
       );
       onSaved();
     } catch (cause) {
-      setError(cause);
+      if (isExceptionDecisionError(cause)) {
+        setError(new Error(decisionChangedMessage));
+        await refreshDecision();
+      } else setError(cause);
     } finally {
       setBusy(false);
     }
@@ -265,11 +328,12 @@ function AssignmentEditor({
       submitLabel={row ? 'Save Changes' : parent ? 'Add Exception' : 'Assign Policy'}
       busy={busy}
       error={error}
+      retry={refreshFailed && !busy ? () => void refreshDecision() : undefined}
       fieldErrors={fieldErrors}
       onFieldChange={(name) => setFieldErrors((previous) => clearPolicyFieldError(previous, name))}
       onSave={() => void save()}
       onClose={onClose}
-      description="Changes apply to subsequent evaluations. Each exception must fit its parent’s scope."
+      description="Changes apply to subsequent evaluations. Set the decision per assignment; exceptions have the opposite decision and must fit their parent’s scope."
     >
       <MASInputMode mode={mode} onChange={switchMode} disabled={busy} label="Edit assignment as JSON" />
       {mode === 'json' ? (
@@ -277,7 +341,9 @@ function AssignmentEditor({
           <p className="text-sm text-muted-foreground">
             Paste one assignment request body. This page supplies the MAS and assignment URL. Updates replace editable fields; omitted
             coverage/enabled reset to defaults, and an omitted or null parent makes a root. You can switch editors with an unfinished draft; complete
-            the required fields before saving. Agent selectors use the CF agent UUID in cf_agent_id; runtime agent IDs remain group member references.
+            the required fields before saving. Roots require effect (allow or deny). For exceptions, effect may be omitted, null or the opposite of
+            the parent. Omitted/null effect derives on Save and skips the stale-decision check. Agent selectors use the CF agent UUID in cf_agent_id;
+            runtime agent IDs remain group member references.
           </p>
           <JsonEditor id="assignment-json" label="Policy assignment JSON" disabled={busy} value={json} onChange={setJson} initialHeight={350} />
           <details className="text-sm">
@@ -307,6 +373,25 @@ function AssignmentEditor({
             wrapOptions
           />
           <PolicySelect
+            label="Decision"
+            name="effect"
+            required={!body.exception_to_assignment_id}
+            value={
+              typeof body.effect === 'string'
+                ? body.effect
+                : body.effect == null && body.exception_to_assignment_id
+                  ? (expectedEffect ?? '')
+                  : (JSON.stringify(body.effect) ?? '')
+            }
+            disabled={Boolean(body.exception_to_assignment_id)}
+            helpText={decisionHelp}
+            onChange={(effect) => setBody({...body, effect})}
+            options={[
+              {value: 'allow', label: 'Allow'},
+              {value: 'deny', label: 'Deny'}
+            ]}
+          />
+          <PolicySelect
             label="Protocol"
             required
             disabled={Boolean(body.exception_to_assignment_id)}
@@ -328,6 +413,7 @@ function AssignmentEditor({
               protocol={body.protocol}
               inventory={mas}
               groups={groups}
+              parentSelector={selectedParent?.source}
             />
             <EndpointEditor
               label="Destination"
@@ -337,6 +423,7 @@ function AssignmentEditor({
               destination
               inventory={mas}
               groups={groups}
+              parentSelector={selectedParent?.destination}
             />
           </div>
           <PolicySelect
@@ -344,7 +431,7 @@ function AssignmentEditor({
             value={body.coverage ?? 'any'}
             onChange={(coverage) => setBody({...body, coverage: coverage as AssignmentWrite['coverage']})}
             options={Object.entries(coverageLabels)
-              .filter(([value]) => !selectedParent || selectedParent.coverage === 'any' || selectedParent.coverage === value)
+              .filter(([value]) => !selectedParent || selectedParent.coverage === 'any' || value === selectedParent.coverage)
               .map(([value, label]) => ({value, label}))}
           />
           <PolicySelect
@@ -352,12 +439,16 @@ function AssignmentEditor({
             name="exception_to_assignment_id"
             value={body.exception_to_assignment_id ?? ''}
             onChange={(id) => {
-              const parent = roots.find((candidate) => candidate.id === id);
-              if (!id) setBody(selectAssignmentParent(body, null));
-              else if (parent) setBody(selectAssignmentParent(body, parent));
-              setFieldErrors((previous) =>
-                ['exception_to_assignment_id', 'protocol', 'coverage'].reduce((errors, name) => clearPolicyFieldError(errors, name), previous)
-              );
+              const nextParent = roots.find((candidate) => candidate.id === id);
+              const next = assignmentWithParent(body, nextParent);
+              setBody(next);
+              const errors: Record<string, string> = {};
+              if (nextParent)
+                for (const endpoint of ['source', 'destination'] as const) {
+                  if (!selectorContained(nextParent[endpoint], next[endpoint] ?? {}, mas, groups))
+                    errors[endpoint] = 'Select endpoints contained in the parent assignment';
+                }
+              setFieldErrors((previous) => parentChangeFieldErrors(previous, errors));
             }}
             placeholder="No parent — independent assignment"
             emptyLabel="No parent — independent assignment"
@@ -523,8 +614,8 @@ function AssignmentDetails({
             <ResourceId id={row.policy_id} label="Policy ID" />
           </div>
         </InfoRow>
-        <InfoRow label="Effect">
-          <PolicyEffect effect={policy?.effect} />
+        <InfoRow label="Decision">
+          <PolicyEffect effect={row.effect} />
         </InfoRow>
         {(['source', 'destination'] as const).map((key) => (
           <InfoRow key={key} label={key === 'source' ? 'Source' : 'Destination'}>
@@ -667,7 +758,7 @@ export function MASPolicies({
                 emptyMessage="No policy assignments."
                 headers={[
                   {content: 'Policy'},
-                  {content: 'Effect'},
+                  {content: 'Decision'},
                   {content: 'Source'},
                   {content: 'Destination'},
                   {content: 'Protocol'},
@@ -687,7 +778,7 @@ export function MASPolicies({
                         </span>
                       )
                     },
-                    {content: <PolicyEffect effect={policy?.effect} />},
+                    {content: <PolicyEffect effect={row.effect} />},
                     {content: <TruncatedText text={endpointName(row.source, mas, groups)} maxLength={25} />},
                     {content: <TruncatedText text={endpointName(row.destination, mas, groups, row.protocol === 'mcp')} maxLength={25} />},
                     {content: <Badge variant="inactive">{row.protocol.toUpperCase()}</Badge>},
@@ -787,8 +878,9 @@ export function MASPolicies({
           policies={policies}
           groups={groups}
           assignments={assignments}
-          row={editor.row}
+          row={editor.row ? (assignments.find((row) => row.id === editor.row?.id) ?? editor.row) : undefined}
           parent={editor.parent}
+          onRefresh={() => refreshMASPolicies(workspaceId, mas.id, config.mutate)}
           onSaved={changed}
           onClose={() => setEditor(null)}
         />
@@ -797,7 +889,13 @@ export function MASPolicies({
         <GroupEditor workspaceId={workspaceId} mas={mas} row={editor.row} onSaved={changed} onClose={() => setEditor(null)} />
       )}
       {viewing?.kind === 'assignment' && (
-        <AssignmentDetails row={viewing.row} mas={mas} policies={policies} groups={groups} onClose={() => setViewing(null)} />
+        <AssignmentDetails
+          row={assignments.find((row) => row.id === viewing.row.id) ?? viewing.row}
+          mas={mas}
+          policies={policies}
+          groups={groups}
+          onClose={() => setViewing(null)}
+        />
       )}
       {viewing?.kind === 'group' && <GroupDetails row={viewing.row} mas={mas} onClose={() => setViewing(null)} />}
       {deleting && <DeletePolicyResource name={deleting.name} remove={deleting.remove} onClose={() => setDeleting(null)} onDeleted={changed} />}

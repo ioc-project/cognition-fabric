@@ -70,6 +70,16 @@ def validate_json(value, max_bytes=MAX_POLICY_BYTES):
 SafeText = Annotated[str, AfterValidator(postgres_text)]
 Name = Annotated[SafeText, Field(min_length=1, max_length=255)]
 Description = Annotated[SafeText, Field(max_length=8192)]
+
+
+def policy_description(value):
+    # Python whitespace semantics are mirrored by CFN and the policy editor.
+    if not value.strip():
+        raise ValueError("Content to detect must contain a non-whitespace character")
+    return value
+
+
+PolicyDescription = Annotated[Description, AfterValidator(policy_description)]
 AgentID = Annotated[SafeText, Field(min_length=1, max_length=255)]
 
 
@@ -78,8 +88,7 @@ class PolicyWrite(BaseModel):
 
     schema_version: Literal["1"] = "1"
     name: Name
-    description: Description
-    effect: Literal["allow", "deny"]
+    description: PolicyDescription
     extensions: dict[str, Any] = Field(default_factory=dict)
 
     @field_validator("extensions", mode="before")
@@ -171,6 +180,7 @@ class AgentPolicyGroupList(BaseModel):
 class PolicyAssignmentWrite(BaseModel):
     model_config = ConfigDict(extra="forbid")
     policy_id: UUID
+    effect: Literal["allow", "deny"] | None = None
     protocol: Literal["a2a", "mcp"]
     source: Selector
     destination: Selector
@@ -180,6 +190,8 @@ class PolicyAssignmentWrite(BaseModel):
 
     @model_validator(mode="after")
     def compatible_selectors(self):
+        if self.exception_to_assignment_id is None and self.effect is None:
+            raise ValueError("Root assignments require an allow or deny effect")
         if self.source.type == "mcp_server":
             raise ValueError("Source must be an agent, agent group or any")
         permitted = {"any", "agent", "group"} if self.protocol == "a2a" else {"any", "mcp_server"}
@@ -189,6 +201,7 @@ class PolicyAssignmentWrite(BaseModel):
 
 
 class PolicyAssignmentRead(PolicyAssignmentWrite):
+    effect: Literal["allow", "deny"]
     id: str
     mas_id: str
     created_at: UtcDateTime

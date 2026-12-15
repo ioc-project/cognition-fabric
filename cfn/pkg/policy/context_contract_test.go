@@ -83,7 +83,7 @@ func TestManagementProducedPolicyContextContract(t *testing.T) {
 			check := func(got *cev1.PolicyApplication, id string) {
 				t.Helper()
 				want := assignments[id]
-				if got.AssignmentId != id || got.Coverage != want.Coverage || !reflect.DeepEqual(got.Policy.AsMap(), definitions[want.PolicyID]) {
+				if got.AssignmentId != id || got.Coverage != want.Coverage || got.Effect != want.Effect || !reflect.DeepEqual(got.Policy.AsMap(), definitions[want.PolicyID]) {
 					t.Fatalf("REST definition/assignment changed in CE envelope: %v", got)
 				}
 			}

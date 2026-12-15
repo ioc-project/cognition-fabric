@@ -83,6 +83,7 @@ func benchmarkPolicyInput(b *testing.B, large, longMembers bool) policyBenchmark
 		assignment["exception_to_assignment_id"], assignment["coverage"] = nil, "any"
 		if i%2 == 1 {
 			assignment["exception_to_assignment_id"], assignment["coverage"] = id(3000+i-1), "response"
+			assignment["effect"] = "allow"
 		}
 		assignments = append(assignments, assignment)
 	}

@@ -20,6 +20,16 @@
       "name": "Concierge agent"
     }
   ],
+  "agent_policy_groups": [
+    {
+      "name": "subagents",
+      "members": [
+        "schedule_agent",
+        "itinerary_agent",
+        "concierge_agent"
+      ]
+    }
+  ],
   "mcp_servers": [
     {
       "name": "NOA tools",

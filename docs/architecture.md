@@ -74,7 +74,8 @@ belong to the CFN serving the MAS's workspace.
 The [policy configuration API](../api/mgmt/docs/POLICIES.md) owns workspace policies, global defaults
 and MAS-owned agent groups, assignments and scoped exceptions in
 Management PostgreSQL. Read-only defaults are migration-seeded; groups retain
-immutable CF agent references. CFN selects scopes and the CE evaluates content;
+immutable CF agent references. Policies describe content; assignments carry allow/deny
+decisions, and exceptions take the opposite of their parent. CFN selects scopes and the CE evaluates content;
 the [policy selection contract](../api/ce/docs/policy-selection.md) defines snapshot
 consistency, filtering, delivery, audit and upgrades. The
 [policy UI](../cf-ui/README.md#policies) manages the same resources. Initial MAS POST

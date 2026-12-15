@@ -48,14 +48,14 @@ func TestProductionGRPCServerAcceptsLargePolicySelection(t *testing.T) {
 	selection := &cev1.PolicySelection{SchemaVersion: "1", Status: "matched"}
 	for n := 0; n < 8; n++ {
 		definition, err := structpb.NewStruct(map[string]any{
-			"id": "11111111-1111-4111-8111-111111111111", "schema_version": "1", "name": "PII", "description": "Protect data", "effect": "deny", "readonly": false,
+			"id": "11111111-1111-4111-8111-111111111111", "schema_version": "1", "name": "PII", "description": "Protect data", "readonly": false,
 			"created_at": "2026-12-08T00:00:00Z", "updated_at": "2026-12-08T00:00:00Z", "created_by": "admin", "updated_by": "admin",
 			"extensions": map[string]any{"opaque": strings.Repeat("x", 12<<10)},
 		})
 		if err != nil {
 			t.Fatal(err)
 		}
-		selection.Policies = append(selection.Policies, &cev1.PolicyApplication{AssignmentId: fmt.Sprintf("22222222-2222-4222-8222-%012d", n), Coverage: "any", Policy: definition})
+		selection.Policies = append(selection.Policies, &cev1.PolicyApplication{Effect: "deny", AssignmentId: fmt.Sprintf("22222222-2222-4222-8222-%012d", n), Coverage: "any", Policy: definition})
 	}
 	request := &cev1.EvaluateRequest{MasId: "mas", SourceAgentId: "a", DestinationId: proto.String("b"), PolicySelection: selection}
 	if size := proto.Size(request); size <= 65536 || size > maxGRPCReceiveBytes {

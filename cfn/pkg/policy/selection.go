@@ -3,7 +3,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // Package policy validates a Management snapshot and selects assignment scopes.
-// Policy contents and exception effects are evaluated only by the CE.
+// Content evaluation belongs to the CE; CF validates and transports decisions.
 package policy
 
 import (
@@ -14,6 +14,7 @@ import (
 	"sort"
 	"strings"
 	"time"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/google/uuid"
@@ -43,6 +44,7 @@ type assignment struct {
 	ID          string   `json:"id"`
 	MASID       string   `json:"mas_id"`
 	PolicyID    string   `json:"policy_id"`
+	Effect      string   `json:"effect"`
 	Protocol    string   `json:"protocol"`
 	Coverage    string   `json:"coverage"`
 	Enabled     *bool    `json:"enabled"`
@@ -107,10 +109,11 @@ type SelectorSnapshot struct {
 	MCPServerID string `json:"mcp_server_id,omitempty"`
 }
 
-// AssignmentScope contains only the configuration used for scope selection.
+// AssignmentScope preserves selection configuration and the effective decision.
 // Returned values own no mutable maps/slices and contain no policy definition.
 type AssignmentScope struct {
 	PolicyID    string
+	Effect      string
 	ParentID    string
 	Protocol    string
 	Coverage    string
@@ -205,7 +208,7 @@ func Decode(masID string, raw, agentsJSON, serversJSON json.RawMessage) (*Snapsh
 	}
 	rows := map[string]assignment{}
 	for _, row := range doc.Assignments {
-		if !validID(row.ID) || row.MASID != masID || row.Enabled == nil || (row.Parent != nil && !validID(*row.Parent)) || (row.Protocol != "a2a" && row.Protocol != "mcp") || !validCoverage(row.Coverage) || snapshot.policies[row.PolicyID] == nil {
+		if (row.Effect != "allow" && row.Effect != "deny") || !validID(row.ID) || row.MASID != masID || row.Enabled == nil || (row.Parent != nil && !validID(*row.Parent)) || (row.Protocol != "a2a" && row.Protocol != "mcp") || !validCoverage(row.Coverage) || snapshot.policies[row.PolicyID] == nil {
 			return nil, ErrContext
 		}
 		if _, ok := rows[row.ID]; ok {
@@ -227,14 +230,14 @@ func Decode(masID string, raw, agentsJSON, serversJSON json.RawMessage) (*Snapsh
 		}
 		snapshot.sources[row.ID] = src
 		snapshot.destinations[row.ID] = dst
-		snapshot.scopes[row.ID] = AssignmentScope{PolicyID: row.PolicyID, ParentID: row.parentID(), Protocol: row.Protocol, Coverage: row.Coverage, Source: snapshotSelector(row.Source), Destination: snapshotSelector(row.Destination)}
+		snapshot.scopes[row.ID] = AssignmentScope{PolicyID: row.PolicyID, Effect: row.Effect, ParentID: row.parentID(), Protocol: row.Protocol, Coverage: row.Coverage, Source: snapshotSelector(row.Source), Destination: snapshotSelector(row.Destination)}
 	}
 	for _, row := range doc.Assignments {
 		if row.parentID() == "" {
 			continue
 		}
 		parent, ok := rows[row.parentID()]
-		if !ok || row.ID == parent.ID || parent.parentID() != "" || parent.Protocol != row.Protocol || (parent.Coverage != "any" && row.Coverage != parent.Coverage) || !subset(snapshot.sources[row.ID], snapshot.sources[parent.ID]) || !subset(snapshot.destinations[row.ID], snapshot.destinations[parent.ID]) {
+		if !ok || row.Effect == parent.Effect || (parent.Source.Type != "any" && row.Source.Type == "any") || (parent.Destination.Type != "any" && row.Destination.Type == "any") || row.ID == parent.ID || parent.parentID() != "" || parent.Protocol != row.Protocol || (parent.Coverage != "any" && row.Coverage != parent.Coverage) || !subset(snapshot.sources[row.ID], snapshot.sources[parent.ID]) || !subset(snapshot.destinations[row.ID], snapshot.destinations[parent.ID]) {
 			return nil, ErrContext
 		}
 	}
@@ -395,7 +398,7 @@ func validPolicy(raw json.RawMessage, definition *structpb.Struct) bool {
 		return false
 	}
 	fields := definition.GetFields()
-	for _, key := range []string{"id", "schema_version", "name", "description", "effect", "created_at", "updated_at", "created_by", "updated_by"} {
+	for _, key := range []string{"id", "schema_version", "name", "description", "created_at", "updated_at", "created_by", "updated_by"} {
 		value, ok := fields[key]
 		if !ok {
 			return false
@@ -407,8 +410,14 @@ func validPolicy(raw json.RawMessage, definition *structpb.Struct) bool {
 	if !validID(fields["id"].GetStringValue()) || fields["schema_version"].GetStringValue() != "1" || fields["name"].GetStringValue() == "" {
 		return false
 	}
-	effect := fields["effect"].GetStringValue()
-	if effect != "allow" && effect != "deny" {
+	if _, obsolete := fields["effect"]; obsolete {
+		return false
+	}
+	description := fields["description"].GetStringValue()
+	if utf8.RuneCountInString(fields["name"].GetStringValue()) > 255 || utf8.RuneCountInString(description) > 8192 || strings.TrimFunc(description, func(r rune) bool {
+		// Match Python str.isspace, including the ASCII information separators.
+		return unicode.IsSpace(r) || (r >= 0x1c && r <= 0x1f)
+	}) == "" {
 		return false
 	}
 	for _, key := range []string{"created_at", "updated_at"} {
@@ -471,7 +480,7 @@ func (s *Snapshot) Select(protocol cev1.InteractionProtocol, direction cev1.Dire
 		return *row.Enabled && row.Protocol == protocolName && covers(row.Coverage, direction) && s.sources[row.ID][source] && s.destinations[row.ID][destination]
 	}
 	application := func(row assignment) *cev1.PolicyApplication {
-		return &cev1.PolicyApplication{AssignmentId: row.ID, Coverage: row.Coverage, Policy: proto.Clone(s.policies[row.PolicyID]).(*structpb.Struct)}
+		return &cev1.PolicyApplication{AssignmentId: row.ID, Effect: row.Effect, Coverage: row.Coverage, Policy: proto.Clone(s.policies[row.PolicyID]).(*structpb.Struct)}
 	}
 	children := map[string][]assignment{}
 	for _, row := range s.assignments {
