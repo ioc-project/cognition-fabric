@@ -47,7 +47,8 @@ def require(condition, message):
 def run_checks(tb, catalogue, versions):
     with check_item('Standalone uv launcher and contained script paths'):
         python_launcher(tb, catalogue)
-    fixtures = {key: 'public-' + key.lower() for key in tb.SECRETS}
+    secret_settings = {key for key in tb.required_settings(catalogue, set(catalogue['units'])) if tb.is_secret_setting(key)}
+    fixtures = {key: 'public-' + key.lower() for key in secret_settings}
     expected_secrets = {
         'POSTGRES_PASSWORD': fixtures['IOC_TESTBED__SCALE_DB_PASSWORD'],
         'PGPASSWORD': fixtures['IOC_TESTBED__SCALE_DB_PASSWORD'],
@@ -59,6 +60,10 @@ def run_checks(tb, catalogue, versions):
         'ADMIN_USER_PASSWORD': fixtures['IOC_TESTBED__CF_MGMT_ADMIN_USER_PASSWORD'],
         'NEXTAUTH_SECRET': fixtures['IOC_TESTBED__CF_UI_NEXTAUTH_SECRET'],
     }
+    fixtures.update({'IOC_TESTBED__SCOPE_LLM_MODEL_NAME': 'public-model',
+                     'IOC_TESTBED__SCOPE_EMBEDDING_MODEL_NAME': 'public-embedding',
+                     'IOC_TESTBED__SCOPE_LLM_GATEWAY_BASE_URL': 'https://models.example.invalid/v1',
+                     'IOC_TESTBED__SCOPE_LLM_GATEWAY_API_KEY': 'public-model-key'})
     # Rendering receives only these public fixtures, never the calling shell's settings.
     original_env = os.environ.copy()
     clean_env = {k: v for k, v in original_env.items()
@@ -72,7 +77,7 @@ def run_checks(tb, catalogue, versions):
                 model, selected, _, _ = tb.render(catalogue, versions, {**fixtures, 'IOC_TESTBED__CES': ces})
                 require({u for u in selected if u.startswith('ce.')} == expected, 'CE selection')
                 tb.validate_model(model, startup=True)
-                tb.validate_secrets(model, catalogue, selected)
+                tb.validate_configuration(catalogue, fixtures, selected)
                 for name, service in model['services'].items():
                     require(not name.startswith(tb.PROJECT + '-'), 'Compose service repeats the project prefix')
                     require(tb.PROJECT + '-' + name in service['networks']['default'].get('aliases', []),
@@ -80,17 +85,10 @@ def run_checks(tb, catalogue, versions):
                     env = service.get('environment', {})
                     require(all(env[key] == expected_secrets[key] for key in env.keys() & expected_secrets.keys()),
                             'Component secret mapping')
-        for setting in sorted(fixtures):
-            with check_item(f'Secret validation: {setting}'):
-                for invalid in ('', 'change-me'):
-                    model, selected, _, _ = tb.render(catalogue, versions, {**fixtures, setting: invalid})
-                    try:
-                        tb.validate_secrets(model, catalogue, selected)
-                    except tb.Error as error:
-                        require(setting in str(error), 'Required-secret diagnostic names the wrong setting')
-                    else:
-                        raise AssertionError('Missing or placeholder component secret accepted')
-        for excluded in ['cf.cfn', 'cf', 'scope', 'scope.norm', 'cf.cfn,scope.api,ce.template']:
+        with check_item('Configuration validation (public fixtures)'):
+            from configuration_checks import run_checks as configuration_checks
+            configuration_checks(tb, catalogue, versions, fixtures, require)
+        for excluded in ['cf.cfn', 'cf', 'scope', 'scope.ingestion', 'cf.cfn,scope.api,ce.template']:
             with check_item(f'Exclusion: {excluded}'):
                 model, selected, external, deferred = tb.render(catalogue, versions, {**fixtures, 'IOC_TESTBED__EXCLUDE': excluded})
                 services = model['services']
@@ -112,6 +110,11 @@ def run_checks(tb, catalogue, versions):
             require(model['services']['cfn']['image'] == 'example.org/cfn:fixed', 'Full ref precedence')
         with check_item('Component settings and native image environment mapping'):
             component_settings(tb, catalogue, versions, fixtures)
+        with check_item('SCOPE 1.2 deployment, models, routing and UI address'):
+            scope_release(tb, catalogue, versions, fixtures)
+        with check_item('Session trigger: JSON, credentials and failed delivery markers'):
+            from scope_trigger_checks import run_checks as trigger_checks
+            trigger_checks(tb, require)
         with check_item('Daemon and initialization-job readiness'):
             require(not tb.healthy({'Status': 'exited', 'ExitCode': 0}, 'daemon'), 'Exited daemon accepted')
             require(tb.healthy({'Status': 'exited', 'ExitCode': 0}, 'job'), 'Successful job rejected')
@@ -141,6 +144,8 @@ def run_checks(tb, catalogue, versions):
             host_port_reuse(tb)
         with check_item('Repeatable DB initialization and bounded wait'):
             initialization(tb, clean_env)
+        with check_item('ClickHouse table metadata gates initialization'):
+            clickhouse_initialization(tb, clean_env)
         with check_item('Grouped status, URLs and registration'):
             grouped_status(tb, catalogue, versions, fixtures)
         with check_item('Status exclusions and registration scope'):
@@ -397,9 +402,9 @@ def readiness_and_replacement(tb, catalogue):
                 'State': state, 'Id': 'public-fixture-id'}
 
     daemon = container('infra.rabbitmq', {'Status': 'running', 'Health': {'Status': 'healthy'}})
-    job_running = container('scope.rabbitmq-init', {'Status': 'running'})
-    job_done = container('scope.rabbitmq-init', {'Status': 'exited', 'ExitCode': 0})
-    selected = {'infra.rabbitmq', 'scope.rabbitmq-init'}
+    job_running = container('scope.clickhouse-init', {'Status': 'running'})
+    job_done = container('scope.clickhouse-init', {'Status': 'exited', 'ExitCode': 0})
+    selected = {'infra.rabbitmq', 'scope.clickhouse-init'}
     with mock.patch.object(tb, 'project_containers', side_effect=[[daemon, job_running], [daemon, job_done]]), \
             mock.patch.object(tb.time, 'sleep'), contextlib.redirect_stdout(io.StringIO()):
         tb.wait_ready(catalogue, selected, timeout=1)
@@ -477,10 +482,47 @@ def host_port_reuse(tb):
         probe.bind.assert_not_called()
 
 
+def clickhouse_initialization(tb, env):
+    with tempfile.TemporaryDirectory(prefix='ioc-testbed-clickhouse-init-') as directory:
+        work = Path(directory)
+        header = '# Copyright 2026 Cisco Systems, Inc. and its affiliates\n#\n# SPDX-License-Identifier: Apache-2.0\n'
+        client = work / 'clickhouse-client'
+        client.write_text('#!' + sys.executable + '\n' + header + r'''
+import os, pathlib, sys
+query = sys.argv[sys.argv.index('--query') + 1]
+if query.startswith('EXISTS TABLE '):
+    print('1')
+elif 'system.tables' in query:
+    if '--param_database=fixture' not in sys.argv:
+        sys.exit(1)
+    if os.environ.get('IOC_TESTBED__INTERNAL_CHECK_METADATA_FAIL'):
+        print('PRIVATE_SENTINEL', file=sys.stderr)
+        sys.exit(1)
+    print('4')
+else:
+    with pathlib.Path(os.environ['IOC_TESTBED__INTERNAL_CHECK_ALTERS']).open('a') as stream:
+        stream.write('alter\n')
+''')
+        client.chmod(0o700)
+        child = {**env, 'PATH': str(work) + os.pathsep + env['PATH'], 'CLICKHOUSE_DATABASE': 'fixture',
+                 'CLICKHOUSE_HOST': 'fixture', 'CLICKHOUSE_PORT': '9000', 'CLICKHOUSE_USER': 'fixture',
+                 'CLICKHOUSE_PASSWORD': 'public-password', 'IOC_TESTBED__INTERNAL_CHECK_ALTERS': str(work / 'alters')}
+        script = str(tb.ROOT / 'compose/scope/init/clickhouse.sh')
+        result = subprocess.run(['sh', script], env={**child, 'IOC_TESTBED__INTERNAL_CHECK_METADATA_FAIL': '1'},
+                                text=True, capture_output=True, timeout=15)
+        require(result.returncode != 0 and 'metadata' in result.stderr and 'PRIVATE_SENTINEL' not in result.stderr
+                and not (work / 'alters').exists(), 'Schema changes proceeded before metadata was loadable')
+        for _ in range(2):
+            result = subprocess.run(['sh', script], env=child, text=True, capture_output=True, timeout=15)
+            require(result.returncode == 0, 'Valid metadata did not allow repeatable initialization')
+        require((work / 'alters').read_text().splitlines() == ['alter', 'alter'], 'Initialization did not run both times')
+
+
 def grouped_status(tb, catalogue, versions, fixtures):
     import status_report
 
-    model, selected, external, deferred = tb.render(catalogue, versions, {**fixtures, 'IOC_TESTBED__CF_UI_PORT': '19001'})
+    model, selected, external, deferred = tb.render(catalogue, versions,
+        {**fixtures, 'IOC_TESTBED__CF_UI_PORT': '19001', 'IOC_TESTBED__CFN_HTTP_PORT': '19002'})
     containers = {}
     for unit in selected:
         entry = catalogue['units'][unit]
@@ -488,9 +530,10 @@ def grouped_status(tb, catalogue, versions, fixtures):
         containers[entry['service']] = {'Id': 'public-fixture-id', 'Name': '/public-' + entry['service'],
                                         'Config': {'Labels': {'com.docker.compose.service': entry['service']}}, 'State': state}
     rows = list(tb.assess_health(catalogue, selected, external, deferred, fixtures, containers))
+    engine = {'name': 'template-ce', 'version': 'public-version', 'status': 'online', 'enabled': True}
     record = {'workspace': 'Default Workspace', 'cfn_name': 'fixture-cfn', 'cfn_id': 'public-cfn-id',
-              'ce_name': 'template-ce', 'ce_version': 'public-version', 'ce_status': 'online', 'ce_enabled': True,
-              'last_seen': '2026-01-01T00:00:00+00:00', 'password': 'PRIVATE_SENTINEL'}
+              'ces': [engine, {'name': 'other-ce', 'version': 'old', 'status': 'offline', 'enabled': False}],
+              'password': 'PRIVATE_SENTINEL'}
     result = subprocess.CompletedProcess([], 0, json.dumps(record), '')
     output = io.StringIO()
     env = tb.compose_env({**fixtures, 'IOC_TESTBED__CFN_NAME': 'fixture-cfn'})
@@ -500,8 +543,16 @@ def grouped_status(tb, catalogue, versions, fixtures):
     for group in ('cf', 'scope', 'ces', 'infra', 'initialization'):
         require(group + ':\n' in text, 'Missing status group: ' + group)
     require('  cf.ui:\n' in text and 'http://localhost:19001' in text, 'Stable unit IDs or configured UI port lost')
-    require('status: Registered' in text and 'source: Management API' in text and 'last_seen:' in text,
-            'API-reported registration was hidden or described as fresh verification')
+    require('  scope.ui:\n    status: Healthy\n    url: "http://localhost:8083"' in text and
+            '  scope.backend:\n    status: Healthy\n    api_url: "http://localhost:8083/api/v1"' in text,
+            'SCOPE component URLs are missing from grouped status')
+    require('status: Registered' in text and 'cfn: fixture-cfn' in text and
+            'ces:\n      - name: template-ce\n        version: public-version\n        status: Online\n        enabled: true' in text
+            and '- name: other-ce' in text and 'enabled: false' in text, 'Registered CE list is incomplete')
+    require('  cf.cfn:\n    status: Healthy\n    api_url: "http://localhost:19002"' in text and 'cfn_url:' not in text,
+            'CFN URL is missing from its component or duplicated in registration')
+    require(all(key not in text for key in ('source:', 'workspace:', 'cfn_id:', 'last_seen:', 'ce_version:', 'ce_status:')),
+            'Registration still displays removed fields')
     require('PRIVATE_SENTINEL' not in text and all(value not in text for value in fixtures.values()), 'Private data printed in status')
     require(not any(k.startswith('IOC_TESTBED__INTERNAL_') for k in invoke.call_args.args[0]), 'Internal Task context reached registration helper')
     require(invoke.call_args.args[0]['IOC_TESTBED__CFN_NAME'] == 'fixture-cfn', 'Effective setting not forwarded')
@@ -515,21 +566,29 @@ def grouped_status(tb, catalogue, versions, fixtures):
     links = status_report.unit_urls(catalogue['units']['cf.mgmt'], None, None,
                                    {'IOC_TESTBED__CF_UI_BROWSER_API_URL': 'https://api.example.test/cf'})
     require(links['api_url'] == 'https://api.example.test/cf', 'Browser API override ignored')
+    links = status_report.component_urls(catalogue, 'cf.cfn', model['services'],
+        {'cfn': {'NetworkSettings': {'Ports': {'9002/tcp': [{'HostIp': '127.0.0.1', 'HostPort': '29002'}]}}}}, {})
+    require(links['api_url'] == 'http://localhost:29002', 'CFN URL ignored its actual published port')
+    links = status_report.component_urls(catalogue, 'cf.cfn', {}, {},
+        {'IOC_TESTBED__CFN_URL': 'https://user:PRIVATE_SENTINEL@external.example.test/cfn?token=PRIVATE_SENTINEL#private'})
+    require(links['api_url'] == 'https://external.example.test/cfn', 'External CFN URL was hidden or exposed credentials')
     with mock.patch.object(status_report, 'run_verifier') as invoke:
         fields, _, applicable = status_report.registration([('ce.demo', 'Healthy', 32, True)], env, None, selected={'ce.demo'}, definition=catalogue['status_checks']['cf.registration'])
-        require(applicable and fields['status'] == 'Not applicable', 'Demo-only selection ran Template registration')
+        require(applicable and fields['status'] == 'Not applicable', 'Missing Management selection ran registration')
         invoke.assert_not_called()
     unavailable = [(row[0], 'Unhealthy', 31, False) if row[0] == 'cf.mgmt' else row for row in rows]
     with mock.patch.object(status_report, 'run_verifier') as invoke:
         fields, _, ok = status_report.registration(unavailable, env, 'http://localhost:9000', selected=selected, definition=catalogue['status_checks']['cf.registration'])
         require(not ok and fields['status'] == 'Unavailable', 'Unavailable Management API was accepted')
         invoke.assert_not_called()
-    for status, enabled, seen in [('offline', True, None), ('online', False, record['last_seen'])]:
-        payload = json.dumps({**record, 'ce_status': status, 'ce_enabled': enabled, 'last_seen': seen})
+    for ces in ([{**engine, 'status': 'offline'}], [{**engine, 'enabled': False}], [], [engine, engine]):
+        payload = json.dumps({**record, 'ces': ces})
         with mock.patch.object(status_report, 'run_verifier', return_value=subprocess.CompletedProcess([], 0, payload, '')):
-            fields, code, ok = status_report.registration(rows, env, 'http://localhost:9000', selected=selected, definition=catalogue['status_checks']['cf.registration'])
-        require(not ok and code == 31 and fields['status'] == 'Registered', 'Reported offline/disabled CE state was lost')
-    for payload in ('not JSON', '{}', json.dumps({**record, 'ce_enabled': 'true'})):
+            fields, code, ok = status_report.registration(rows, env, 'http://localhost:9000', selected=selected,
+                definition=catalogue['status_checks']['cf.registration'], expected_ces=['template-ce'])
+        require(not ok and code == 31 and fields['status'] == 'Registered' and 'template-ce' in fields['reason'],
+                'Missing, offline, disabled or ambiguous selected CE passed registration')
+    for payload in ('not JSON', '{}', json.dumps({**record, 'ces': [{**engine, 'enabled': 'true'}]})):
         with mock.patch.object(status_report, 'run_verifier', return_value=subprocess.CompletedProcess([], 0, payload, '')):
             fields, _, ok = status_report.registration(rows, env, 'http://localhost:9000', selected=selected, definition=catalogue['status_checks']['cf.registration'])
             require(not ok and fields['status'] == 'Failed', 'Malformed API report accepted')
@@ -553,16 +612,18 @@ def grouped_status(tb, catalogue, versions, fixtures):
             raise AssertionError('API report timeout was swallowed')
         stop.assert_called_once_with(12345, status_report.signal.SIGKILL)
     args = launch.call_args.args[0]
-    require('--report' in args and '--since' not in args and args[-1] == 'http://localhost:19000',
+    require('--report-ces' in args and '--since' not in args and args[-1] == 'http://localhost:19000',
             'Status imposed hidden freshness requirements or ignored the API endpoint')
 
 
 def status_exclusions(tb, catalogue, versions, fixtures):
     import status_report
 
-    cases = ['cf.cfn', 'cf', 'cf.mgmt', 'ce.template', 'cf.cfn,scope.norm', 'scope.norm']
+    cases = ['cf.cfn', 'cf', 'cf.mgmt', 'ce.template', 'cf.cfn,scope.ingestion', 'scope.ingestion']
     for excluded in cases:
         values = {**fixtures, 'IOC_TESTBED__EXCLUDE': excluded}
+        if excluded == 'cf.cfn':
+            values['IOC_TESTBED__CFN_URL'] = 'http://host.docker.internal:19002'
         model, selected, external, deferred = tb.render(catalogue, versions, values)
         containers = {}
         for unit in selected:
@@ -574,19 +635,21 @@ def status_exclusions(tb, catalogue, versions, fixtures):
             probe.assert_not_called()
         require(all(row[3] for row in rows), 'Excluded/deferred services failed managed readiness')
         require(all(row[1] == 'Excluded' for row in rows if row[0] in external), 'Excluded service was shown as probed')
-        record = {'workspace': 'Default Workspace', 'cfn_name': 'fixture-cfn', 'cfn_id': 'public-cfn-id',
-                  'ce_name': 'template-ce', 'ce_version': 'public-version', 'ce_status': 'online',
-                  'ce_enabled': True, 'last_seen': None}
+        record = {'cfn_name': 'fixture-cfn', 'ces': [
+            {'name': 'template-ce', 'version': 'public-version', 'status': 'online', 'enabled': True}]}
         result = subprocess.CompletedProcess([], 0, json.dumps(record), '')
         output = io.StringIO()
         with mock.patch.object(status_report, 'run_verifier', return_value=result) as invoke, contextlib.redirect_stdout(output):
             require(status_report.show_status(catalogue, model, rows, containers, values, {}),
                     'Excluded registration participant failed status')
-        applicable = {'ce.template', 'cf.cfn', 'cf.mgmt'} <= selected
+        applicable = {'cf.cfn', 'cf.mgmt'} <= selected
         require(invoke.call_count == int(applicable), 'Registration did not respect its selected participants')
-        if 'cf.cfn' in external and 'ce.template' in selected:
+        if 'cf.cfn' in external and 'cf.mgmt' in selected:
             require('Not checked' in output.getvalue() and 'Required components not selected: cf.cfn' in output.getvalue(),
                     'CFN exclusion did not explain skipped registration')
+        if excluded == 'cf.cfn':
+            require('api_url: "http://host.docker.internal:19002"' in output.getvalue() and 'cfn_url:' not in output.getvalue(),
+                    'Excluded CFN configured URL was hidden')
         if deferred:
             require('Deferred: excluded prerequisite' in output.getvalue(), 'Deferred job was hidden or failed status')
     conflict = {'cfn': {'State': {'Status': 'running'}}}
@@ -599,21 +662,21 @@ def status_exclusions(tb, catalogue, versions, fixtures):
     require(any(row[0] == 'cf.cfn' and row[1] == 'Verified healthy' for row in rows),
             'Explicit health lost external CFN verification')
     configured = json.loads(json.dumps(catalogue))
-    configured['status_checks']['cf.registration']['requires'].append('scope.norm')
+    configured['status_checks']['cf.registration']['requires'].append('scope.ingestion')
     with mock.patch.object(status_report, 'run_verifier') as invoke:
         fields, _, ok = status_report.registration([], {}, None,
             selected={'ce.template', 'cf.cfn', 'cf.mgmt'}, definition=configured['status_checks']['cf.registration'])
-        require(ok and fields['status'] == 'Not checked' and 'scope.norm' in fields['reason'],
+        require(ok and fields['status'] == 'Not checked' and 'scope.ingestion' in fields['reason'],
                 'Registration ignored a catalogue-defined prerequisite')
         invoke.assert_not_called()
-    configured['units']['scope.norm']['external_probe'] = {
+    configured['units']['scope.ingestion']['external_probe'] = {
         'origin': 'cf.mgmt', 'url_setting': 'IOC_TESTBED__SCOPE_API_URL',
         'default_url': 'http://public-fixture:8080', 'path': '/healthz'}
     with mock.patch.object(tb, 'docker', return_value=subprocess.CompletedProcess([], 0, '', '')) as probe:
-        rows = list(tb.assess_health(configured, {'cf.mgmt'}, {'scope.norm'}, set(), {},
+        rows = list(tb.assess_health(configured, {'cf.mgmt'}, {'scope.ingestion'}, set(), {},
                                    {'cf-mgmt': {'Id': 'public-id', 'State': {'Status': 'running'}}}))
         require(probe.call_args.args[-1] == 'http://public-fixture:8080/healthz'
-                and any(row[0] == 'scope.norm' and row[1] == 'Verified healthy' for row in rows),
+                and any(row[0] == 'scope.ingestion' and row[1] == 'Verified healthy' for row in rows),
                 'External health probe is limited to CFN instead of the catalogue definition')
     configured['status_checks']['cf.registration']['requires'].append('unknown.fixture')
     metadata = {'catalogue': configured, 'versions': {'images': versions}}
@@ -624,12 +687,12 @@ def status_exclusions(tb, catalogue, versions, fixtures):
             require('Invalid status check prerequisites' in str(error), 'Invalid check dependency was not explained')
         else:
             raise AssertionError('Unknown check dependency could silently suppress registration')
-    probe = configured['units']['scope.norm']['external_probe']
+    probe = configured['units']['scope.ingestion']['external_probe']
     invalid_probes = [{key: value for key, value in probe.items() if key != 'path'},
-                      {**probe, 'default_url': ''}, {**probe, 'origin': 'scope.norm'}, 'not-a-definition']
+                      {**probe, 'default_url': ''}, {**probe, 'origin': 'scope.ingestion'}, 'not-a-definition']
     for invalid in invalid_probes:
         candidate = json.loads(json.dumps(catalogue))
-        candidate['units']['scope.norm']['external_probe'] = invalid
+        candidate['units']['scope.ingestion']['external_probe'] = invalid
         data = {'catalogue': candidate, 'versions': {'images': versions}}
         with mock.patch.dict(os.environ, {'IOC_TESTBED__INTERNAL_METADATA': json.dumps(data)}):
             try:
@@ -643,6 +706,7 @@ def status_exclusions(tb, catalogue, versions, fixtures):
 def registration_api(tb, catalogue, versions, fixtures):
     from http.client import BadStatusLine, IncompleteRead
     import cf_registration as api
+    import status_report
 
     cfn_id = 'public/cfn ?'
     documents = [
@@ -673,6 +737,46 @@ def registration_api(tb, catalogue, versions, fixtures):
                 and call.args[0].get_method() == 'GET' for call in opener.open.call_args_list),
             'Documented bearer authentication was missing or verification used a write request')
     require('PRIVATE_SENTINEL' not in json.dumps(record), 'Private API fields reached the report')
+    all_documents = json.loads(json.dumps(documents))
+    all_documents[2]['cognition_engines'].extend([
+        {**all_documents[2]['cognition_engines'][0], 'name': 'demo-ce', 'version': '2.0.0'},
+        {**all_documents[2]['cognition_engines'][0], 'version': 'old', 'enabled': False, 'status': 'offline'},
+        {**all_documents[2]['cognition_engines'][0], 'cfn_id': 'other-cfn', 'name': 'foreign-ce'},
+    ])
+    with mock.patch.object(api, 'get_json', side_effect=all_documents):
+        report = api.read_registrations('http://localhost:19000', 'fixture-cfn')
+    require([(ce['name'], ce['version']) for ce in report['ces']] ==
+            [('demo-ce', '2.0.0'), ('template-ce', 'old'), ('template-ce', 'public-version')],
+            'Full CE report lost versions, ordering or CFN filtering')
+    require('PRIVATE_SENTINEL' not in json.dumps(report), 'Private API fields reached the CE list')
+    for key, invalid in [('name', None), ('version', []), ('status', None), ('enabled', 'true')]:
+        malformed = json.loads(json.dumps(documents))
+        malformed[2]['cognition_engines'][0][key] = invalid
+        with mock.patch.object(api, 'get_json', side_effect=malformed):
+            try: api.read_registrations('http://localhost:19000', 'fixture-cfn')
+            except api.APIError: pass
+            else: raise AssertionError('Malformed CE list field accepted')
+    for key in ('name', 'version', 'status'):
+        compatible = json.loads(json.dumps(documents))
+        compatible[2]['cognition_engines'].append({**compatible[2]['cognition_engines'][0], 'name': 'other-ce', key: ''})
+        with mock.patch.object(api, 'get_json', side_effect=compatible):
+            require(api.read_registration('http://localhost:19000', 'fixture-cfn', 'template-ce') == record,
+                    'Unrelated contract-valid empty CE field broke standalone acceptance')
+        with mock.patch.object(api, 'get_json', side_effect=compatible):
+            compatible_report = api.read_registrations('http://localhost:19000', 'fixture-cfn')
+        response = subprocess.CompletedProcess([], 0, json.dumps(compatible_report), '')
+        with mock.patch.object(status_report, 'run_verifier', return_value=response):
+            fields, _, ready = status_report.registration([('cf.mgmt', 'Healthy', 32, True)], {},
+                'http://localhost:9000', selected={'cf.mgmt', 'cf.cfn'},
+                definition=catalogue['status_checks']['cf.registration'], expected_ces=['template-ce'])
+        require(ready and len(fields['ces']) == 2, 'CE list rejected a contract-valid empty string')
+    for key in ('version', 'status'):
+        incomplete = json.loads(json.dumps(documents))
+        incomplete[2]['cognition_engines'][0][key] = ''
+        with mock.patch.object(api, 'get_json', side_effect=incomplete):
+            try: api.read_registration('http://localhost:19000', 'fixture-cfn', 'template-ce')
+            except api.APIError: pass
+            else: raise AssertionError('Standalone selected CE no longer requires nonempty fields')
     api.verify_registration(record, cfn_id=cfn_id, since='2025-12-31T23:59:59Z')
     for kwargs in [{'cfn_id': 'other-node'}, {'since': record['last_seen']}, {'since': '2026-01-01'}]:
         try:
@@ -770,3 +874,124 @@ def registration_api(tb, catalogue, versions, fixtures):
             'Registration read anything besides testbed configuration and HTTP APIs')
     require(query.call_args.args[0] == 'http://localhost:19000', 'CLI API endpoint ignored configured host port')
     require(query.call_args.kwargs['token'] == 'public-api-token', 'CLI did not pass the configured API token')
+    for ces in ('demo', '', 'template,demo'):
+        selected_model, selected, external, deferred = tb.render(catalogue, versions,
+            {**fixtures, 'IOC_TESTBED__CES': ces})
+        configured = subprocess.CompletedProcess([], 0, json.dumps(selected_model), '')
+        with mock.patch.object(verifier.subprocess, 'run', side_effect=[configured, settings]), \
+                mock.patch.object(verifier, 'read_registrations', return_value=report) as query_all, \
+                mock.patch.object(verifier, 'read_registration') as query_one, \
+                mock.patch.object(sys, 'argv', ['cf-verify-registration.py', '--report-ces']), \
+                contextlib.redirect_stdout(io.StringIO()) as output:
+            verifier.main()
+        require(json.loads(output.getvalue()) == report, 'CE-list mode changed the full API report')
+        require(query_all.call_args.kwargs['token'] == 'public-api-token', 'CE-list mode lost bearer authentication')
+        query_one.assert_not_called()
+        rows = [(unit, 'Healthy', 32, True) for unit in selected]
+        response = subprocess.CompletedProcess([], 0, json.dumps(report), '')
+        with mock.patch.object(status_report, 'run_verifier', return_value=response), \
+                contextlib.redirect_stdout(io.StringIO()) as output:
+            ready = status_report.show_status(catalogue, selected_model, rows, {}, fixtures, {})
+        require(ready and output.getvalue().count('      - name:') == 3,
+                'Managed CE selection hid API registrations or required Template CE')
+    missing_demo = {**report, 'ces': [ce for ce in report['ces'] if ce['name'] != 'demo-ce']}
+    with mock.patch.object(status_report, 'run_verifier', return_value=subprocess.CompletedProcess(
+            [], 0, json.dumps(missing_demo), '')), contextlib.redirect_stdout(io.StringIO()):
+        require(not status_report.show_status(catalogue, selected_model, rows, {}, fixtures, {}),
+                'Two-CE status ignored missing Demo registration')
+    with mock.patch.object(status_report, 'run_verifier', return_value=subprocess.CompletedProcess(
+            [], 0, json.dumps({'cfn_name': 'fixture-cfn', 'ces': []}), '')):
+        fields, _, ready = status_report.registration(rows, {}, 'http://localhost:9000', selected={'cf.cfn', 'cf.mgmt'},
+            definition=catalogue['status_checks']['cf.registration'])
+    require(ready and fields['ces'] == [], 'Empty API CE list failed with no selected managed CEs')
+    for flag in ('--cfn-id', '--since'):
+        with mock.patch.object(verifier.subprocess, 'run') as configure, \
+                mock.patch.object(sys, 'argv', ['cf-verify-registration.py', '--report-ces', flag, 'fixture']), \
+                contextlib.redirect_stderr(io.StringIO()):
+            try: verifier.main()
+            except SystemExit as error: require(error.code == 2, 'Conflicting report/acceptance flags had an unexpected exit')
+            else: raise AssertionError('CE-list mode accepted single-CE verification flags')
+        configure.assert_not_called()
+
+
+def scope_release(tb, catalogue, versions, fixtures):
+    from status_report import component_urls, unit_urls
+    model, selected, _, _ = tb.render(catalogue, versions, fixtures)
+    tb.validate_configuration(catalogue, fixtures, selected)
+    services = model['services']
+    require({'scope.backend', 'scope.ui', 'scope.gateway', 'scope.redis', 'scope.ingestion',
+             'scope.semantic-analysis', 'scope.eval', 'scope.cognitive-failure',
+             'scope.cognition-protocols', 'scope.session-end-trigger'} <= selected,
+            'Full SCOPE deployment is incomplete')
+    require(services['scope-ingestion']['environment']['NORM_OUTPUT_QUEUE'] == 'new_session_to_mce,new_session_to_emb',
+            'Normalization queue contract')
+    routing = services['scope-ingestion']['environment']['EMBEDDING_OUTPUT_QUEUE']
+    require(routing == 'new_session_to_grouping,new_session_to_stateful_eval,new_session_to_cognitive_failure,new_session_to_cognition_protocols',
+            'Embedding queue contract')
+    for key in ('EMBEDDING_MODEL', 'GROUPING_EMBEDDING_MODEL', 'HIERARCHICAL_GROUPING_EMBEDDING_MODEL'):
+        require(services['scope-semantic-analysis']['environment'][key] == 'public-embedding',
+                'Grouping embedding model differs from ingestion')
+    require(services['scope-ingestion']['environment']['EMBEDDING_MODEL'] == 'public-embedding',
+            'Ingestion embedding model mapping')
+    require(services['scope-semantic-analysis']['environment']['HIERARCHICAL_GROUPING_MAX_DISTANCE'] == '0.15',
+            'Released grouping setting')
+    for name in ('scope-api', 'scope-backend'):
+        require(services[name]['environment']['OPENAI_API_KEY'] == 'public-model-key', 'Optional API model key mapping')
+    require('RABBITMQ_PASSWORD' not in services['clickhouse']['environment'], 'Unneeded broker secret in ClickHouse')
+    require(set(services['scope-clickhouse-init']['depends_on']) == {'clickhouse', 'otel'},
+            'Schema setup has a non-schema dependency')
+    require(services['scope-gateway']['ports'][0]['host_ip'] == '127.0.0.1', 'Gateway is not loopback-only')
+    require(unit_urls(catalogue['units']['scope.gateway'], services['scope-gateway'], None, {}) ==
+            {'url': 'http://localhost:8083'}, 'Default SCOPE UI URL')
+    changed, *_ = tb.render(catalogue, versions, {**fixtures, 'IOC_TESTBED__SCOPE_UI_PORT': '18083',
+        'IOC_TESTBED__SCOPE_COGNITIVE_FAILURE_TAG': 'custom', 'IOC_TESTBED__SCOPE_UI_IMAGE': 'example.org/ui:fixed'})
+    require(unit_urls(catalogue['units']['scope.gateway'], changed['services']['scope-gateway'], None, {}) ==
+            {'url': 'http://localhost:18083'}, 'Configured SCOPE UI URL')
+    live_gateway = {'scope-gateway': {'NetworkSettings': {'Ports': {
+        '8080/tcp': [{'HostIp': '127.0.0.1', 'HostPort': '28083'}]}}}}
+    for unit, field, path in (('scope.ui', 'url', ''), ('scope.backend', 'api_url', '/api/v1')):
+        for source, containers, port in ((model, {}, 8083), (changed, {}, 18083),
+                                          (changed, live_gateway, 28083)):
+            require(component_urls(catalogue, unit, source['services'], containers, {}) ==
+                    {field: f'http://localhost:{port}{path}'}, 'Routed SCOPE URL ignored gateway publication')
+        for excluded in (unit, 'scope.gateway'):
+            partial, *_ = tb.render(catalogue, versions, {**fixtures, 'IOC_TESTBED__EXCLUDE': excluded})
+            require(not component_urls(catalogue, unit, partial['services'], live_gateway, {}),
+                    'Excluded component or gateway advertised a routed URL')
+    require(changed['services']['scope-cognitive-failure']['image'].endswith(':custom') and
+            changed['services']['scope-ui']['image'] == 'example.org/ui:fixed', 'SCOPE component image overrides')
+    for excluded in ('scope.cognitive-failure', 'scope.eval,scope.semantic-analysis,scope.cognition-protocols'):
+        partial, *_ = tb.render(catalogue, versions, {**fixtures, 'IOC_TESTBED__EXCLUDE': excluded})
+        require(partial['services']['scope-ingestion']['environment']['EMBEDDING_OUTPUT_QUEUE'] == routing,
+                'Exclusion changed the external consumer queue contract')
+    for missing in ('IOC_TESTBED__SCOPE_LLM_MODEL_NAME', 'IOC_TESTBED__SCOPE_EMBEDDING_MODEL_NAME'):
+        invalid, chosen, *_ = tb.render(catalogue, versions, {**fixtures, missing: ''})
+        try:
+            tb.validate_configuration(catalogue, {**fixtures, missing: ''}, chosen)
+        except tb.Error as error:
+            require(missing in str(error), 'Model diagnostic should name the required setting')
+        else:
+            raise AssertionError('Selected model consumer accepted missing configuration')
+    key_only, chosen, *_ = tb.render(catalogue, versions, {**fixtures, 'IOC_TESTBED__SCOPE_LLM_GATEWAY_BASE_URL': ''})
+    tb.validate_configuration(catalogue, {**fixtures, 'IOC_TESTBED__SCOPE_LLM_GATEWAY_BASE_URL': ''}, chosen)
+    require(key_only['services']['scope-ingestion']['environment']['AI_GATEWAY_BASE_URL'] == 'https://api.openai.com/v1',
+            'Default provider endpoint must not be empty')
+    url_only, chosen, *_ = tb.render(catalogue, versions, {**fixtures, 'IOC_TESTBED__SCOPE_LLM_GATEWAY_API_KEY': ''})
+    try:
+        tb.validate_configuration(catalogue, {**fixtures, 'IOC_TESTBED__SCOPE_LLM_GATEWAY_API_KEY': ''}, chosen)
+    except tb.Error as error:
+        require('IOC_TESTBED__SCOPE_LLM_GATEWAY_API_KEY' in str(error), 'Embedding key requirement diagnostic')
+    else:
+        raise AssertionError('Embedding client accepted an empty key')
+    unconfigured = {k: v for k, v in fixtures.items() if not k.startswith('IOC_TESTBED__SCOPE_LLM_')
+                    and k != 'IOC_TESTBED__SCOPE_EMBEDDING_MODEL_NAME'}
+    for excluded in ('scope', ','.join(u for u in catalogue['units'] if u in {
+            'scope.ingestion', 'scope.semantic-analysis', 'scope.eval', 'scope.cognitive-failure', 'scope.cognition-protocols'})):
+        no_models, chosen, *_ = tb.render(catalogue, versions, {**unconfigured, 'IOC_TESTBED__EXCLUDE': excluded})
+        tb.validate_configuration(catalogue, unconfigured, chosen)
+    collector = (tb.ROOT / 'compose/infra/otel/config.yaml').read_text()
+    require('otlp/event-exporter' in collector and 'logs_table_name: otel_logs' in collector,
+            'Collector analytics schema or CF event fan-out missing')
+    gateway = (tb.ROOT / 'compose/scope/config/nginx.conf').read_text()
+    require('ioc-testbed-scope-backend:8000' in gateway and 'ioc-testbed-scope-ui:8080' in gateway,
+            'Gateway routes do not target the selected components')

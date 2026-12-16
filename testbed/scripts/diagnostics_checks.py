@@ -71,18 +71,53 @@ def run_checks(tb, catalogue, versions, fixtures, require):
         else:
             raise AssertionError('Malformed API response accepted')
 
+    with mock.patch.object(dg, 'request', return_value=b'4\n') as invoke:
+        dg.clickhouse_metadata_probe(model, containers['clickhouse'])
+    require('param_database=default' in invoke.call_args.args[0]
+            and 'system.tables' in invoke.call_args.kwargs['body']
+            and '{database:String}' in invoke.call_args.kwargs['body'],
+            'ClickHouse metadata check omitted the parameterized database scope')
+    with mock.patch.object(dg, 'request', side_effect=dg.DiagnosticError('PRIVATE_SENTINEL')):
+        try:
+            dg.clickhouse_metadata_probe(model, containers['clickhouse'])
+        except dg.DiagnosticError as error:
+            require('metadata' in str(error) and 'PRIVATE_SENTINEL' not in str(error),
+                    'Metadata failure was hidden or exposed private server diagnostics')
+        else:
+            raise AssertionError('Unloadable metadata passed diagnostics')
+    with mock.patch.object(dg, 'request', return_value=b'Code: 1'):
+        try:
+            dg.clickhouse_metadata_probe(model, containers['clickhouse'])
+        except dg.DiagnosticError:
+            pass
+        else:
+            raise AssertionError('Invalid metadata response passed diagnostics')
+
     with mock.patch.object(tb, 'project_containers', return_value=list(containers.values())), \
             contextlib.ExitStack() as stack:
         for unit in dg.PROBES:
             stack.enter_context(mock.patch.dict(dg.PROBES, {unit: mock.Mock()}))
         stack.enter_context(mock.patch.object(dg, 'admin_probe'))
+        stack.enter_context(mock.patch.object(dg, 'clickhouse_metadata_probe'))
         results, _ = dg.diagnose(tb, catalogue, model, selected)
         require(all(row.ok for row in results), 'Valid credential fixtures failed')
+        with mock.patch.object(dg, 'clickhouse_metadata_probe', side_effect=dg.DiagnosticError('Table metadata failed')):
+            failed, _ = dg.diagnose(tb, catalogue, model, selected)
+        require(any(row.name == 'infra.clickhouse table metadata' and not row.ok for row in failed)
+                and any(row.name == 'infra.clickhouse authentication' and row.ok for row in failed),
+                'Valid ClickHouse credentials concealed a broken schema')
         containers['cf-ui']['Config']['Env'] = ['NEXTAUTH_SECRET=old-public-fixture']
         results, _ = dg.diagnose(tb, catalogue, model, selected)
         require(any(row.name == 'cf.ui secret configuration' and not row.ok for row in results),
                 'Changed session secret was not detected')
         require(not any('PRIVATE_SENTINEL' in row.detail for row in results), 'Diagnostic detail exposed private data')
+        worker = containers['scope-ingestion']
+        worker['Config']['Env'] = [entry if not entry.startswith('OPENAI_API_KEY=') else 'OPENAI_API_KEY=old-public-key'
+                                   for entry in worker['Config']['Env']]
+        results, _ = dg.diagnose(tb, catalogue, model, selected)
+        require(any(row.name == 'scope.ingestion secret configuration' and not row.ok for row in results),
+                'Regex secret detection missed a changed native API key')
+
 
     calls = []
     def ui_json(url, **kwargs):

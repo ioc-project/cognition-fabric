@@ -119,8 +119,6 @@ services:
     environment:
       CLICKHOUSE_USER: ${IOC_TESTBED__SCOPE_CLICKHOUSE_USER:-testbed}
       CLICKHOUSE_PASSWORD: ${IOC_TESTBED__SCOPE_CLICKHOUSE_PASSWORD}
-      RABBITMQ_USER: ${IOC_TESTBED__SCOPE_RABBITMQ_USER:-testbed}
-      RABBITMQ_PASSWORD: ${IOC_TESTBED__SCOPE_RABBITMQ_PASSWORD}
       CLICKHOUSE_DB: ${IOC_TESTBED__SCOPE_CLICKHOUSE_DATABASE:-default}
     ulimits:
       nofile:
@@ -129,7 +127,6 @@ services:
     volumes:
     - clickhouse-data:/var/lib/clickhouse
     - clickhouse-logs:/var/log/clickhouse-server
-    - ./compose/infra/clickhouse/rabbitmq.xml:/etc/clickhouse-server/config.d/rabbitmq.xml:ro
     restart: unless-stopped
     healthcheck:
       test:

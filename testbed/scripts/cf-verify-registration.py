@@ -2,7 +2,7 @@
 #
 # SPDX-License-Identifier: Apache-2.0
 
-"""Check API-reported CFN/workspace/Template registration through Management."""
+"""Report CFN/CE registration through Management, or verify Template CE acceptance."""
 
 import argparse
 import json
@@ -11,7 +11,7 @@ from pathlib import Path
 import subprocess
 import sys
 
-from cf_registration import APIError, RegistrationError, read_registration, timestamp, verify_registration
+from cf_registration import APIError, RegistrationError, read_registration, read_registrations, timestamp, verify_registration
 from testbed import Error, contained, effective
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -24,17 +24,19 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--api-url', help='Management API base URL; defaults to its configured published host port')
     parser.add_argument('--report', action='store_true', help='Report registration, including offline/disabled CE state')
+    parser.add_argument('--report-ces', action='store_true', help='Report all registered CEs for the configured CFN')
     parser.add_argument('--cfn-id', help='Require this API-reported CFN identity')
     parser.add_argument('--since', help='Require API last_seen after this ISO-8601 timestamp with timezone')
     args = parser.parse_args()
+    if args.report_ces and (args.cfn_id is not None or args.since is not None):
+        parser.error('--report-ces cannot be combined with --cfn-id or --since')
     if args.since is not None:
         timestamp(args.since)
     result = subprocess.run(['task', 'config', 'IOC_TESTBED__EXCLUDE='], cwd=ROOT, text=True, capture_output=True, check=True)
     services = json.loads(result.stdout)['services']
-    if 'ce-template' not in services:
+    if not args.report_ces and 'ce-template' not in services:
         raise RegistrationError('Template registration verification requires IOC_TESTBED__CES=template or IOC_TESTBED__CES=template,demo')
     cfn_name = services['cfn']['environment']['CFN_NAME'].replace('$$', '$')
-    ce_name = services['ce-template']['environment']['CE_NAME'].replace('$$', '$')
     api_url = args.api_url
     if not api_url:
         port = next(item for item in services['cf-mgmt']['ports'] if str(item['target']) == '9000')
@@ -44,9 +46,13 @@ def main():
     settings = subprocess.run(['task', '_cf_registration_settings'], cwd=ROOT, env=settings_env,
                               text=True, capture_output=True, check=True)
     token = json.loads(settings.stdout)['token']
-    record = read_registration(api_url, cfn_name, ce_name, token=token)
-    if not args.report or args.cfn_id is not None or args.since is not None:
-        verify_registration(record, cfn_id=args.cfn_id, since=args.since)
+    if args.report_ces:
+        record = read_registrations(api_url, cfn_name, token=token)
+    else:
+        ce_name = services['ce-template']['environment']['CE_NAME'].replace('$$', '$')
+        record = read_registration(api_url, cfn_name, ce_name, token=token)
+        if not args.report or args.cfn_id is not None or args.since is not None:
+            verify_registration(record, cfn_id=args.cfn_id, since=args.since)
     print(json.dumps(record, indent=2))
 
 

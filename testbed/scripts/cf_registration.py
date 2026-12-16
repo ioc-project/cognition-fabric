@@ -79,7 +79,7 @@ def timestamp(value):
         raise RegistrationError('The requested timestamp and API last_seen must include a timezone') from None
 
 
-def read_registration(base_url, cfn_name, ce_name, token=''):
+def read_registrations(base_url, cfn_name, token=''):
     nodes = records(get_json(base_url, '/api/cognition-fabric-nodes', token), 'nodes')
     matching = [node for node in nodes if node.get('name') == cfn_name]
     if len(matching) != 1:
@@ -102,7 +102,22 @@ def read_registration(base_url, cfn_name, ce_name, token=''):
     if workspace_ids is not None and workspace_id not in workspace_ids:
         raise RegistrationError('Management API workspace association is inconsistent')
     engines = records(get_json(base_url, '/api/cognition-engines?' + urlencode({'cfn_id': cfn_id}), token), 'cognition_engines')
-    matching = [engine for engine in engines if engine.get('name') == ce_name and engine.get('cfn_id') == cfn_id]
+    result = []
+    for engine in engines:
+        if engine.get('cfn_id') != cfn_id:
+            continue
+        if (any(not isinstance(engine.get(key), str) for key in ('name', 'version', 'status'))
+                or not isinstance(engine.get('enabled'), bool)
+                or (engine.get('last_seen') is not None and not isinstance(engine['last_seen'], str))):
+            raise APIError('Management API returned an invalid response')
+        result.append({key: engine.get(key) for key in ('name', 'version', 'status', 'enabled', 'last_seen')})
+    return {'workspace': 'Default Workspace', 'cfn_name': cfn_name, 'cfn_id': cfn_id,
+            'ces': sorted(result, key=lambda ce: (ce['name'], ce['version']))}
+
+
+def read_registration(base_url, cfn_name, ce_name, token=''):
+    report = read_registrations(base_url, cfn_name, token)
+    matching = [engine for engine in report['ces'] if engine['name'] == ce_name]
     if not matching:
         raise RegistrationError('Expected one configured CE on the CFN in Management API')
     if len(matching) > 1:
@@ -111,12 +126,9 @@ def read_registration(base_url, cfn_name, ce_name, token=''):
             raise RegistrationError('Management API reports several CE versions with the configured name')
         matching = enabled
     engine = matching[0]
-    if (not isinstance(engine.get('status'), str) or not engine['status']
-            or not isinstance(engine.get('version'), str) or not engine['version']
-            or not isinstance(engine.get('enabled'), bool)
-            or (engine.get('last_seen') is not None and not isinstance(engine['last_seen'], str))):
+    if not engine['version'] or not engine['status']:
         raise APIError('Management API returned an invalid response')
-    return {'workspace': 'Default Workspace', 'cfn_name': cfn_name, 'cfn_id': cfn_id,
+    return {'workspace': report['workspace'], 'cfn_name': cfn_name, 'cfn_id': report['cfn_id'],
             'ce_name': ce_name, 'ce_version': engine['version'],
             'ce_status': engine['status'], 'ce_enabled': engine['enabled'],
             'last_seen': engine.get('last_seen')}

@@ -56,7 +56,7 @@ images:
     image_variable: IOC_TESTBED__SCOPE_CLICKHOUSE_IMAGE
   otel:
     repository: otel/opentelemetry-collector-contrib
-    tag: 0.121.0
+    tag: 0.161.0
     tag_variable: IOC_TESTBED__OTEL_COLLECTOR_TAG
     image_variable: IOC_TESTBED__OTEL_COLLECTOR_IMAGE
   scope-api:
@@ -65,14 +65,53 @@ images:
     tag_variable: IOC_TESTBED__SCOPE_API_TAG
     image_variable: IOC_TESTBED__SCOPE_API_IMAGE
     platform: linux/amd64
-  scope-norm:
-    repository: ghcr.io/ioc-project/container-images/scope-norm-worker
-    tag: 1.2.0
-    tag_variable: IOC_TESTBED__SCOPE_NORM_TAG
-    image_variable: IOC_TESTBED__SCOPE_NORM_IMAGE
-    platform: linux/amd64
   event-exporter:
     repository: ghcr.io/ioc-project/container-images/scope-cognition-fabric-event-exporter
     tag: '0.2'
     tag_variable: IOC_TESTBED__SCOPE_EVENT_EXPORTER_TAG
     image_variable: IOC_TESTBED__SCOPE_EVENT_EXPORTER_IMAGE
+  scope-backend:
+    repository: ghcr.io/ioc-project/container-images/scope-api
+    tag: 1.2.0
+    tag_variable: IOC_TESTBED__SCOPE_BACKEND_TAG
+    image_variable: IOC_TESTBED__SCOPE_BACKEND_IMAGE
+  scope-ui:
+    repository: ghcr.io/ioc-project/container-images/scope-ui
+    tag: 1.1.0
+    tag_variable: IOC_TESTBED__SCOPE_UI_TAG
+    image_variable: IOC_TESTBED__SCOPE_UI_IMAGE
+  scope-ingestion:
+    repository: ghcr.io/ioc-project/container-images/scope-ingestion-worker
+    tag: 1.2.0
+    tag_variable: IOC_TESTBED__SCOPE_INGESTION_TAG
+    image_variable: IOC_TESTBED__SCOPE_INGESTION_IMAGE
+  scope-semantic-analysis:
+    repository: ghcr.io/ioc-project/container-images/scope-semantic-analysis-worker
+    tag: 1.2.0
+    tag_variable: IOC_TESTBED__SCOPE_SEMANTIC_ANALYSIS_TAG
+    image_variable: IOC_TESTBED__SCOPE_SEMANTIC_ANALYSIS_IMAGE
+  scope-eval:
+    repository: ghcr.io/ioc-project/container-images/scope-eval-worker
+    tag: 1.2.0
+    tag_variable: IOC_TESTBED__SCOPE_EVAL_TAG
+    image_variable: IOC_TESTBED__SCOPE_EVAL_IMAGE
+  scope-cognitive-failure:
+    repository: ghcr.io/ioc-project/container-images/scope-cognitive-failure-worker
+    tag: 1.2.0
+    tag_variable: IOC_TESTBED__SCOPE_COGNITIVE_FAILURE_TAG
+    image_variable: IOC_TESTBED__SCOPE_COGNITIVE_FAILURE_IMAGE
+  scope-cognition-protocols:
+    repository: ghcr.io/ioc-project/container-images/scope-cognition-protocols-worker
+    tag: 1.2.0
+    tag_variable: IOC_TESTBED__SCOPE_COGNITION_PROTOCOLS_TAG
+    image_variable: IOC_TESTBED__SCOPE_COGNITION_PROTOCOLS_IMAGE
+  scope-redis:
+    repository: redis
+    tag: 7-alpine
+    tag_variable: IOC_TESTBED__SCOPE_REDIS_TAG
+    image_variable: IOC_TESTBED__SCOPE_REDIS_IMAGE
+  scope-gateway:
+    repository: nginx
+    tag: 1.27-alpine
+    tag_variable: IOC_TESTBED__SCOPE_GATEWAY_TAG
+    image_variable: IOC_TESTBED__SCOPE_GATEWAY_IMAGE

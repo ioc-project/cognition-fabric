@@ -69,13 +69,25 @@ def unit_urls(entry, service, container, values):
             host = 'localhost'
         elif ':' in host:
             host = '[' + host + ']'
-        links[field] = f'http://{host}:{published}'
+        links[field] = f'http://{host}:{published}' + definition.get('path', '')
+    return links
+
+
+def component_urls(catalogue, unit, services, containers, values):
+    links = {}
+    entry = catalogue['units'][unit]
+    for field, definition in entry.get('urls', {}).items():
+        source = definition.get('via', unit)
+        service = catalogue['units'][source]['service']
+        if source != unit and (entry['service'] not in services or service not in services):
+            continue
+        links.update(unit_urls({'urls': {field: definition}}, services.get(service), containers.get(service), values))
     return links
 
 
 
 def run_verifier(env, api_url):
-    args = [sys.executable, str(ROOT / 'scripts/cf-verify-registration.py'), '--report', '--api-url', api_url]
+    args = [sys.executable, str(ROOT / 'scripts/cf-verify-registration.py'), '--report-ces', '--api-url', api_url]
     process = subprocess.Popen(args, cwd=ROOT, env=env, text=True, stdout=subprocess.PIPE,
                                stderr=subprocess.PIPE, start_new_session=True)
     try:
@@ -91,7 +103,7 @@ def run_verifier(env, api_url):
     return subprocess.CompletedProcess(args, process.returncode, stdout, stderr)
 
 
-def registration(rows, env, api_url, *, selected, definition):
+def registration(rows, env, api_url, *, selected, definition, expected_ces=()):
     if definition['subject'] not in selected:
         return {'status': 'Not applicable', 'reason': definition['subject'] + ' is not selected'}, 90, True
     missing = set(definition['requires']) - selected
@@ -110,8 +122,6 @@ def registration(rows, env, api_url, *, selected, definition):
                  'Management API does not report an enabled CFN',
                  'Management API does not report one Default Workspace for the CFN',
                  'Management API workspace association is inconsistent',
-                 'Expected one configured CE on the CFN in Management API',
-                 'Management API reports several CE versions with the configured name',
                  'Management API URL must be HTTP(S) without credentials, query or fragment',
                  'Management API credentials require HTTPS except on loopback',
                  'Management API authorization failed', 'Management API request failed',
@@ -119,31 +129,37 @@ def registration(rows, env, api_url, *, selected, definition):
                  'Testbed API check configuration could not be loaded')
         reason = next((message for message in known if result.stderr.strip() == message),
                       'Run uv run --no-project --no-config --no-env-file --python 3.11 '
-                      'python scripts/cf-verify-registration.py with the same settings exported for details')
+                      'python scripts/cf-verify-registration.py --report-ces with the same settings exported for details')
         unavailable = result.returncode == 2
         return {'status': 'Unavailable' if unavailable else 'Failed', 'reason': reason}, 33 if unavailable else 31, False
     try:
         row = json.loads(result.stdout)
-        required = ('workspace', 'cfn_name', 'cfn_id', 'ce_name', 'ce_version', 'ce_status')
-        if (any(not isinstance(row[key], str) or not row[key] for key in required)
-                or not isinstance(row['ce_enabled'], bool)
-                or (row['last_seen'] is not None and not isinstance(row['last_seen'], str))):
+        if not isinstance(row['cfn_name'], str) or not row['cfn_name'] or not isinstance(row['ces'], list):
             raise ValueError('Invalid registration fields')
-        fields = {'status': 'Registered', 'source': 'Management API', 'workspace': row['workspace'],
-                  'cfn': row['cfn_name'], 'cfn_id': row['cfn_id'], 'ce': row['ce_name'], 'ce_version': row['ce_version'],
-                  'ce_status': row['ce_status'].capitalize(), 'ce_enabled': row['ce_enabled'],
-                  'last_seen': row['last_seen']}
+        ces = []
+        for ce in row['ces']:
+            if (any(not isinstance(ce[key], str) for key in ('name', 'version', 'status'))
+                    or not isinstance(ce['enabled'], bool)):
+                raise ValueError('Invalid CE fields')
+            ces.append({'name': ce['name'], 'version': ce['version'],
+                        'status': ce['status'].capitalize(), 'enabled': ce['enabled']})
+        fields = {'status': 'Registered', 'cfn': row['cfn_name'], 'ces': ces}
     except (ValueError, KeyError, TypeError, AttributeError):
         return {'status': 'Failed', 'reason': 'Management API registration returned an invalid report'}, 31, False
-    online = row['ce_enabled'] and row['ce_status'].lower() == 'online'
-    return fields, 32 if online else 31, online
+    unready = []
+    for name in sorted(set(expected_ces)):
+        enabled = [ce for ce in ces if ce['name'] == name and ce['enabled']]
+        if len(enabled) != 1 or enabled[0]['status'].lower() != 'online':
+            unready.append(name)
+    if unready:
+        fields['reason'] = 'Selected CEs need one enabled, online version: ' + ', '.join(unready)
+    return fields, 31 if unready else 32, not unready
 
 
 def show_status(catalogue, model, rows, containers, values, env):
     env = dict(env)
     for unit, internal, setting in [('cf.mgmt', 'CFN_NAME', 'IOC_TESTBED__CFN_NAME'),
-                                     ('cf.cfn', 'CFN_NAME', 'IOC_TESTBED__CFN_NAME'),
-                                     ('ce.template', 'CE_NAME', 'IOC_TESTBED__CE_TEMPLATE_NAME')]:
+                                     ('cf.cfn', 'CFN_NAME', 'IOC_TESTBED__CFN_NAME')]:
         entry = catalogue['units'].get(unit)
         service = model['services'].get(entry['service'], {}) if entry else {}
         value = service.get('environment', {}).get(internal)
@@ -159,14 +175,16 @@ def show_status(catalogue, model, rows, containers, values, env):
         if group == 'ce':
             group = 'ces'
         fields = {'status': status}
-        fields.update(unit_urls(entry, model['services'].get(entry['service']), containers.get(entry['service']), values))
+        fields.update(component_urls(catalogue, unit, model['services'], containers, values))
         groups.setdefault(group, []).append((unit, fields, code))
     definition = catalogue['status_checks']['cf.registration']
-    mgmt_entry = catalogue['units'][definition['origin']]
-    mgmt_service = mgmt_entry.get('service')
-    api_url = unit_urls(mgmt_entry, model['services'].get(mgmt_service), containers.get(mgmt_service), values).get('api_url')
+    api_url = component_urls(catalogue, definition['origin'], model['services'], containers, values).get('api_url')
     selected = {unit for unit, entry in catalogue['units'].items() if entry['service'] in model['services']}
-    reg_fields, reg_code, reg_ok = registration(rows, env, api_url, selected=selected, definition=definition)
+    expected_ces = [model['services'][entry['service']]['environment']['CE_NAME'].replace('$$', '$')
+                    for unit, entry in catalogue['units'].items() if unit in selected and unit.startswith('ce.')
+                    and 'CE_NAME' in model['services'][entry['service']].get('environment', {})]
+    reg_fields, reg_code, reg_ok = registration(rows, env, api_url, selected=selected,
+                                               definition=definition, expected_ces=expected_ces)
     groups['cf'].append(('registration', reg_fields, reg_code))
     first = True
     for group, entries in groups.items():
@@ -180,8 +198,17 @@ def show_status(catalogue, model, rows, containers, values, env):
             key = scalar(unit)
             print('  ' + key + ':')
             for field, value in fields.items():
+                if field == 'ces' and value:
+                    print('    ces:')
+                    for ce in value:
+                        ce_code = 32 if ce['enabled'] and ce['status'].lower() == 'online' else 31
+                        for index, (name, item) in enumerate(ce.items()):
+                            text = colorize(scalar(item), ce_code) if name == 'status' else scalar(item)
+                            prefix = '- ' if index == 0 else '  '
+                            print(f'      {prefix}{scalar(name)}: {text}', flush=True)
+                    continue
                 text = scalar(value)
-                if field in ('status', 'ce_status'):
+                if field == 'status':
                     text = colorize(text, code)
                 print(f'    {scalar(field)}: {text}', flush=True)
     return all(row[3] for row in rows) and reg_ok

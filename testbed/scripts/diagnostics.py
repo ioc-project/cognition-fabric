@@ -156,6 +156,18 @@ def clickhouse_probe(model, container):
         raise DiagnosticError('ClickHouse authenticated query failed; inspect task status and task logs')
 
 
+def clickhouse_metadata_probe(model, container):
+    settings = environment(model['services']['clickhouse'])
+    url = origin(container, 8123) + '/?' + urlencode({'param_database': settings['CLICKHOUSE_DB']})
+    try:
+        data = request(url, user=settings['CLICKHOUSE_USER'], password=settings['CLICKHOUSE_PASSWORD'],
+                       body='SELECT count() FROM system.tables WHERE database = {database:String} FORMAT TSV')
+    except DiagnosticError:
+        raise DiagnosticError('ClickHouse table metadata could not be loaded; inspect task logs IOC_TESTBED__UNIT=infra.clickhouse and resolve the schema error') from None
+    if not re.fullmatch(rb'[0-9]+', data.strip()):
+        raise DiagnosticError('ClickHouse metadata query returned an invalid result')
+
+
 def neo4j_query(container, password, statement, *, database='neo4j', parameters=None):
     data = json_request(origin(container, 7474) + '/db/' + quote(database, safe='') + '/tx/commit',
                         user='neo4j', password=password,
@@ -215,8 +227,9 @@ BOOTSTRAP_SETTINGS = {'infra.db': {'POSTGRES_PASSWORD'},
                       'cf.mgmt': {'ADMIN_USER_PASSWORD'}}
 
 
-def diagnose(tb, catalogue, model, selected):
-    containers = tb.project_containers()
+def diagnose(tb, catalogue, model, selected, *, containers=None):
+    if containers is None:
+        containers = tb.project_containers()
     by_service = {c['Config']['Labels']['com.docker.compose.service']: c for c in containers}
     results = []
     for unit in sorted(selected):
@@ -230,7 +243,7 @@ def diagnose(tb, catalogue, model, selected):
         desired = environment(model['services'][entry['service']])
         actual = startup_environment(container)
         # Account validity is checked by logging in, not by comparing old bootstrap inputs.
-        names = {key for key in desired if key in tb.SECRET_SETTINGS} - BOOTSTRAP_SETTINGS.get(unit, set())
+        names = {key for key in desired if tb.is_secret_setting(key)} - BOOTSTRAP_SETTINGS.get(unit, set())
         if names:
             matches = all(desired[key] == actual.get(key) for key in names)
             results.append(Result(unit + ' secret configuration', matches,
@@ -243,6 +256,13 @@ def diagnose(tb, catalogue, model, selected):
                 results.append(Result(unit + ' authentication', True, 'Authenticated'))
             except DiagnosticError as error:
                 results.append(Result(unit + ' authentication', False, str(error)))
+                continue
+            if unit == 'infra.clickhouse':
+                try:
+                    clickhouse_metadata_probe(model, container)
+                    results.append(Result(unit + ' table metadata', True, 'Loaded'))
+                except DiagnosticError as error:
+                    results.append(Result(unit + ' table metadata', False, str(error)))
     if {'cf.mgmt', 'cf.ui'} <= selected:
         container = by_service.get('cf-ui')
         try:

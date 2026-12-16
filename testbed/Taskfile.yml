@@ -68,7 +68,7 @@ tasks:
     cmds:
     - uv run --no-project --no-config --no-env-file --python 3.11 python scripts/testbed.py entry config
   check:
-    desc: Validate public files, effective configuration and live credentials
+    desc: Validate configuration and check online services when running
     silent: true
     env: *testbed_env
     cmds:

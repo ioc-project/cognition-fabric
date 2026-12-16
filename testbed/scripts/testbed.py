@@ -17,24 +17,12 @@ import tempfile
 import time
 
 from console import colorize
+from configuration import (is_secret_setting, required_settings, validate_spec, configuration_issues,
+                           issue_details, report_configuration)
 
 ROOT = Path(__file__).resolve().parents[1]
 PROJECT = 'ioc-testbed'
 ACTIONS = {'up', 'init', 'health', 'down', 'status', 'logs', 'pull', 'delete', 'config', 'check', 'check:offline'}
-EXCLUDABLE = {'cf', 'cf.mgmt', 'cf.cfn', 'cf.ui', 'scope', 'scope.api', 'scope.norm',
-              'scope.event-exporter', 'ce.template', 'ce.demo'}
-SECRET_SETTINGS = {
-    'POSTGRES_PASSWORD': 'IOC_TESTBED__SCALE_DB_PASSWORD',
-    'PGPASSWORD': 'IOC_TESTBED__SCALE_DB_PASSWORD',
-    'RABBITMQ_DEFAULT_PASS': 'IOC_TESTBED__SCOPE_RABBITMQ_PASSWORD',
-    'RABBITMQ_PASSWORD': 'IOC_TESTBED__SCOPE_RABBITMQ_PASSWORD',
-    'CLICKHOUSE_PASSWORD': 'IOC_TESTBED__SCOPE_CLICKHOUSE_PASSWORD',
-    'NEO4J_AUTH': 'IOC_TESTBED__SCOPE_NEO4J_PASSWORD',
-    'NEO4J_PASSWORD': 'IOC_TESTBED__SCOPE_NEO4J_PASSWORD',
-    'ADMIN_USER_PASSWORD': 'IOC_TESTBED__CF_MGMT_ADMIN_USER_PASSWORD',
-    'NEXTAUTH_SECRET': 'IOC_TESTBED__CF_UI_NEXTAUTH_SECRET',
-}
-SECRETS = set(SECRET_SETTINGS.values())
 
 
 class Error(Exception):
@@ -66,6 +54,9 @@ def metadata():
             raise Error(f'Use a short Compose service name without the project prefix: {unit}')
         if set(item['requires']) - units.keys():
             raise Error(f'Unknown prerequisites: {unit}')
+        for definition in item.get('urls', {}).values():
+            if definition.get('via', unit) not in units:
+                raise Error(f'Unknown URL gateway: {unit}')
         probe = item.get('external_probe')
         if probe is not None:
             fields = ('origin', 'url_setting', 'default_url', 'path')
@@ -83,6 +74,7 @@ def metadata():
     for artifact, item in versions.items():
         if not item['tag'] or item['tag'] in ('latest', 'main') or '@' in item['tag']:
             raise Error(f'Explicit version tag required: {artifact}')
+    validate_spec(catalogue, public_keys(catalogue, versions))
     return catalogue, versions
 
 
@@ -145,8 +137,10 @@ def select(catalogue, values):
     if ces - available_ces:
         raise Error('Unknown IOC_TESTBED__CES value; available: ' + ', '.join(sorted(available_ces)))
     excluded = {x.strip() for x in values.get('IOC_TESTBED__EXCLUDE', '').split(',') if x.strip()}
-    if excluded - EXCLUDABLE:
-        raise Error('Unknown IOC_TESTBED__EXCLUDE value: ' + ', '.join(sorted(excluded - EXCLUDABLE)))
+    excludable = {'cf', 'scope'} | {u for u, item in units.items()
+                                  if item['role'] == 'daemon' and u.split('.')[0] in ('cf', 'scope', 'ce')}
+    if excluded - excludable:
+        raise Error('Unknown IOC_TESTBED__EXCLUDE value: ' + ', '.join(sorted(excluded - excludable)))
     chosen = {u for u in units if not u.startswith('ce.') or u[3:] in ces}
     external = {u for u in chosen if u in excluded or u.split('.')[0] in excluded}
     chosen -= external
@@ -430,14 +424,11 @@ def network():
             raise Error('ioc-testbed must be a non-internal bridge network')
 
 
-def validate_secrets(model, catalogue, selected):
-    for unit in selected:
-        service = model['services'][catalogue['units'][unit]['service']]
-        for name, value in service.get('environment', {}).items():
-            setting = SECRET_SETTINGS.get(name)
-            if setting and (not value or 'change-me' in value
-                            or (name == 'NEO4J_AUTH' and not value.partition('/')[2])):
-                raise Error(f'Set the required secret for {unit} ({setting}) in testbed/.env')
+def validate_configuration(catalogue, values, selected):
+    issues = configuration_issues(catalogue, values, selected)
+    details = issue_details(issues)
+    if details:
+        raise Error('Missing or invalid settings in testbed/.env:\n' + details)
 
 
 def runtime(action, catalogue, versions, values):
@@ -460,10 +451,19 @@ def runtime(action, catalogue, versions, values):
     if action == 'check':
         from diagnostics import DiagnosticError, diagnose, report
         contained('.env', exists=True)
-        validate_secrets(model, catalogue, selected)
-        print('Testbed checks (effective configuration and live credentials)', flush=True)
+        print('Testbed checks (effective configuration)', flush=True)
+        if not report_configuration(configuration_issues(catalogue, values, selected)):
+            raise Error('Fix the missing or invalid settings above in testbed/.env')
+        if docker('info', '--format', '{{.ServerVersion}}', check=False).returncode:
+            print('  Online validation: ' + colorize('Skipped (Docker runtime unavailable)', 33), flush=True)
+            return
+        containers = project_containers()
+        if all(c['State'].get('Status') in {'created', 'exited', 'dead'} for c in containers):
+            print('  Online validation: ' + colorize('Skipped (stack offline)', 33), flush=True)
+            return
+        print('Testbed checks (online readiness and live credentials)', flush=True)
         try:
-            results, _ = diagnose(sys.modules[__name__], catalogue, model, selected)
+            results, _ = diagnose(sys.modules[__name__], catalogue, model, selected, containers=containers)
             ok = report(results)
         except DiagnosticError as error:
             raise Error(str(error)) from None
@@ -474,7 +474,7 @@ def runtime(action, catalogue, versions, values):
         return
     if action in ('up', 'init'):
         validate_model(model, startup=True)
-        validate_secrets(model, catalogue, selected)
+        validate_configuration(catalogue, values, selected)
     local = contained('.local')
     local.mkdir(mode=0o700, exist_ok=True)
     os.chmod(local, 0o700)
@@ -495,8 +495,6 @@ def runtime(action, catalogue, versions, values):
                     service = catalogue['units'][unit]['service']
                     command(args + ['up', '--no-deps', '--force-recreate', '--abort-on-container-exit',
                                     '--exit-code-from', service, service], env=env)
-            if deferred:
-                raise Error('Initialization incomplete: ' + ', '.join(sorted(deferred)))
             return
         unwanted = [c['Id'] for c in project_containers()
                     if c['Config']['Labels']['com.docker.compose.service'] not in model['services']]

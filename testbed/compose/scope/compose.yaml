@@ -28,6 +28,9 @@ services:
       SCOPE_API_RELOAD: 'false'
       SCOPE_ENABLE_COGNITION_FABRIC_ENDPOINTS: 'true'
       CACHE_ENABLED: 'false'
+      LLM_MODEL_NAME: ${IOC_TESTBED__SCOPE_LLM_MODEL_NAME-}
+      LLM_BASE_MODEL_URL_MCE: ${IOC_TESTBED__SCOPE_LLM_GATEWAY_BASE_URL:-https://api.openai.com/v1}
+      OPENAI_API_KEY: ${IOC_TESTBED__SCOPE_LLM_GATEWAY_API_KEY-}
     ports:
     - 127.0.0.1:${IOC_TESTBED__SCOPE_API_PORT:-8081}:8000
     restart: unless-stopped
@@ -82,68 +85,169 @@ services:
         condition: service_healthy
     extra_hosts:
     - host.docker.internal:host-gateway
-  scope-clickhouse-init:
+  scope-redis:
+    image: ${IOC_TESTBED__INTERNAL_IMAGE_SCOPE_REDIS}
+    restart: unless-stopped
+    healthcheck:
+      test:
+      - CMD
+      - redis-cli
+      - ping
+      interval: 5s
+      timeout: 3s
+      retries: 5
     networks:
       default:
         aliases:
-        - ioc-testbed-scope-clickhouse-init
-    image: ${IOC_TESTBED__INTERNAL_IMAGE_CLICKHOUSE}
-    entrypoint:
-    - /bin/sh
-    - /scripts/init-scope-clickhouse.sh
+        - ioc-testbed-scope-redis
+    extra_hosts:
+    - host.docker.internal:host-gateway
+  scope-backend:
+    image: ${IOC_TESTBED__INTERNAL_IMAGE_SCOPE_BACKEND}
+    restart: unless-stopped
     environment:
+      NEO4J_HOST: ${IOC_TESTBED__SCOPE_NEO4J_HOST:-ioc-testbed-neo4j}
+      NEO4J_PORT: ${IOC_TESTBED__SCOPE_NEO4J_INTERNAL_BOLT_PORT:-7687}
+      NEO4J_URI: ${IOC_TESTBED__SCOPE_NEO4J_URI:-bolt://ioc-testbed-neo4j:7687}
+      NEO4J_AUTH: neo4j/${IOC_TESTBED__SCOPE_NEO4J_PASSWORD-}
+      NEO4J_DB: ${IOC_TESTBED__SCOPE_NEO4J_DATABASE:-neo4j}
       CLICKHOUSE_HOST: ${IOC_TESTBED__SCOPE_CLICKHOUSE_HOST:-ioc-testbed-clickhouse}
       CLICKHOUSE_PORT: ${IOC_TESTBED__SCOPE_CLICKHOUSE_INTERNAL_HTTP_PORT:-8123}
       CLICKHOUSE_USERNAME: ${IOC_TESTBED__SCOPE_CLICKHOUSE_USER:-testbed}
-      CLICKHOUSE_PASSWORD: ${IOC_TESTBED__SCOPE_CLICKHOUSE_PASSWORD}
+      CLICKHOUSE_PASSWORD: ${IOC_TESTBED__SCOPE_CLICKHOUSE_PASSWORD-}
       CLICKHOUSE_DATABASE: ${IOC_TESTBED__SCOPE_CLICKHOUSE_DATABASE:-default}
-      CLICKHOUSE_NATIVE_PORT: ${IOC_TESTBED__SCOPE_CLICKHOUSE_INTERNAL_NATIVE_PORT:-9000}
-      RABBITMQ_ADDRESS: ${IOC_TESTBED__SCOPE_RABBITMQ_HOST:-ioc-testbed-rabbitmq}:${IOC_TESTBED__SCOPE_RABBITMQ_INTERNAL_AMQP_PORT:-5672}
-    volumes:
-    - ./compose/scope/init/clickhouse.sh:/scripts/init-scope-clickhouse.sh:ro
-    - ./compose/scope/init/clickhouse.sql:/scripts/init-scope-clickhouse.sql:ro
-    restart: 'no'
+      SCOPE_API_PORT: '8000'
+      SCOPE_LOCAL: 'false'
+      SCOPE_API_RELOAD: 'false'
+      NEO4J_DATABASE: ${IOC_TESTBED__SCOPE_NEO4J_DATABASE:-neo4j}
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://ioc-testbed-otel:4318
+      OTEL_EXPORTER_OTLP_PROTOCOL: http/protobuf
+      CACHE_ENABLED: 'true'
+      CACHE_REDIS_URL: redis://ioc-testbed-scope-redis:6379/0
+      CACHE_TTL_SECONDS: '300'
+      LLM_MODEL_NAME: ${IOC_TESTBED__SCOPE_LLM_MODEL_NAME-}
+      LLM_BASE_MODEL_URL_MCE: ${IOC_TESTBED__SCOPE_LLM_GATEWAY_BASE_URL:-https://api.openai.com/v1}
+      OPENAI_API_KEY: ${IOC_TESTBED__SCOPE_LLM_GATEWAY_API_KEY-}
+    healthcheck:
+      test:
+      - CMD
+      - /app/bin/python
+      - -c
+      - import urllib.request; urllib.request.urlopen('http://localhost:8000/healthz', timeout=4)
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 15s
     depends_on:
       clickhouse:
         condition: service_healthy
-      rabbitmq:
+      neo4j:
         condition: service_healthy
-      otel:
-        condition: service_started
-    extra_hosts:
-    - host.docker.internal:host-gateway
-  scope-rabbitmq-init:
+      scope-redis:
+        condition: service_healthy
+      scope-clickhouse-init:
+        condition: service_completed_successfully
     networks:
       default:
         aliases:
-        - ioc-testbed-scope-rabbitmq-init
-    image: ${IOC_TESTBED__INTERNAL_IMAGE_RABBITMQ}
-    entrypoint:
-    - /bin/sh
-    - /scripts/init-scope-rabbitmq.sh
+        - ioc-testbed-scope-backend
+    extra_hosts:
+    - host.docker.internal:host-gateway
+  scope-ui:
+    image: ${IOC_TESTBED__INTERNAL_IMAGE_SCOPE_UI}
+    restart: unless-stopped
     environment:
+      VITE_API_PROXY_URL: http://ioc-testbed-scope-backend:8000
+      VITE_REST_API_URL: /api/v1
+      VITE_FF_SEMANTIC_GROUPS: 'true'
+      VITE_FF_INSIGHTS: 'true'
+      VITE_FF_LIVE_TOPOLOGY: 'true'
+      VITE_FF_STATEFUL_EVAL: 'true'
+      VITE_FF_IMPACT_ASSESSMENT: 'false'
+      VITE_FF_WASTE_ESTIMATION: 'false'
+      VITE_FF_NEUROSYMBOLIC_EVAL: 'false'
+      VITE_FF_COGNITIVE_OBSERVABILITY: 'true'
+      VITE_FF_COGNITION_PROTOCOLS: 'true'
+    healthcheck:
+      test:
+      - CMD-SHELL
+      - wget -q --spider http://127.0.0.1:8080/ || exit 1
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 15s
+    depends_on:
+      scope-backend:
+        condition: service_healthy
+    networks:
+      default:
+        aliases:
+        - ioc-testbed-scope-ui
+    extra_hosts:
+    - host.docker.internal:host-gateway
+  scope-gateway:
+    image: ${IOC_TESTBED__INTERNAL_IMAGE_SCOPE_GATEWAY}
+    restart: unless-stopped
+    volumes:
+    - ./compose/scope/config/nginx.conf:/etc/nginx/conf.d/default.conf:ro
+    ports:
+    - 127.0.0.1:${IOC_TESTBED__SCOPE_UI_PORT:-8083}:8080
+    depends_on:
+      scope-backend:
+        condition: service_healthy
+      scope-ui:
+        condition: service_healthy
+    networks:
+      default:
+        aliases:
+        - ioc-testbed-scope-gateway
+    extra_hosts:
+    - host.docker.internal:host-gateway
+    healthcheck:
+      test:
+      - CMD-SHELL
+      - wget -q --spider http://127.0.0.1:8080/ || exit 1
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 15s
+  scope-ingestion:
+    restart: unless-stopped
+    image: ${IOC_TESTBED__INTERNAL_IMAGE_SCOPE_INGESTION}
+    environment:
+      LLM_MODEL_NAME: ${IOC_TESTBED__SCOPE_LLM_MODEL_NAME-}
+      EMBEDDING_MODEL: ${IOC_TESTBED__SCOPE_EMBEDDING_MODEL_NAME-}
+      OPENAI_API_KEY: ${IOC_TESTBED__SCOPE_LLM_GATEWAY_API_KEY-}
+      AI_GATEWAY_API_KEY: ${IOC_TESTBED__SCOPE_LLM_GATEWAY_API_KEY-}
+      AI_GATEWAY_BASE_URL: ${IOC_TESTBED__SCOPE_LLM_GATEWAY_BASE_URL:-https://api.openai.com/v1}
+      LLM_API_KEY: ${IOC_TESTBED__SCOPE_LLM_GATEWAY_API_KEY-}
+      LLM_BASE_MODEL_URL: ${IOC_TESTBED__SCOPE_LLM_GATEWAY_BASE_URL:-https://api.openai.com/v1}
+      LLM_BASE_MODEL_URL_MCE: ${IOC_TESTBED__SCOPE_LLM_GATEWAY_BASE_URL:-https://api.openai.com/v1}
+      CLICKHOUSE_HOST: ${IOC_TESTBED__SCOPE_CLICKHOUSE_HOST:-ioc-testbed-clickhouse}
+      CLICKHOUSE_PORT: ${IOC_TESTBED__SCOPE_CLICKHOUSE_INTERNAL_HTTP_PORT:-8123}
+      CLICKHOUSE_USERNAME: ${IOC_TESTBED__SCOPE_CLICKHOUSE_USER:-testbed}
+      CLICKHOUSE_PASSWORD: ${IOC_TESTBED__SCOPE_CLICKHOUSE_PASSWORD-}
+      CLICKHOUSE_DATABASE: ${IOC_TESTBED__SCOPE_CLICKHOUSE_DATABASE:-default}
+      NEO4J_HOST: ${IOC_TESTBED__SCOPE_NEO4J_HOST:-ioc-testbed-neo4j}
+      NEO4J_PORT: ${IOC_TESTBED__SCOPE_NEO4J_INTERNAL_BOLT_PORT:-7687}
+      NEO4J_URI: ${IOC_TESTBED__SCOPE_NEO4J_URI:-bolt://ioc-testbed-neo4j:7687}
+      NEO4J_AUTH: neo4j/${IOC_TESTBED__SCOPE_NEO4J_PASSWORD-}
+      NEO4J_DB: ${IOC_TESTBED__SCOPE_NEO4J_DATABASE:-neo4j}
       RABBITMQ_HOST: ${IOC_TESTBED__SCOPE_RABBITMQ_HOST:-ioc-testbed-rabbitmq}
       RABBITMQ_PORT: ${IOC_TESTBED__SCOPE_RABBITMQ_INTERNAL_AMQP_PORT:-5672}
       RABBITMQ_USER: ${IOC_TESTBED__SCOPE_RABBITMQ_USER:-testbed}
-      RABBITMQ_PASSWORD: ${IOC_TESTBED__SCOPE_RABBITMQ_PASSWORD}
-      RABBITMQ_MANAGEMENT_PORT: ${IOC_TESTBED__SCOPE_RABBITMQ_INTERNAL_MANAGEMENT_PORT:-15672}
-    volumes:
-    - ./compose/scope/init/rabbitmq.sh:/scripts/init-scope-rabbitmq.sh:ro
-    restart: 'no'
-    depends_on:
-      rabbitmq:
-        condition: service_healthy
-      scope-norm:
-        condition: service_started
-      scope-clickhouse-init:
-        condition: service_completed_successfully
-    extra_hosts:
-    - host.docker.internal:host-gateway
-  scope-norm:
-    networks:
-      default:
-        aliases:
-        - ioc-testbed-scope-norm
+      RABBITMQ_PASSWORD: ${IOC_TESTBED__SCOPE_RABBITMQ_PASSWORD-}
+      RABBITMQ_VHOST: /
+      NORM_INPUT_QUEUE: new_session_to_norm
+      NORM_OUTPUT_QUEUE: new_session_to_mce,new_session_to_emb
+      NORM_MAX_INFLIGHT_MESSAGES: '64'
+      EMBEDDING_INPUT_QUEUE: new_session_to_emb
+      EMBEDDING_OUTPUT_QUEUE: new_session_to_grouping,new_session_to_stateful_eval,new_session_to_cognitive_failure,new_session_to_cognition_protocols
+      EMBEDDING_EMBEDDER_TYPE: OpenAIEmbedder
+      EMBEDDING_DIMENSIONS: ${IOC_TESTBED__SCOPE_EMBEDDING_DIMENSIONS:-1024}
+      EMBEDDING_MAX_INFLIGHT_MESSAGES: '16'
+      INGESTION_WORKERS: ''
+      MALLOC_ARENA_MAX: '2'
     depends_on:
       rabbitmq:
         condition: service_healthy
@@ -151,33 +255,261 @@ services:
         condition: service_healthy
       clickhouse:
         condition: service_healthy
-    volumes:
-    - ./compose/scope/norm/empty.env:/app/workflows/.env:ro
+      scope-clickhouse-init:
+        condition: service_completed_successfully
+    networks:
+      default:
+        aliases:
+        - ioc-testbed-scope-ingestion
+    extra_hosts:
+    - host.docker.internal:host-gateway
+  scope-semantic-analysis:
+    restart: unless-stopped
+    image: ${IOC_TESTBED__INTERNAL_IMAGE_SCOPE_SEMANTIC_ANALYSIS}
     environment:
-      CLICKHOUSE_HOST: ${IOC_TESTBED__SCOPE_CLICKHOUSE_HOST:-ioc-testbed-clickhouse}
-      CLICKHOUSE_PORT: ${IOC_TESTBED__SCOPE_CLICKHOUSE_INTERNAL_HTTP_PORT:-8123}
-      CLICKHOUSE_USERNAME: ${IOC_TESTBED__SCOPE_CLICKHOUSE_USER:-testbed}
-      CLICKHOUSE_PASSWORD: ${IOC_TESTBED__SCOPE_CLICKHOUSE_PASSWORD}
-      CLICKHOUSE_DATABASE: ${IOC_TESTBED__SCOPE_CLICKHOUSE_DATABASE:-default}
+      LLM_MODEL_NAME: ${IOC_TESTBED__SCOPE_LLM_MODEL_NAME-}
+      EMBEDDING_MODEL: ${IOC_TESTBED__SCOPE_EMBEDDING_MODEL_NAME-}
+      OPENAI_API_KEY: ${IOC_TESTBED__SCOPE_LLM_GATEWAY_API_KEY-}
+      AI_GATEWAY_API_KEY: ${IOC_TESTBED__SCOPE_LLM_GATEWAY_API_KEY-}
+      AI_GATEWAY_BASE_URL: ${IOC_TESTBED__SCOPE_LLM_GATEWAY_BASE_URL:-https://api.openai.com/v1}
+      LLM_API_KEY: ${IOC_TESTBED__SCOPE_LLM_GATEWAY_API_KEY-}
+      LLM_BASE_MODEL_URL: ${IOC_TESTBED__SCOPE_LLM_GATEWAY_BASE_URL:-https://api.openai.com/v1}
+      LLM_BASE_MODEL_URL_MCE: ${IOC_TESTBED__SCOPE_LLM_GATEWAY_BASE_URL:-https://api.openai.com/v1}
+      NEO4J_HOST: ${IOC_TESTBED__SCOPE_NEO4J_HOST:-ioc-testbed-neo4j}
+      NEO4J_PORT: ${IOC_TESTBED__SCOPE_NEO4J_INTERNAL_BOLT_PORT:-7687}
+      NEO4J_URI: ${IOC_TESTBED__SCOPE_NEO4J_URI:-bolt://ioc-testbed-neo4j:7687}
+      NEO4J_AUTH: neo4j/${IOC_TESTBED__SCOPE_NEO4J_PASSWORD-}
+      NEO4J_DB: ${IOC_TESTBED__SCOPE_NEO4J_DATABASE:-neo4j}
       RABBITMQ_HOST: ${IOC_TESTBED__SCOPE_RABBITMQ_HOST:-ioc-testbed-rabbitmq}
       RABBITMQ_PORT: ${IOC_TESTBED__SCOPE_RABBITMQ_INTERNAL_AMQP_PORT:-5672}
       RABBITMQ_USER: ${IOC_TESTBED__SCOPE_RABBITMQ_USER:-testbed}
-      RABBITMQ_PASSWORD: ${IOC_TESTBED__SCOPE_RABBITMQ_PASSWORD}
-      HOME: /claris
-      MPLCONFIGDIR: /claris/.config/matplotlib
-      API_BASE_URL: ${IOC_TESTBED__SCOPE_API_URL:-http://ioc-testbed-scope-api:8000}
-      NEO4J_HOST: ${IOC_TESTBED__SCOPE_NEO4J_HOST:-ioc-testbed-neo4j}:${IOC_TESTBED__SCOPE_NEO4J_INTERNAL_BOLT_PORT:-7687}
-      NEO4J_URI: ${IOC_TESTBED__SCOPE_NEO4J_URI:-bolt://ioc-testbed-neo4j:7687}
-      NEO4J_USERNAME: neo4j
-      NEO4J_PASSWORD: ${IOC_TESTBED__SCOPE_NEO4J_PASSWORD}
-      UV_LINK_MODE: copy
-      UV_PROJECT_ENVIRONMENT: /opt/venv
-      PYTHONUNBUFFERED: '1'
-      MAX_INFLIGHT_MESSAGES: '64'
-    image: ${IOC_TESTBED__INTERNAL_IMAGE_SCOPE_NORM}
-    command:
-    - --max-sessions
-    - '-1'
-    restart: unless-stopped
+      RABBITMQ_PASSWORD: ${IOC_TESTBED__SCOPE_RABBITMQ_PASSWORD-}
+      RABBITMQ_VHOST: /
+      GROUPING_INPUT_QUEUE: new_session_to_grouping
+      GROUPING_OUTPUT_QUEUE: new_session_to_analysis
+      GROUPING_EMBEDDING_MODEL: ${IOC_TESTBED__SCOPE_EMBEDDING_MODEL_NAME-}
+      GROUPING_MAX_DISTANCE: '0.3'
+      GROUPING_MAX_NEIGHBORS: '10'
+      GROUPING_MAX_INFLIGHT_MESSAGES: '8'
+      HIERARCHICAL_GROUPING_INPUT_QUEUE: new_session_to_periodic_grouping
+      HIERARCHICAL_GROUPING_OUTPUT_QUEUE: new_session_to_analysis
+      HIERARCHICAL_GROUPING_EMBEDDING_MODEL: ${IOC_TESTBED__SCOPE_EMBEDDING_MODEL_NAME-}
+      HIERARCHICAL_GROUPING_MAX_NEIGHBORS: '10'
+      HIERARCHICAL_GROUPING_MIN_SAMPLES: '20'
+      HIERARCHICAL_GROUPING_MAX_DISTANCE: '0.15'
+      HIERARCHICAL_GROUPING_PERIODIC_TRIGGER_INTERVAL_SECONDS: '900'
+      HIERARCHICAL_GROUPING_MAX_INFLIGHT_MESSAGES: '1'
+      INTELLIGENCE_INPUT_QUEUE: new_session_to_intelligence
+      INTELLIGENCE_CATALOG_ROOT: /app/intelligence-catalog
+      INTELLIGENCE_PERIODIC_TRIGGER_INTERVAL_SECONDS: '300'
+      INTELLIGENCE_MAX_INFLIGHT_MESSAGES: '1'
+      ANALYSIS_INPUT_QUEUE: new_session_to_analysis
+      ANOMALY_CONFIG_FILE: ''
+      CONSISTENCY_CONFIG_FILE: ''
+      NORMAL_BEHAVIOUR_CONFIG_FILE: ''
+      ANALYSIS_MAX_INFLIGHT_MESSAGES: '4'
+      ANALYSIS_ARGS: --batch_size 20
+      SEMANTIC_ANALYSIS_WORKERS: ''
+    depends_on:
+      rabbitmq:
+        condition: service_healthy
+      neo4j:
+        condition: service_healthy
+    networks:
+      default:
+        aliases:
+        - ioc-testbed-scope-semantic-analysis
     extra_hosts:
     - host.docker.internal:host-gateway
+  scope-eval:
+    restart: unless-stopped
+    image: ${IOC_TESTBED__INTERNAL_IMAGE_SCOPE_EVAL}
+    environment:
+      LLM_MODEL_NAME: ${IOC_TESTBED__SCOPE_LLM_MODEL_NAME-}
+      EMBEDDING_MODEL: ${IOC_TESTBED__SCOPE_EMBEDDING_MODEL_NAME-}
+      OPENAI_API_KEY: ${IOC_TESTBED__SCOPE_LLM_GATEWAY_API_KEY-}
+      AI_GATEWAY_API_KEY: ${IOC_TESTBED__SCOPE_LLM_GATEWAY_API_KEY-}
+      AI_GATEWAY_BASE_URL: ${IOC_TESTBED__SCOPE_LLM_GATEWAY_BASE_URL:-https://api.openai.com/v1}
+      LLM_API_KEY: ${IOC_TESTBED__SCOPE_LLM_GATEWAY_API_KEY-}
+      LLM_BASE_MODEL_URL: ${IOC_TESTBED__SCOPE_LLM_GATEWAY_BASE_URL:-https://api.openai.com/v1}
+      LLM_BASE_MODEL_URL_MCE: ${IOC_TESTBED__SCOPE_LLM_GATEWAY_BASE_URL:-https://api.openai.com/v1}
+      NEO4J_HOST: ${IOC_TESTBED__SCOPE_NEO4J_HOST:-ioc-testbed-neo4j}
+      NEO4J_PORT: ${IOC_TESTBED__SCOPE_NEO4J_INTERNAL_BOLT_PORT:-7687}
+      NEO4J_URI: ${IOC_TESTBED__SCOPE_NEO4J_URI:-bolt://ioc-testbed-neo4j:7687}
+      NEO4J_AUTH: neo4j/${IOC_TESTBED__SCOPE_NEO4J_PASSWORD-}
+      NEO4J_DB: ${IOC_TESTBED__SCOPE_NEO4J_DATABASE:-neo4j}
+      RABBITMQ_HOST: ${IOC_TESTBED__SCOPE_RABBITMQ_HOST:-ioc-testbed-rabbitmq}
+      RABBITMQ_PORT: ${IOC_TESTBED__SCOPE_RABBITMQ_INTERNAL_AMQP_PORT:-5672}
+      RABBITMQ_USER: ${IOC_TESTBED__SCOPE_RABBITMQ_USER:-testbed}
+      RABBITMQ_PASSWORD: ${IOC_TESTBED__SCOPE_RABBITMQ_PASSWORD-}
+      RABBITMQ_VHOST: /
+      MCE_INPUT_QUEUE: new_session_to_mce
+      MCE_OUTPUT_QUEUE: ''
+      MCE_CONFIG_PATH: /scope/mce_config.yaml
+      MCE_MAX_INFLIGHT_MESSAGES: '64'
+      STATEFUL_EVAL_INPUT_QUEUE: new_session_to_stateful_eval
+      STATEFUL_EVAL_OUTPUT_QUEUE: ''
+      STATEFUL_EVAL_CONFIG_PATH: /scope/stateful_eval_config.yaml
+      STATEFUL_EVAL_MAX_INFLIGHT_MESSAGES: '32'
+      EVAL_WORKERS: ''
+      MALLOC_ARENA_MAX: '2'
+    volumes:
+    - ./compose/scope/config/mce_config.yaml:/scope/mce_config.yaml:ro
+    - ./compose/scope/config/stateful_eval_config.yaml:/scope/stateful_eval_config.yaml:ro
+    depends_on:
+      rabbitmq:
+        condition: service_healthy
+      neo4j:
+        condition: service_healthy
+    networks:
+      default:
+        aliases:
+        - ioc-testbed-scope-eval
+    extra_hosts:
+    - host.docker.internal:host-gateway
+  scope-cognitive-failure:
+    restart: unless-stopped
+    image: ${IOC_TESTBED__INTERNAL_IMAGE_SCOPE_COGNITIVE_FAILURE}
+    environment:
+      LLM_MODEL_NAME: ${IOC_TESTBED__SCOPE_LLM_MODEL_NAME-}
+      EMBEDDING_MODEL: ${IOC_TESTBED__SCOPE_EMBEDDING_MODEL_NAME-}
+      OPENAI_API_KEY: ${IOC_TESTBED__SCOPE_LLM_GATEWAY_API_KEY-}
+      AI_GATEWAY_API_KEY: ${IOC_TESTBED__SCOPE_LLM_GATEWAY_API_KEY-}
+      AI_GATEWAY_BASE_URL: ${IOC_TESTBED__SCOPE_LLM_GATEWAY_BASE_URL:-https://api.openai.com/v1}
+      LLM_API_KEY: ${IOC_TESTBED__SCOPE_LLM_GATEWAY_API_KEY-}
+      LLM_BASE_MODEL_URL: ${IOC_TESTBED__SCOPE_LLM_GATEWAY_BASE_URL:-https://api.openai.com/v1}
+      LLM_BASE_MODEL_URL_MCE: ${IOC_TESTBED__SCOPE_LLM_GATEWAY_BASE_URL:-https://api.openai.com/v1}
+      NEO4J_HOST: ${IOC_TESTBED__SCOPE_NEO4J_HOST:-ioc-testbed-neo4j}
+      NEO4J_PORT: ${IOC_TESTBED__SCOPE_NEO4J_INTERNAL_BOLT_PORT:-7687}
+      NEO4J_URI: ${IOC_TESTBED__SCOPE_NEO4J_URI:-bolt://ioc-testbed-neo4j:7687}
+      NEO4J_AUTH: neo4j/${IOC_TESTBED__SCOPE_NEO4J_PASSWORD-}
+      NEO4J_DB: ${IOC_TESTBED__SCOPE_NEO4J_DATABASE:-neo4j}
+      RABBITMQ_HOST: ${IOC_TESTBED__SCOPE_RABBITMQ_HOST:-ioc-testbed-rabbitmq}
+      RABBITMQ_PORT: ${IOC_TESTBED__SCOPE_RABBITMQ_INTERNAL_AMQP_PORT:-5672}
+      RABBITMQ_USER: ${IOC_TESTBED__SCOPE_RABBITMQ_USER:-testbed}
+      RABBITMQ_PASSWORD: ${IOC_TESTBED__SCOPE_RABBITMQ_PASSWORD-}
+      RABBITMQ_VHOST: /
+      COGNITIVE_FAILURE_INPUT_QUEUE: new_session_to_cognitive_failure
+      COGNITIVE_FAILURE_OUTPUT_QUEUE: ''
+      COGNITIVE_FAILURE_CONFIG_PATH: /scope/cognitive_failure_config.yaml
+      MAX_INFLIGHT_MESSAGES: '8'
+    volumes:
+    - ./compose/scope/config/cognitive_failure_config.yaml:/scope/cognitive_failure_config.yaml:ro
+    depends_on:
+      rabbitmq:
+        condition: service_healthy
+      neo4j:
+        condition: service_healthy
+    networks:
+      default:
+        aliases:
+        - ioc-testbed-scope-cognitive-failure
+    extra_hosts:
+    - host.docker.internal:host-gateway
+  scope-cognition-protocols:
+    restart: unless-stopped
+    image: ${IOC_TESTBED__INTERNAL_IMAGE_SCOPE_COGNITION_PROTOCOLS}
+    environment:
+      LLM_MODEL_NAME: ${IOC_TESTBED__SCOPE_LLM_MODEL_NAME-}
+      EMBEDDING_MODEL: ${IOC_TESTBED__SCOPE_EMBEDDING_MODEL_NAME-}
+      OPENAI_API_KEY: ${IOC_TESTBED__SCOPE_LLM_GATEWAY_API_KEY-}
+      AI_GATEWAY_API_KEY: ${IOC_TESTBED__SCOPE_LLM_GATEWAY_API_KEY-}
+      AI_GATEWAY_BASE_URL: ${IOC_TESTBED__SCOPE_LLM_GATEWAY_BASE_URL:-https://api.openai.com/v1}
+      LLM_API_KEY: ${IOC_TESTBED__SCOPE_LLM_GATEWAY_API_KEY-}
+      LLM_BASE_MODEL_URL: ${IOC_TESTBED__SCOPE_LLM_GATEWAY_BASE_URL:-https://api.openai.com/v1}
+      LLM_BASE_MODEL_URL_MCE: ${IOC_TESTBED__SCOPE_LLM_GATEWAY_BASE_URL:-https://api.openai.com/v1}
+      NEO4J_HOST: ${IOC_TESTBED__SCOPE_NEO4J_HOST:-ioc-testbed-neo4j}
+      NEO4J_PORT: ${IOC_TESTBED__SCOPE_NEO4J_INTERNAL_BOLT_PORT:-7687}
+      NEO4J_URI: ${IOC_TESTBED__SCOPE_NEO4J_URI:-bolt://ioc-testbed-neo4j:7687}
+      NEO4J_AUTH: neo4j/${IOC_TESTBED__SCOPE_NEO4J_PASSWORD-}
+      NEO4J_DB: ${IOC_TESTBED__SCOPE_NEO4J_DATABASE:-neo4j}
+      RABBITMQ_HOST: ${IOC_TESTBED__SCOPE_RABBITMQ_HOST:-ioc-testbed-rabbitmq}
+      RABBITMQ_PORT: ${IOC_TESTBED__SCOPE_RABBITMQ_INTERNAL_AMQP_PORT:-5672}
+      RABBITMQ_USER: ${IOC_TESTBED__SCOPE_RABBITMQ_USER:-testbed}
+      RABBITMQ_PASSWORD: ${IOC_TESTBED__SCOPE_RABBITMQ_PASSWORD-}
+      RABBITMQ_VHOST: /
+      COGNITION_PROTOCOLS_INPUT_QUEUE: new_session_to_cognition_protocols
+      COGNITION_PROTOCOLS_OUTPUT_QUEUE: ''
+      MAX_INFLIGHT_MESSAGES: '4'
+    depends_on:
+      rabbitmq:
+        condition: service_healthy
+      neo4j:
+        condition: service_healthy
+    networks:
+      default:
+        aliases:
+        - ioc-testbed-scope-cognition-protocols
+    extra_hosts:
+    - host.docker.internal:host-gateway
+  scope-clickhouse-init:
+    image: ${IOC_TESTBED__INTERNAL_IMAGE_CLICKHOUSE}
+    restart: 'no'
+    entrypoint:
+    - sh
+    - /scripts/clickhouse-setup.sh
+    environment:
+      CLICKHOUSE_HOST: ${IOC_TESTBED__SCOPE_CLICKHOUSE_HOST:-ioc-testbed-clickhouse}
+      CLICKHOUSE_PORT: ${IOC_TESTBED__SCOPE_CLICKHOUSE_INTERNAL_NATIVE_PORT:-9000}
+      CLICKHOUSE_USER: ${IOC_TESTBED__SCOPE_CLICKHOUSE_USER:-testbed}
+      CLICKHOUSE_PASSWORD: ${IOC_TESTBED__SCOPE_CLICKHOUSE_PASSWORD-}
+      CLICKHOUSE_DATABASE: ${IOC_TESTBED__SCOPE_CLICKHOUSE_DATABASE:-default}
+    volumes:
+    - ./compose/scope/init/clickhouse.sh:/scripts/clickhouse-setup.sh:ro
+    depends_on:
+      clickhouse:
+        condition: service_healthy
+      otel:
+        condition: service_started
+    networks:
+      default:
+        aliases:
+        - ioc-testbed-scope-clickhouse-init
+    extra_hosts:
+    - host.docker.internal:host-gateway
+  scope-session-end-trigger:
+    image: ${IOC_TESTBED__INTERNAL_IMAGE_CLICKHOUSE}
+    restart: unless-stopped
+    entrypoint:
+    - sh
+    - /scripts/session-end-trigger.sh
+    environment:
+      CLICKHOUSE_HOST: ${IOC_TESTBED__SCOPE_CLICKHOUSE_HOST:-ioc-testbed-clickhouse}
+      CLICKHOUSE_PORT: ${IOC_TESTBED__SCOPE_CLICKHOUSE_INTERNAL_NATIVE_PORT:-9000}
+      CLICKHOUSE_USER: ${IOC_TESTBED__SCOPE_CLICKHOUSE_USER:-testbed}
+      CLICKHOUSE_PASSWORD: ${IOC_TESTBED__SCOPE_CLICKHOUSE_PASSWORD-}
+      CLICKHOUSE_DATABASE: ${IOC_TESTBED__SCOPE_CLICKHOUSE_DATABASE:-default}
+      RABBITMQ_HOST: ${IOC_TESTBED__SCOPE_RABBITMQ_HOST:-ioc-testbed-rabbitmq}
+      RABBITMQ_USER: ${IOC_TESTBED__SCOPE_RABBITMQ_USER:-testbed}
+      RABBITMQ_PASSWORD: ${IOC_TESTBED__SCOPE_RABBITMQ_PASSWORD-}
+      RABBITMQ_VHOST: /
+      EXCHANGE_NAME: new_session_to_norm
+      TARGET_QUEUE: new_session_to_norm
+      DELIVERY_TABLE: session_end_trigger_delivery
+      POLL_INTERVAL_SECONDS: '3'
+      RABBITMQ_MANAGEMENT_PORT: ${IOC_TESTBED__SCOPE_RABBITMQ_INTERNAL_MANAGEMENT_PORT:-15672}
+    volumes:
+    - ./compose/scope/init/session-end-trigger.sh:/scripts/session-end-trigger.sh:ro
+    depends_on:
+      clickhouse:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+      scope-ingestion:
+        condition: service_started
+      scope-clickhouse-init:
+        condition: service_completed_successfully
+    networks:
+      default:
+        aliases:
+        - ioc-testbed-scope-session-end-trigger
+    extra_hosts:
+    - host.docker.internal:host-gateway
+    healthcheck:
+      test:
+      - CMD-SHELL
+      - test -f /tmp/trigger-ready
+      interval: 10s
+      timeout: 3s
+      retries: 15
+      start_period: 10s

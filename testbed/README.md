@@ -8,11 +8,29 @@ A portable Compose environment consuming published images. This folder contains
 its own configuration, initialization, tooling and documentation; it can be copied
 into another repository or used on its own.
 
-The installed subset includes CF Management, UI and CFN; SCOPE's integration API
-and Cognition Store, normalization worker and event exporter; Template and Demo
-CE overlays; Postgres/AgensGraph/pgvector, RabbitMQ, Neo4j, ClickHouse and OTel.
-Template is the default CE. This subset does not include proxy/MAS onboarding or
-a complete instrumented MAS example.
+The installation includes CF Management, UI and CFN; full SCOPE analytics, UI
+and workers; SCOPE's CF integration API, Cognition Store and event exporter;
+Template and Demo CE overlays; Postgres/AgensGraph/pgvector, RabbitMQ, Neo4j,
+ClickHouse, Redis and OTel. Template is the default CE. Proxy/MAS onboarding,
+SCOPE Lite and RADAR are outside this installation.
+
+SCOPE follows `backend-v1.2.0`: API and worker images use `1.2.0`, the full UI
+uses its separately versioned `1.1.0`, and the CF integration API/exporter use
+`0.2`. Copied configuration and scripts have pinned public sources and licence
+information in [SCOPE deployment assets](compose/scope/UPSTREAM.md).
+
+| Unit | Responsibility |
+| --- | --- |
+| `scope.backend`, `scope.redis` | Full analytics API and internal response cache |
+| `scope.ui`, `scope.gateway` | Full dashboard and browser API routing |
+| `scope.ingestion` | Normalization and embedding in one worker bundle |
+| `scope.semantic-analysis` | Grouping, hierarchical grouping, analysis and intelligence |
+| `scope.eval` | MCE and stateful evaluation |
+| `scope.cognitive-failure` | Session-level LLM failure judge |
+| `scope.cognition-protocols` | Cognition-protocol detection/evaluation |
+| `scope.session-end-trigger` | Publishes completed sessions to ingestion |
+| `scope.clickhouse-init` | Analytics schema initialization |
+| `scope.api`, `scope.event-exporter` | CF-specific API/Cognition Store and event delivery |
 
 ## Setup
 
@@ -27,6 +45,9 @@ Install these tools and make them available on PATH:
 | OpenSSL | For generating local secrets | [OpenSSL](https://openssl-library.org/source/) |
 | Git | Only for cloning | [Git](https://git-scm.com/downloads) |
 
+Allocate at least 6 GiB to Docker for SCOPE, plus capacity for CF and the selected
+CEs. Session volume and concurrent model analyses increase memory requirements.
+
 On macOS use Docker Desktop. On Windows run the commands inside WSL2 with Docker
 Desktop's WSL integration and the other tools installed inside WSL. On Linux use
 Engine and the Compose plugin, with access to the Docker socket. Task uses uv
@@ -37,7 +58,7 @@ Task loads this folder's `.env` with the precedence described below.
 An active compatible Python 3.11 environment may supply the interpreter; uv does
 not install packages into it.
 
-The SCOPE API and normalization units use `linux/amd64` here; ARM machines need
+The CF integration API uses `linux/amd64` here; ARM machines need
 Docker's amd64 emulation support. RabbitMQ always uses the daemon's native
 architecture because its Erlang runtime is unreliable under emulation. Other
 images use the daemon's architecture unless `IOC_TESTBED__PLATFORM=linux/amd64` or
@@ -61,8 +82,39 @@ openssl rand -hex 32
 ```
 
 The six secrets configure the shared IoC database, RabbitMQ, ClickHouse, Neo4j,
-the CF admin password and UI authentication respectively. No LLM credentials
-are consumed by the installed features. The file is never created automatically.
+the CF admin password and UI authentication respectively. The file is never
+created automatically.
+
+Full SCOPE also needs access to a generation model and an embedding model through
+an OpenAI-compatible provider or gateway. Obtain the model names, base URL and
+key from that provider and set these entries in the copied `.env`:
+
+```dotenv
+IOC_TESTBED__SCOPE_LLM_MODEL_NAME=<generation-model>
+IOC_TESTBED__SCOPE_EMBEDDING_MODEL_NAME=<embedding-model>
+IOC_TESTBED__SCOPE_LLM_GATEWAY_BASE_URL=https://<provider-host>/v1
+IOC_TESTBED__SCOPE_LLM_GATEWAY_API_KEY=<provider-key>
+```
+
+One gateway supplies both models. An empty base URL selects
+`https://api.openai.com/v1`; set the base URL for other providers. The embedding
+client requires a nonempty key. For an unauthenticated local gateway, set
+`IOC_TESTBED__SCOPE_LLM_GATEWAY_API_KEY=unused`. Replace angle-bracket examples
+with actual provider values; exact template markers such as `change-me` and
+`<provider-key>` are rejected.
+A gateway on the host is reachable from containers through `host.docker.internal`;
+`localhost` inside a container refers to that container.
+
+`IOC_TESTBED__SCOPE_EMBEDDING_DIMENSIONS` defaults to `1024`, as in the released
+SCOPE deployment. Choose a model supporting shortened vectors or set `0` for its
+native dimension. Keep the chosen model/dimensions consistent with stored graphs.
+The model settings are required only by selected model-backed worker bundles;
+the APIs use them optionally for on-demand metrics. The cognitive-failure worker
+uses the included LLM-judge configuration. Stateful trajectory metrics remain
+opt-in in `compose/scope/config/stateful_eval_config.yaml`.
+
+Offline checks and `task check` do not invoke model providers. The running workers
+perform the configured model analyses when processing sessions.
 Every testbed setting uses the `IOC_TESTBED__` prefix, including selectors,
 image overrides and color controls. These settings map to the native environment
 names required by the published images. Unprefixed component variables do not
@@ -104,6 +156,9 @@ followed by `task up` can reuse the same ports. An active listener outside this
 project still causes a port-conflict error.
 
 Open <http://localhost:9001> and log in as `admin` with `IOC_TESTBED__CF_MGMT_ADMIN_USER_PASSWORD`.
+The full SCOPE dashboard and analytics API gateway are at <http://localhost:8083>;
+`task status` displays the configured SCOPE dashboard and REST API URLs. The CF-specific SCOPE API
+remains on port 8081, while the full backend and Redis are internal services.
 The verification script requires Management's API to report the configured CFN's
 Default Workspace association and an enabled, online Template CE. The public
 offline checks were exercised with uv 0.8.15, Python 3.11.13, Task 3.53.1 and Compose
@@ -116,22 +171,40 @@ Run commands from this folder:
 | Command | Behavior |
 | --- | --- |
 | `task up` | Reconcile the selected project services and wait for managed readiness |
-| `task init` | Repeat applicable database and telemetry/queue jobs against configured endpoints |
+| `task init` | Repeat applicable database and telemetry schema jobs against configured endpoints |
 | `task health` | Check selected managed daemons/jobs and the external-CFN probe when applicable |
 | `task status` | Group selected managed readiness by unit ID, with CF registration and browser URLs |
 | `task logs IOC_TESTBED__UNIT=cf.cfn` | Last 100 log lines for that unit; omit IOC_TESTBED__UNIT for all project containers |
 | `task pull` | Pull selected published images |
 | `task delete` | Show project containers/volumes and permanently remove them after typing `delete` |
 | `task config` | Print the selected Compose JSON; **includes secrets** when configured |
-| `task check` | Public-file checks followed by current configuration and live credential checks |
+| `task check` | Public fixtures, grouped configuration validation, then live checks when the stack is running |
 | `task check:offline` | Public-fixture scans, renders, selection/readiness and relocation checks |
 | `task down` | Remove project containers, retaining volumes and the shared network |
 
-`task check` runs the offline checks, then loads this folder's effective settings
-and checks the selected running services. It returns nonzero for invalid settings,
-unready services, rejected credentials or configuration drift. It requires `.env`
-and Docker; run it after `task up`. Each result ends with a green `✓` or red `✗`
-in a terminal. Runtime diagnostics report all results so multiple mismatches are visible.
+`task check` runs public fixture checks, then validates this folder's effective
+configuration with one **Secret validation** row and one **Mandatory parameters**
+row. Missing, blank or placeholder values are listed together at the end of that
+validation, with each setting named once and no values displayed. Secret names
+are recognized by suffixes such as `_PASSWORD`, `_PASS`, `_TOKEN`, `_API_KEY`,
+`_SECRET`, `_PRIVATE_KEY`, `_ACCESS_KEY`, `_CLIENT_KEY`, `_SECRET_KEY` and
+`_CREDENTIALS`. Required inputs and optional secrets belong to component entries
+in `components.yaml`; requirements respect selection/exclusions. Optional secrets
+may be unset, but a supplied exact template marker (`change-me`, `changeme`,
+`change_me` or a whole `<...>` value) is rejected. Other opaque values are not
+restricted by a common password/provider format. Adding a secret input requires
+declaring its required/optional component usage, so new secrets cannot silently
+bypass validation. These are configuration checks, not provider authentication.
+
+When project containers are absent or all are stopped/unstarted (`created`,
+`exited` or `dead`), online validation prints **Skipped (stack offline)**. An unavailable Docker runtime also produces an explicit skip. Local
+configuration is still validated in either case. If any project container is
+running, restarting, paused or otherwise active, live readiness and credential checks run; a partial/unready stack,
+rejected credentials or configuration drift makes the command fail. Use
+`task health` for a strict readiness check. The command needs this folder's `.env`
+and the Docker CLI/Compose plugin; it can run before `task up`. Each performed
+result ends with a green `✓` or red `✗`; skips are yellow. Runtime diagnostics
+report all results so multiple mismatches are visible.
 `task check:offline` uses only public fixtures, leaving your real `.env` unread,
 and temporary loopback sockets to check port reuse and active conflicts. It stops
 at the first fixture failure. Once uv has provisioned Python, this command needs
@@ -152,10 +225,16 @@ password. Use `task delete` when you intend to discard the stored accounts and d
 | --- | --- |
 | `IOC_TESTBED__SCALE_DB_PASSWORD` | Authenticated PostgreSQL TCP `SELECT 1` for the bootstrap and application databases |
 | `IOC_TESTBED__SCOPE_RABBITMQ_PASSWORD` | Authenticated management API `GET /api/whoami` |
-| `IOC_TESTBED__SCOPE_CLICKHOUSE_PASSWORD` | Authenticated HTTP `SELECT 1` |
+| `IOC_TESTBED__SCOPE_CLICKHOUSE_PASSWORD` | Authenticated HTTP `SELECT 1`, then database table-metadata loading |
 | `IOC_TESTBED__SCOPE_NEO4J_PASSWORD` | Authenticated transactional HTTP `RETURN 1` |
 | `IOC_TESTBED__CF_MGMT_ADMIN_USER_PASSWORD` | Admin login and session check through the selected UI's public NextAuth API |
 | `IOC_TESTBED__CF_UI_NEXTAUTH_SECRET` | Matches the running UI configuration; it is a session signing/encryption secret |
+
+ClickHouse initialization and `task check` also require database table metadata
+to load successfully. A schema-loading failure is reported separately from valid
+credentials; `SELECT 1` alone cannot establish that telemetry can be stored.
+These checks do not replace sending a completed instrumented session and verifying
+its ingestion and analysis.
 
 Checks also compare selected clients' active connection/session secrets with their
 running container environment. Old server bootstrap inputs are not treated as
@@ -225,38 +304,53 @@ use `task health` explicitly to verify a configured external replacement.
 
 Browser `url` and `api_url` fields use published ports; explicit `IOC_TESTBED__CF_UI_AUTH_URL`
 and `IOC_TESTBED__CF_UI_BROWSER_API_URL` supply the CF UI and Management API browser addresses.
-UI links are configured in
-`components.yaml`, so additional SCOPE and CE interfaces can supply them when
-available. Links omit embedded credentials, query strings and fragments.
+Links are configured in `components.yaml`. The `scope.ui` browser URL and
+`scope.backend` API URL use `scope.gateway`'s published port (default
+`http://localhost:8083` and `http://localhost:8083/api/v1`). Routed links are
+omitted when their component or gateway is excluded. Additional SCOPE and CE
+interfaces can declare links in the same catalogue. Links omit embedded
+credentials, query strings and fragments.
 
 The `cf.registration` section runs `cf-verify-registration.py` with the effective
 settings. Registration checks use only Management's documented HTTP API:
 `GET /api/cognition-fabric-nodes`,
 `GET /api/cognitive-fabric-node/{id}/workspaces` and
-`GET /api/cognition-engines?cfn_id=...`. They match `IOC_TESTBED__CFN_NAME`, Default Workspace
-and `IOC_TESTBED__CE_TEMPLATE_NAME` against these HTTP responses. Demo-only or empty CE
-selections report `Not applicable`. The check's subject, origin and required
-participants are declared in `components.yaml` under `status_checks`.
-If any required participant is outside the managed selection, registration shows `Not checked`
+`GET /api/cognition-engines?cfn_id=...`. They match `IOC_TESTBED__CFN_NAME` and
+Default Workspace against these HTTP responses, then list every CE registered
+on that CFN. The check's subject, origin and required participants are declared
+in `components.yaml` under `status_checks`.
+When Management is excluded, registration is `Not applicable`. If another required
+participant is outside the managed selection, registration shows `Not checked`
 with the missing unit IDs and does not affect the status exit code. The
 standalone verification script remains available for an external replacement.
 
-Status displays `Registered`, `source: Management API`, the reported CE version/state,
-enabled flag and `last_seen`. These are API-reported observations, not proof of
-recent communication or an end-to-end data flow. No age threshold or automatic
-probe retry is applied. Offline/disabled CE state remains visible and makes
-status fail. Missing or ambiguous registration also fails; API access errors
+Status displays `Registered`, the CFN name, and a `ces` list with each CE's
+`name`, `version`, `status` and `enabled` flag. These are API-reported observations,
+not proof of recent communication or an end-to-end data flow. No age threshold
+or automatic probe retry is applied. Each selected managed CE must have exactly
+one enabled, online version with its configured `CE_NAME`; missing, offline,
+disabled or ambiguous registration makes status fail. Other registered CEs and
+disabled historical versions remain visible as information, without probing
+excluded components. With no selected CEs, an empty list is valid. API access errors
 are reported as `Unavailable`. Requests have five-second timeouts and the status
 helper has a twenty-second limit. HTTP redirects are not followed.
-If the API lists several versions with the configured CE name, the single enabled
-version is selected. If there is no unique enabled version, checks report the
-ambiguity. Use Management to disable or remove obsolete versions and leave one
-intended version enabled. Image tags are not interpreted as CE registration versions.
+Use Management to disable or remove obsolete versions and leave one intended
+version enabled.
+Image tags are not interpreted as CE registration versions.
+The CFN URL uses an explicit `IOC_TESTBED__CFN_URL` when set, otherwise its
+actual or configured published HTTP port. It is shown under `cf.cfn.api_url`.
+An explicit override is the address used by Management/CEs and is shown as
+configured; a container-network address may not be reachable from the host.
+As with other displayed URLs, embedded credentials, query strings and fragments
+are omitted.
 
 The standalone script uses Management's configured published host port; override
 it with `--api-url https://management.example.test` when needed. Status uses the
 displayed Management API address. Use the same settings as startup; when running
 the script directly, export settings supplied as Task command-line assignments.
+Its default mode and `--report` retain the single Template CE record, selecting
+the unique enabled version when several versions share the configured name.
+`--report-ces` supplies the full list used by status, including disabled versions.
 `--cfn-id` checks the API-reported identity and `--since` requires its `last_seen`
 to be later than a supplied timestamp. These checks use only the HTTP responses;
 API authorization failures are reported as `Unavailable`.
@@ -275,24 +369,31 @@ task up IOC_TESTBED__CES=template,demo
 task config IOC_TESTBED__CES=demo
 task config IOC_TESTBED__CES=
 task up IOC_TESTBED__EXCLUDE=cf.cfn
-task config IOC_TESTBED__CES=template,demo IOC_TESTBED__EXCLUDE=scope.norm,ce.demo
+task config IOC_TESTBED__CES=template,demo IOC_TESTBED__EXCLUDE=scope.ingestion,ce.demo
 task pull IOC_TESTBED__CFN_TAG=2026-12-14-5bc422a
 ```
 
 `IOC_TESTBED__CES` accepts `template`, `demo`, a comma-separated combination or an explicit
 empty value. `IOC_TESTBED__EXCLUDE` accepts comma-separated groups `cf`, `scope`, or units
-`cf.mgmt`, `cf.cfn`, `cf.ui`, `scope.api`, `scope.norm`, `scope.event-exporter`,
-`ce.template`, `ce.demo`. Shared infrastructure is always managed. Unknown IDs
+`cf.mgmt`, `cf.cfn`, `cf.ui`, the daemon unit IDs in the SCOPE table above, and
+`ce.template`, `ce.demo`. Initialization jobs cannot be excluded individually. Shared infrastructure is
+always managed. Unknown IDs
 fail before mutations. Excluded services are removed from the selected Compose
 model and cannot be started through dependencies. Their endpoint configuration
 and stored registrations remain available to replacements.
 
+Worker exclusions mean an external replacement consumes the same tagged queues.
+Producer routing stays unchanged; excluding a bundle does not disable that
+analysis. Without a replacement, notifications can remain unconsumed/backlogged
+or be dropped where no queue exists. An `Excluded` status does not establish that
+an external consumer is running. Each worker bundle is one exclusion unit; its
+individual worker threads are not separate managed containers.
+
 Exclusions supplied on the command line apply to that invocation: repeat them
 on `up`, `init`, `health`, `status`, `pull`, `check` and `config`, or set them in `.env`.
-SCOPE jobs whose prerequisites are excluded are deferred during `up`. Once the
-replacement prerequisites are ready, `task init` explicitly retries those jobs
-against configured endpoints; `health` reports incomplete jobs. Unprobed excluded
-units appear as `External <unit>` rows with a yellow `Not probed` status; health
+`task init` repeats the selected database and telemetry schema jobs against the
+configured endpoints; their infrastructure prerequisites must be running first.
+`health` reports incomplete jobs. Unprobed excluded units appear as `External <unit>` rows with a yellow `Not probed` status; health
 cannot claim complete readiness for them.
 
 Template registers natively once at startup. If CFN was unavailable, restart
@@ -306,6 +407,32 @@ Each entry in `versions.yaml` names its repository, tag and two override variabl
 An empty override uses the default. A full reference wins over its tag override.
 Jobs reuse their parent's artifact entry. For example `IOC_TESTBED__CFN_IMAGE` replaces only
 the CFN image; `IOC_TESTBED__SCOPE_API_TAG` replaces only the SCOPE API tag.
+
+## Telemetry and analytics
+
+Point applications instrumented with the Observe SDK at the published OTLP
+endpoints, `http://localhost:4318` (HTTP) or `localhost:4317` (gRPC). The
+[pinned SCOPE deployment tutorial](https://github.com/ioc-project/scope/blob/a5eea6b274228c5be51af0c2f94c16d9293608ac/docs/tutorials/deploy-scope.md)
+describes the supported telemetry format and API usage. Deploying a sample MAS
+is separate from starting this stack.
+
+The collector writes traces/logs/metrics into ClickHouse and also forwards logs
+to the CF event exporter. The session-end trigger polls completed sessions and
+feeds normalization, then embedding/evaluation/semantic/cognitive-failure/protocol
+analysis through RabbitMQ. On its first start the trigger begins with new sessions;
+it retains a delivery ledger across restarts. Late and out-of-order completed
+sessions are found by their session ID and end timestamp, rather than a source-clock
+watermark. Notifications are persistent RabbitMQ messages; a delivery marker is
+stored only after the broker reports routing success. A failure between publishing
+and recording can cause redelivery. The ledger grows with completed sessions, and
+the polling query scans session keys; this deployment targets local testbed scale.
+
+Container readiness verifies the selected daemons and initialization job, not the
+success of every analysis. Inspect `task logs IOC_TESTBED__UNIT=scope.ingestion`
+and the other worker unit logs, then use SCOPE's documented public APIs to inspect
+results. Periodic grouping/intelligence jobs also require their configured session
+counts and intervals. An empty dashboard before sending supported telemetry is
+expected.
 
 ## Ports and connections
 
@@ -325,6 +452,7 @@ the namespaced aliases. Selectors use the stable unit IDs, for example
 | `cf.ui` | 9001 → 9001 | `IOC_TESTBED__CF_UI_PORT` |
 | `cf.cfn` | 9002 HTTP, 9003 gRPC | `IOC_TESTBED__CFN_HTTP_PORT`, `IOC_TESTBED__CFN_GRPC_PORT` |
 | `scope.api` | 8081 → 8000 | `IOC_TESTBED__SCOPE_API_PORT` |
+| `scope.gateway` | 8083 → 8080 | `IOC_TESTBED__SCOPE_UI_PORT` |
 | `scope.event-exporter` | 4417 gRPC | `IOC_TESTBED__SCOPE_EVENT_EXPORTER_GRPC_PORT` |
 | `infra.rabbitmq` | 5672 AMQP, 15672 management | `IOC_TESTBED__SCOPE_RABBITMQ_AMQP_PORT`, `IOC_TESTBED__SCOPE_RABBITMQ_MANAGEMENT_PORT` |
 | `infra.neo4j` | 7474 HTTP, 7687 Bolt | `IOC_TESTBED__SCOPE_NEO4J_HTTP_PORT`, `IOC_TESTBED__SCOPE_NEO4J_BOLT_PORT` |
@@ -351,7 +479,7 @@ The following settings can be added to `.env` or passed as Task assignments:
 | `IOC_TESTBED__CF_UI_INTERNAL_API_URL` | `http://ioc-testbed-cf-mgmt:9000`, UI server |
 | `IOC_TESTBED__CF_UI_BROWSER_API_URL` | `http://localhost:9000`, browser |
 | `IOC_TESTBED__CF_UI_AUTH_URL` | `http://localhost:9001`, authentication callback |
-| `IOC_TESTBED__SCOPE_API_URL` | `http://ioc-testbed-scope-api:8000`, CEs and norm |
+| `IOC_TESTBED__SCOPE_API_URL` | `http://ioc-testbed-scope-api:8000`, CEs using the CF integration API |
 | `IOC_TESTBED__SCALE_DB_PASSWORD` | Required shared IoC database password; mapped to `POSTGRES_PASSWORD` in the database, CF and SCOPE containers |
 | `IOC_TESTBED__SCOPE_RABBITMQ_PASSWORD` | Required SCOPE broker and RabbitMQ client password |
 | `IOC_TESTBED__SCOPE_CLICKHOUSE_PASSWORD` | Required SCOPE ClickHouse store and telemetry client password |
@@ -361,11 +489,11 @@ The following settings can be added to `.env` or passed as Task assignments:
 | `IOC_TESTBED__SCALE_DB_HOST`, `IOC_TESTBED__SCALE_DB_INTERNAL_PORT` | `ioc-testbed-db`, `5432`, application clients and ensure job |
 | `IOC_TESTBED__SCALE_DB_USER`, `IOC_TESTBED__SCALE_DB_BOOTSTRAP_DB` | `testbed`, `testbed`, database bootstrap identity/root database |
 | `IOC_TESTBED__CF_MGMT_DB_NAME`, `IOC_TESTBED__SCOPE_API_DB_NAME`, `IOC_TESTBED__CFN_AUDIT_DB_NAME` | `cfn_mgmt`, `cognition_store`, `cfn_audit`; one shared bootstrap list |
-| `IOC_TESTBED__SCOPE_RABBITMQ_HOST`, `IOC_TESTBED__SCOPE_RABBITMQ_INTERNAL_AMQP_PORT`, `IOC_TESTBED__SCOPE_RABBITMQ_INTERNAL_MANAGEMENT_PORT` | `ioc-testbed-rabbitmq`, `5672`, `15672`, worker and bridge initialization |
+| `IOC_TESTBED__SCOPE_RABBITMQ_HOST`, `IOC_TESTBED__SCOPE_RABBITMQ_INTERNAL_AMQP_PORT`, `IOC_TESTBED__SCOPE_RABBITMQ_INTERNAL_MANAGEMENT_PORT` | `ioc-testbed-rabbitmq`, `5672`, `15672`, workers and session trigger |
 | `IOC_TESTBED__SCOPE_RABBITMQ_USER` | `testbed`, broker and clients |
 | `IOC_TESTBED__SCOPE_CLICKHOUSE_HOST`, `IOC_TESTBED__SCOPE_CLICKHOUSE_INTERNAL_HTTP_PORT`, `IOC_TESTBED__SCOPE_CLICKHOUSE_INTERNAL_NATIVE_PORT` | `ioc-testbed-clickhouse`, `8123`, `9000`, clients and initialization |
 | `IOC_TESTBED__SCOPE_CLICKHOUSE_NATIVE_ENDPOINT` | `tcp://ioc-testbed-clickhouse:9000`, collector; change alongside host/port when replacing the store |
-| `IOC_TESTBED__SCOPE_CLICKHOUSE_USER`, `IOC_TESTBED__SCOPE_CLICKHOUSE_DATABASE` | `testbed`, `default`, clients/collector/bridge |
+| `IOC_TESTBED__SCOPE_CLICKHOUSE_USER`, `IOC_TESTBED__SCOPE_CLICKHOUSE_DATABASE` | `testbed`, `default`, clients/collector/initialization |
 | `IOC_TESTBED__SCOPE_NEO4J_HOST`, `IOC_TESTBED__SCOPE_NEO4J_INTERNAL_BOLT_PORT`, `IOC_TESTBED__SCOPE_NEO4J_DATABASE` | `ioc-testbed-neo4j`, `7687`, `neo4j`, API/worker; username is `neo4j` |
 | `IOC_TESTBED__SCOPE_NEO4J_URI` | `bolt://ioc-testbed-neo4j:7687`, worker; change alongside host/port |
 | `IOC_TESTBED__SCOPE_EVENT_EXPORTER_ENDPOINT` | `http://ioc-testbed-event-exporter:4417`, collector |

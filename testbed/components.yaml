@@ -6,18 +6,19 @@ defaults:
   ces: template
 status_checks:
   cf.registration:
-    subject: ce.template
+    subject: cf.mgmt
     origin: cf.mgmt
     requires:
     - cf.mgmt
     - cf.cfn
-    - ce.template
 databases:
 - cfn_mgmt
 - cognition_store
 - cfn_audit
 units:
   infra.db:
+    required_settings:
+    - IOC_TESTBED__SCALE_DB_PASSWORD
     service: db
     fragment: compose/infra/compose.yaml
     image: db
@@ -31,6 +32,10 @@ units:
     requires:
     - infra.db
   cf.mgmt:
+    optional_secrets:
+    - IOC_TESTBED__CF_MGMT_API_TOKEN
+    required_settings:
+    - IOC_TESTBED__CF_MGMT_ADMIN_USER_PASSWORD
     urls:
       api_url:
         port: 9000
@@ -43,6 +48,8 @@ units:
     - infra.db
     - infra.db-init
   cf.ui:
+    required_settings:
+    - IOC_TESTBED__CF_UI_NEXTAUTH_SECRET
     urls:
       url:
         port: 9001
@@ -54,6 +61,10 @@ units:
     requires:
     - cf.mgmt
   cf.cfn:
+    urls:
+      api_url:
+        port: 9002
+        override: IOC_TESTBED__CFN_URL
     external_probe:
       origin: cf.mgmt
       url_setting: IOC_TESTBED__CFN_URL
@@ -82,6 +93,8 @@ units:
     requires:
     - cf.cfn
   infra.rabbitmq:
+    required_settings:
+    - IOC_TESTBED__SCOPE_RABBITMQ_PASSWORD
     urls:
       url:
         port: 15672
@@ -91,6 +104,8 @@ units:
     role: daemon
     requires: []
   scope.api:
+    optional_secrets:
+    - IOC_TESTBED__SCOPE_LLM_GATEWAY_API_KEY
     urls:
       api_url:
         port: 8000
@@ -104,6 +119,8 @@ units:
     - infra.db-init
     - infra.clickhouse
   infra.neo4j:
+    required_settings:
+    - IOC_TESTBED__SCOPE_NEO4J_PASSWORD
     urls:
       url:
         port: 7474
@@ -113,6 +130,8 @@ units:
     role: daemon
     requires: []
   infra.clickhouse:
+    required_settings:
+    - IOC_TESTBED__SCOPE_CLICKHOUSE_PASSWORD
     service: clickhouse
     fragment: compose/infra/compose.yaml
     image: clickhouse
@@ -139,23 +158,120 @@ units:
     role: job
     requires:
     - infra.clickhouse
-    - infra.rabbitmq
     - infra.otel
-  scope.rabbitmq-init:
-    service: scope-rabbitmq-init
+  scope.redis:
+    service: scope-redis
     fragment: compose/scope/compose.yaml
-    image: rabbitmq
-    role: job
+    image: scope-redis
+    role: daemon
+    requires: []
+  scope.backend:
+    optional_secrets:
+    - IOC_TESTBED__SCOPE_LLM_GATEWAY_API_KEY
+    urls:
+      api_url:
+        via: scope.gateway
+        port: 8080
+        path: /api/v1
+    service: scope-backend
+    fragment: compose/scope/compose.yaml
+    image: scope-backend
+    role: daemon
     requires:
-    - infra.rabbitmq
-    - scope.norm
+    - infra.clickhouse
+    - infra.neo4j
+    - scope.redis
     - scope.clickhouse-init
-  scope.norm:
-    service: scope-norm
+  scope.ui:
+    urls:
+      url:
+        via: scope.gateway
+        port: 8080
+    service: scope-ui
     fragment: compose/scope/compose.yaml
-    image: scope-norm
+    image: scope-ui
+    role: daemon
+    requires:
+    - scope.backend
+  scope.gateway:
+    service: scope-gateway
+    fragment: compose/scope/compose.yaml
+    image: scope-gateway
+    role: daemon
+    requires:
+    - scope.backend
+    - scope.ui
+    urls:
+      url:
+        port: 8080
+  scope.ingestion:
+    required_settings:
+    - IOC_TESTBED__SCOPE_EMBEDDING_MODEL_NAME
+    - IOC_TESTBED__SCOPE_LLM_GATEWAY_API_KEY
+    service: scope-ingestion
+    fragment: compose/scope/compose.yaml
+    image: scope-ingestion
     role: daemon
     requires:
     - infra.rabbitmq
     - infra.neo4j
     - infra.clickhouse
+    - scope.clickhouse-init
+  scope.semantic-analysis:
+    required_settings:
+    - IOC_TESTBED__SCOPE_LLM_MODEL_NAME
+    - IOC_TESTBED__SCOPE_EMBEDDING_MODEL_NAME
+    - IOC_TESTBED__SCOPE_LLM_GATEWAY_API_KEY
+    service: scope-semantic-analysis
+    fragment: compose/scope/compose.yaml
+    image: scope-semantic-analysis
+    role: daemon
+    requires:
+    - infra.rabbitmq
+    - infra.neo4j
+  scope.eval:
+    optional_secrets:
+    - IOC_TESTBED__SCOPE_LLM_GATEWAY_API_KEY
+    required_settings:
+    - IOC_TESTBED__SCOPE_LLM_MODEL_NAME
+    service: scope-eval
+    fragment: compose/scope/compose.yaml
+    image: scope-eval
+    role: daemon
+    requires:
+    - infra.rabbitmq
+    - infra.neo4j
+  scope.cognitive-failure:
+    optional_secrets:
+    - IOC_TESTBED__SCOPE_LLM_GATEWAY_API_KEY
+    required_settings:
+    - IOC_TESTBED__SCOPE_LLM_MODEL_NAME
+    service: scope-cognitive-failure
+    fragment: compose/scope/compose.yaml
+    image: scope-cognitive-failure
+    role: daemon
+    requires:
+    - infra.rabbitmq
+    - infra.neo4j
+  scope.cognition-protocols:
+    optional_secrets:
+    - IOC_TESTBED__SCOPE_LLM_GATEWAY_API_KEY
+    required_settings:
+    - IOC_TESTBED__SCOPE_LLM_MODEL_NAME
+    service: scope-cognition-protocols
+    fragment: compose/scope/compose.yaml
+    image: scope-cognition-protocols
+    role: daemon
+    requires:
+    - infra.rabbitmq
+    - infra.neo4j
+  scope.session-end-trigger:
+    service: scope-session-end-trigger
+    fragment: compose/scope/compose.yaml
+    image: clickhouse
+    role: daemon
+    requires:
+    - infra.clickhouse
+    - infra.rabbitmq
+    - scope.ingestion
+    - scope.clickhouse-init
