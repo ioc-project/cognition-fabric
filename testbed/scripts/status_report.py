@@ -180,9 +180,9 @@ def show_status(catalogue, model, rows, containers, values, env):
     definition = catalogue['status_checks']['cf.registration']
     api_url = component_urls(catalogue, definition['origin'], model['services'], containers, values).get('api_url')
     selected = {unit for unit, entry in catalogue['units'].items() if entry['service'] in model['services']}
-    expected_ces = [model['services'][entry['service']]['environment']['CE_NAME'].replace('$$', '$')
-                    for unit, entry in catalogue['units'].items() if unit in selected and unit.startswith('ce.')
-                    and 'CE_NAME' in model['services'][entry['service']].get('environment', {})]
+    expected_ces = [model['services'][entry['service']]['environment'][entry['registration_name_env']].replace('$$', '$')
+                    for unit, entry in catalogue['units'].items()
+                    if unit in selected and entry.get('registration_name_env')]
     reg_fields, reg_code, reg_ok = registration(rows, env, api_url, selected=selected,
                                                definition=definition, expected_ces=expected_ces)
     groups['cf'].append(('registration', reg_fields, reg_code))

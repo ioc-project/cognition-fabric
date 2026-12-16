@@ -35,7 +35,7 @@ def main():
     result = subprocess.run(['task', 'config', 'IOC_TESTBED__EXCLUDE='], cwd=ROOT, text=True, capture_output=True, check=True)
     services = json.loads(result.stdout)['services']
     if not args.report_ces and 'ce-template' not in services:
-        raise RegistrationError('Template registration verification requires IOC_TESTBED__CES=template or IOC_TESTBED__CES=template,demo')
+        raise RegistrationError('Template registration verification requires Template in IOC_TESTBED__CES')
     cfn_name = services['cfn']['environment']['CFN_NAME'].replace('$$', '$')
     api_url = args.api_url
     if not api_url:

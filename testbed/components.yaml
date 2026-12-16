@@ -79,6 +79,8 @@ units:
     - infra.db-init
     - cf.mgmt
   ce.demo:
+    ce_selector: demo
+    registration_name_env: CE_NAME
     service: ce-demo
     fragment: compose/ces/demo/compose.yaml
     image: ce-demo
@@ -86,12 +88,42 @@ units:
     requires:
     - cf.cfn
   ce.template:
+    ce_selector: template
+    registration_name_env: CE_NAME
     service: ce-template
     fragment: compose/ces/template/compose.yaml
     image: ce-template
     role: daemon
     requires:
     - cf.cfn
+  ce.radar:
+    ce_selector: radar
+    registration_name_env: IOCCE_CE_NAME
+    required_settings:
+    - IOC_TESTBED__CE_RADAR_LLM_MODEL_NAME
+    - IOC_TESTBED__CE_RADAR_LLM_GATEWAY_API_KEY
+    urls:
+      api_url:
+        port: 9100
+    service: ce-radar
+    fragment: compose/ces/radar/compose.yaml
+    image: ce-radar
+    role: daemon
+    requires:
+    - cf.cfn
+    - scope.api
+  ce.radar-ui:
+    ce_selector: radar
+    urls:
+      url:
+        port: 8080
+    service: ce-radar-ui
+    fragment: compose/ces/radar/compose.yaml
+    image: ce-radar-ui
+    role: daemon
+    requires:
+    - cf.mgmt
+    - scope.api
   infra.rabbitmq:
     required_settings:
     - IOC_TESTBED__SCOPE_RABBITMQ_PASSWORD

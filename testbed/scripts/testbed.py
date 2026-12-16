@@ -5,6 +5,7 @@
 """Published-image Compose testbed. Task provides native YAML and dotenv parsing."""
 
 import errno
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -15,6 +16,7 @@ import shlex
 import sys
 import tempfile
 import time
+from urllib.parse import urlsplit
 
 from console import colorize
 from configuration import (is_secret_setting, required_settings, validate_spec, configuration_issues,
@@ -54,6 +56,20 @@ def metadata():
             raise Error(f'Use a short Compose service name without the project prefix: {unit}')
         if set(item['requires']) - units.keys():
             raise Error(f'Unknown prerequisites: {unit}')
+        selector = item.get('ce_selector')
+        if unit.startswith('ce.'):
+            if (not isinstance(selector, str) or not re.fullmatch('[a-z][a-z0-9-]*', selector)
+                    or 'ce.' + selector not in units
+                    or units['ce.' + selector].get('ce_selector') != selector
+                    or not units['ce.' + selector].get('registration_name_env')):
+                raise Error(f'Invalid CE selector ownership: {unit}')
+        elif selector is not None:
+            raise Error(f'CE selector on non-CE unit: {unit}')
+        registration_env = item.get('registration_name_env')
+        if registration_env is not None and (not unit.startswith('ce.') or unit != 'ce.' + selector
+                or item['role'] != 'daemon' or not isinstance(registration_env, str)
+                or not re.fullmatch('[A-Z][A-Z0-9_]*', registration_env)):
+            raise Error(f'Invalid CE registration environment: {unit}')
         for definition in item.get('urls', {}).values():
             if definition.get('via', unit) not in units:
                 raise Error(f'Unknown URL gateway: {unit}')
@@ -79,7 +95,8 @@ def metadata():
 
 
 def public_keys(catalogue, versions):
-    keys = {'IOC_TESTBED__CES', 'IOC_TESTBED__EXCLUDE', 'IOC_TESTBED__UNIT', 'IOC_TESTBED__PLATFORM', 'IOC_TESTBED__CF_MGMT_API_TOKEN'}
+    keys = {'IOC_TESTBED__CES', 'IOC_TESTBED__EXCLUDE', 'IOC_TESTBED__UNIT', 'IOC_TESTBED__PLATFORM',
+            'IOC_TESTBED__CF_MGMT_API_TOKEN', 'IOC_TESTBED__CE_RADAR_CALLBACK_URL'}
     for fragment in {u['fragment'] for u in catalogue['units'].values()}:
         keys.update(re.findall(r'(?<!\$)\$\{([A-Z][A-Z0-9_]*)', contained(fragment).read_text()))
     for unit in catalogue['units'].values():
@@ -133,7 +150,7 @@ def compose_args(files):
 def select(catalogue, values):
     units = catalogue['units']
     ces = {c.strip() for c in values.get('IOC_TESTBED__CES', catalogue['defaults']['ces']).split(',') if c.strip()}
-    available_ces = {u[3:] for u in units if u.startswith('ce.')}
+    available_ces = {item['ce_selector'] for item in units.values() if item.get('ce_selector')}
     if ces - available_ces:
         raise Error('Unknown IOC_TESTBED__CES value; available: ' + ', '.join(sorted(available_ces)))
     excluded = {x.strip() for x in values.get('IOC_TESTBED__EXCLUDE', '').split(',') if x.strip()}
@@ -141,7 +158,7 @@ def select(catalogue, values):
                                   if item['role'] == 'daemon' and u.split('.')[0] in ('cf', 'scope', 'ce')}
     if excluded - excludable:
         raise Error('Unknown IOC_TESTBED__EXCLUDE value: ' + ', '.join(sorted(excluded - excludable)))
-    chosen = {u for u in units if not u.startswith('ce.') or u[3:] in ces}
+    chosen = {u for u, item in units.items() if not item.get('ce_selector') or item['ce_selector'] in ces}
     external = {u for u in chosen if u in excluded or u.split('.')[0] in excluded}
     chosen -= external
     deferred = set()
@@ -160,6 +177,9 @@ def render(catalogue, versions, values, *, include_deferred=False):
         selected |= deferred
         deferred = set()
     env = compose_env(values)
+    browser_mgmt = (values.get('IOC_TESTBED__CF_UI_BROWSER_API_URL')
+                    or 'http://localhost:' + (values.get('IOC_TESTBED__CF_MGMT_PORT') or '9000'))
+    env['IOC_TESTBED__INTERNAL_RADAR_UI_MGMT_API_URL'] = browser_mgmt.rstrip('/') + '/api'
     databases = [values.get('IOC_TESTBED__CF_MGMT_DB_NAME', catalogue['databases'][0]),
                  values.get('IOC_TESTBED__SCOPE_API_DB_NAME', catalogue['databases'][1]),
                  values.get('IOC_TESTBED__CFN_AUDIT_DB_NAME', catalogue['databases'][2])]
@@ -193,8 +213,65 @@ def render(catalogue, versions, values, *, include_deferred=False):
             if platform not in ('linux/amd64', 'linux/arm64'):
                 raise Error('IOC_TESTBED__PLATFORM must be linux/amd64 or linux/arm64')
             service['platform'] = platform
+    configure_exporter(model, all_services, selected | external, values)
+    if 'ce-radar-ui' in model['services']:
+        ui_env = model['services']['ce-radar-ui']['environment']
+        for field in ('SCOPE_API_URL', 'MGMT_API_URL'):
+            setting = 'IOC_TESTBED__CE_RADAR_UI_' + field
+            if field == 'MGMT_API_URL':
+                setting += ' (or inherited IOC_TESTBED__CF_UI_BROWSER_API_URL)'
+            http_destination(ui_env['IOCCE_UI_' + field].replace('$$', '$'), setting)
     validate_model(model)
     return model, selected, external, deferred
+
+
+def http_destination(value, setting):
+    try:
+        url = urlsplit(value)
+        valid = (url.scheme in ('http', 'https') and url.hostname and url.port != 0
+                 and '@' not in url.netloc and '?' not in value and '#' not in value
+                 and not re.search(r'\s', value))
+    except ValueError:
+        valid = False
+    if not valid:
+        raise Error(setting + ' requires HTTP(S) without credentials, query or fragment')
+    return value
+
+
+def configure_exporter(model, all_services, active, values):
+    """Keep the editable base rules and append RADAR's lifecycle subscription."""
+    exporter = model['services'].get('event-exporter')
+    if not exporter or values.get('IOC_TESTBED__SCOPE_EVENT_EXPORTER_CONFIG_FILE'):
+        return
+    # Task parses YAML after exporter-source validates containment, without dotenv.
+    try:
+        result = command(['task', '--taskfile', str(contained('Taskfile.yml', exists=True)), '_exporter_config'],
+                         env={k: v for k, v in os.environ.items() if not k.startswith('IOC_TESTBED__INTERNAL_')}, capture=True)
+        config = json.loads(result.stdout)
+    except (Error, ValueError):
+        raise Error('Default event-exporter configuration compose/scope/event-exporter/config.yaml could not be parsed') from None
+    if not isinstance(config, dict):
+        raise Error('Default event-exporter configuration compose/scope/event-exporter/config.yaml must be a mapping')
+    rules = config.get('rules')
+    if rules is None:
+        rules = []
+    if not isinstance(rules, list) or any(not isinstance(rule, dict) for rule in rules):
+        raise Error('Default event-exporter rules must be a list of mappings')
+    config['rules'] = rules
+    if 'ce.radar' in active:
+        host = all_services['ce-radar']['environment']['IOCCE_CE_HOST'].replace('$$', '$')
+        callback = values.get('IOC_TESTBED__CE_RADAR_CALLBACK_URL') or f'http://{host}:9100/callback'
+        http_destination(callback, 'IOC_TESTBED__CE_RADAR_CALLBACK_URL (or derived IOC_TESTBED__CE_RADAR_HOST)')
+        rule = {'rule': 'type startsWith "topology.session."', 'callback_url': callback}
+        if not any(all(existing.get(key) == value for key, value in rule.items()) for existing in rules):
+            rules.append(rule)
+    content = json.dumps(config, sort_keys=True, separators=(',', ':'), ensure_ascii=True)
+    name = 'event-exporter-' + hashlib.sha256(content.encode()).hexdigest()[:16]
+    model.setdefault('configs', {})[name] = {'name': PROJECT + '_' + name, 'content': content.replace('$', '$$')}
+    exporter['volumes'] = [mount for mount in exporter.get('volumes', []) if mount['target'] != '/config.yaml']
+    if not exporter['volumes']:
+        exporter.pop('volumes')
+    exporter['configs'] = [{'source': name, 'target': '/config.yaml'}]
 
 
 def validate_model(model, *, startup=False):
@@ -557,7 +634,11 @@ def main():
     if sys.version_info < (3, 11):
         raise Error('Python 3.11+ is required; run the testbed through Task and uv')
     mode = sys.argv[1]
-    if mode == 'entry':
+    if mode == 'exporter-source':
+        print(contained('compose/scope/event-exporter/config.yaml', exists=True).read_text(), end='')
+    elif mode == 'exporter-config':
+        print(os.environ['IOC_TESTBED__INTERNAL_EXPORTER_CONFIG'])
+    elif mode == 'entry':
         action = sys.argv[2]
         if action not in ACTIONS:
             raise Error('Unknown action')

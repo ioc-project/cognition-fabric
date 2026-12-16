@@ -86,6 +86,15 @@ tasks:
     env: *testbed_env
     cmds:
     - uv run --no-project --no-config --no-env-file --python 3.11 python scripts/cf-verify-registration.py _api_settings
+  _exporter_config:
+    silent: true
+    vars:
+      _exporter_source:
+        sh: uv run --no-project --no-config --no-env-file --python 3.11 python scripts/testbed.py exporter-source
+    env:
+      IOC_TESTBED__INTERNAL_EXPORTER_CONFIG: '{{fromYaml ._exporter_source | toJson}}'
+    cmds:
+    - uv run --no-project --no-config --no-env-file --python 3.11 python scripts/testbed.py exporter-config
   _runtime:
     silent: true
     dotenv:

@@ -1,0 +1,67 @@
+# Copyright 2026 Cisco Systems, Inc. and its affiliates
+#
+# SPDX-License-Identifier: Apache-2.0
+
+services:
+  ce-radar:
+    networks:
+      default:
+        aliases:
+        - ioc-testbed-ce-radar
+    image: ${IOC_TESTBED__INTERNAL_IMAGE_CE_RADAR}
+    ports:
+    - 127.0.0.1:${IOC_TESTBED__CE_RADAR_HTTP_PORT:-9100}:9100
+    - 127.0.0.1:${IOC_TESTBED__CE_RADAR_GRPC_PORT:-50052}:50052
+    environment:
+      IOCCE_PORT: '9100'
+      IOCCE_GRPC_PORT: '50052'
+      IOCCE_CFN_URL: ${IOC_TESTBED__CFN_URL:-http://ioc-testbed-cfn:9002}
+      IOCCE_SCOPE_API_BASE_URL: ${IOC_TESTBED__SCOPE_API_URL:-http://ioc-testbed-scope-api:8000}
+      IOCCE_CE_HOST: ${IOC_TESTBED__CE_RADAR_HOST:-ioc-testbed-ce-radar}
+      IOCCE_CE_NAME: ${IOC_TESTBED__CE_RADAR_NAME:-ioc-radar}
+      IOCCE_ENABLE_NOTIFICATIONS: 'true'
+      IOCCE_DETECTOR_MODEL: ${IOC_TESTBED__CE_RADAR_LLM_MODEL_NAME:-}
+      OPENAI_API_KEY: ${IOC_TESTBED__CE_RADAR_LLM_GATEWAY_API_KEY:-}
+      OPENAI_BASE_URL: ${IOC_TESTBED__CE_RADAR_LLM_GATEWAY_BASE_URL:-https://api.openai.com/v1}
+    depends_on:
+      cfn:
+        condition: service_healthy
+      scope-api:
+        condition: service_healthy
+    restart: unless-stopped
+    extra_hosts:
+    - host.docker.internal:host-gateway
+    cap_drop:
+    - ALL
+    security_opt:
+    - no-new-privileges:true
+  ce-radar-ui:
+    networks:
+      default:
+        aliases:
+        - ioc-testbed-ce-radar-ui
+    image: ${IOC_TESTBED__INTERNAL_IMAGE_CE_RADAR_UI}
+    ports:
+    - 127.0.0.1:${IOC_TESTBED__CE_RADAR_UI_PORT:-9101}:8080
+    environment:
+      IOCCE_UI_SCOPE_API_URL: ${IOC_TESTBED__CE_RADAR_UI_SCOPE_API_URL:-http://localhost:${IOC_TESTBED__SCOPE_API_PORT:-8081}}
+      IOCCE_UI_MGMT_API_URL: ${IOC_TESTBED__CE_RADAR_UI_MGMT_API_URL:-${IOC_TESTBED__INTERNAL_RADAR_UI_MGMT_API_URL}}
+      IOCCE_UI_CE_NAME: ${IOC_TESTBED__CE_RADAR_NAME:-ioc-radar}
+      IOCCE_UI_STORE_NAMESPACE: ioc.ce.radar
+      IOCCE_UI_POLL_INTERVAL_SECONDS: '10'
+    depends_on:
+      cf-mgmt:
+        condition: service_healthy
+      scope-api:
+        condition: service_healthy
+    healthcheck:
+      test: [CMD, wget, -q, --spider, 'http://127.0.0.1:8080/']
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 5s
+    restart: unless-stopped
+    cap_drop:
+    - ALL
+    security_opt:
+    - no-new-privileges:true

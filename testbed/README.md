@@ -10,9 +10,9 @@ into another repository or used on its own.
 
 The installation includes CF Management, UI and CFN; full SCOPE analytics, UI
 and workers; SCOPE's CF integration API, Cognition Store and event exporter;
-Template and Demo CE overlays; Postgres/AgensGraph/pgvector, RabbitMQ, Neo4j,
-ClickHouse, Redis and OTel. Template is the default CE. Proxy/MAS onboarding,
-SCOPE Lite and RADAR are outside this installation.
+Template, Demo and optional RADAR CE overlays; Postgres/AgensGraph/pgvector, RabbitMQ, Neo4j,
+ClickHouse, Redis and OTel. Template is the default CE. Proxy/MAS onboarding
+and SCOPE Lite are outside this installation.
 
 SCOPE follows `backend-v1.2.0`: API and worker images use `1.2.0`, the full UI
 uses its separately versioned `1.1.0`, and the CF integration API/exporter use
@@ -307,7 +307,9 @@ and `IOC_TESTBED__CF_UI_BROWSER_API_URL` supply the CF UI and Management API bro
 Links are configured in `components.yaml`. The `scope.ui` browser URL and
 `scope.backend` API URL use `scope.gateway`'s published port (default
 `http://localhost:8083` and `http://localhost:8083/api/v1`). Routed links are
-omitted when their component or gateway is excluded. Additional SCOPE and CE
+omitted when their component or gateway is excluded. Selected RADAR units display
+`ce.radar.api_url` (default `http://localhost:9100`) and `ce.radar-ui.url`
+(default `http://localhost:9101`) in the `ces` section. Additional SCOPE and CE
 interfaces can declare links in the same catalogue. Links omit embedded
 credentials, query strings and fragments.
 
@@ -328,7 +330,8 @@ Status displays `Registered`, the CFN name, and a `ces` list with each CE's
 `name`, `version`, `status` and `enabled` flag. These are API-reported observations,
 not proof of recent communication or an end-to-end data flow. No age threshold
 or automatic probe retry is applied. Each selected managed CE must have exactly
-one enabled, online version with its configured `CE_NAME`; missing, offline,
+one enabled, online version with its configured name (`CE_NAME` for Template/Demo,
+`IOCCE_CE_NAME` for RADAR); missing, offline,
 disabled or ambiguous registration makes status fail. Other registered CEs and
 disabled historical versions remain visible as information, without probing
 excluded components. With no selected CEs, an empty list is valid. API access errors
@@ -366,6 +369,7 @@ uses the same color controls, and is parseable YAML when color is disabled.
 
 ```sh
 task up IOC_TESTBED__CES=template,demo
+task up IOC_TESTBED__CES=template,radar
 task config IOC_TESTBED__CES=demo
 task config IOC_TESTBED__CES=
 task up IOC_TESTBED__EXCLUDE=cf.cfn
@@ -373,10 +377,11 @@ task config IOC_TESTBED__CES=template,demo IOC_TESTBED__EXCLUDE=scope.ingestion,
 task pull IOC_TESTBED__CFN_TAG=2026-12-14-5bc422a
 ```
 
-`IOC_TESTBED__CES` accepts `template`, `demo`, a comma-separated combination or an explicit
+`IOC_TESTBED__CES` accepts `template`, `demo`, `radar`, a comma-separated combination or an explicit
 empty value. `IOC_TESTBED__EXCLUDE` accepts comma-separated groups `cf`, `scope`, or units
 `cf.mgmt`, `cf.cfn`, `cf.ui`, the daemon unit IDs in the SCOPE table above, and
-`ce.template`, `ce.demo`. Initialization jobs cannot be excluded individually. Shared infrastructure is
+`ce.template`, `ce.demo`, `ce.radar`, `ce.radar-ui`. RADAR's UI follows the `radar`
+selector; `radar-ui` is not a CES value. Initialization jobs cannot be excluded individually. Shared infrastructure is
 always managed. Unknown IDs
 fail before mutations. Excluded services are removed from the selected Compose
 model and cannot be started through dependencies. Their endpoint configuration
@@ -407,6 +412,115 @@ Each entry in `versions.yaml` names its repository, tag and two override variabl
 An empty override uses the default. A full reference wins over its tag override.
 Jobs reuse their parent's artifact entry. For example `IOC_TESTBED__CFN_IMAGE` replaces only
 the CFN image; `IOC_TESTBED__SCOPE_API_TAG` replaces only the SCOPE API tag.
+
+## Optional RADAR detection
+
+Complete the setup above first. Template remains the default CASA enforcement CE.
+RADAR registers as `DETECTIVE`: SCOPE session callbacks trigger its investigation,
+and it reads session data and writes findings through the CF-specific SCOPE API.
+CFN `GetDisposition` selects CASA engines, so RADAR's detector findings do not
+block a request through that flow. Its gRPC Evaluate response is a fixed upstream
+stub, not a detector verdict. Selecting only `radar` is detection-only; keep
+`template,radar` for enforcement and detection together.
+
+Uncomment and configure the RADAR model/key entries in `.env.example` when copying
+it, or add them to your existing testbed `.env`:
+
+```dotenv
+IOC_TESTBED__CES=template,radar
+IOC_TESTBED__CE_RADAR_LLM_MODEL_NAME=<generation-model>
+IOC_TESTBED__CE_RADAR_LLM_GATEWAY_API_KEY=<provider-key>
+# Optional; empty selects https://api.openai.com/v1.
+IOC_TESTBED__CE_RADAR_LLM_GATEWAY_BASE_URL=https://<provider-host>/v1
+```
+
+These are independent of SCOPE's model settings; the same provider values may be
+set explicitly. No root or unprefixed provider variables are inherited. A local
+unauthenticated provider may use `unused` as its nonempty API key. Model/key are
+required only when `ce.radar` is managed. Backend and UI pins/overrides are
+`IOC_TESTBED__CE_RADAR_TAG`/`IOC_TESTBED__CE_RADAR_IMAGE` and
+`IOC_TESTBED__CE_RADAR_UI_TAG`/`IOC_TESTBED__CE_RADAR_UI_IMAGE`.
+The [pinned integration sources](compose/ces/radar/UPSTREAM.md) describe their
+separate versions and native interfaces.
+
+```sh
+task check
+task up
+task status
+```
+
+When using selectors on the command line instead, repeat them on each command.
+Status checks both managed registrations by their configured names and displays
+the RADAR API/UI URLs using their published ports. The backend image's `/health`
+probe and the UI's HTTP probe establish liveness, not successful detection or
+browser API access. RADAR can report an unknown SCOPE state until it checks a
+session. Its registration retries are upstream defaults: an initial attempt,
+then up to ten retries at thirty-second intervals. Useful detection requires a
+real CFN-issued identity; the testbed does not configure a fallback CE ID.
+
+The default editable `compose/scope/event-exporter/config.yaml` remains the base
+configuration. The renderer preserves its fields/rules and adds this rule when
+RADAR is selected, deduplicating an identical filter/destination pair:
+
+```yaml
+rules:
+- rule: 'type startsWith "topology.session."'
+  callback_url: http://ioc-testbed-ce-radar:9100/callback
+```
+
+An inline Compose config with a content-derived name makes `task up` recreate the
+exporter when the resulting rules change. No generated rule file is written into
+the folder. Deselecting RADAR removes the generated rule, preserving rules you
+authored in the base file. An empty `IOC_TESTBED__SCOPE_EVENT_EXPORTER_CONFIG_FILE`
+uses that base. A nonempty override names a contained custom file, mounted unchanged;
+add the RADAR rule there yourself. After editing a custom file, restart only the
+project exporter so it rereads the file:
+
+```sh
+exporter_id=$(docker ps -q --filter label=com.docker.compose.project=ioc-testbed --filter label=com.docker.compose.service=event-exporter)
+docker restart "$exporter_id"
+```
+
+The rule sends **all** session lifecycle events seen by this SCOPE exporter to
+RADAR, independently of CF MAS associations, and can cause model calls for those
+sessions. Checks and health do not invoke the model. RADAR keeps session tracking
+in memory; enabling or restarting it does not automatically replay old sessions.
+Send fresh supported Observe telemetry through the collector to exercise detection.
+Inspect RADAR logs and its `ioc.ce.radar.output` Cognition Store entries through
+SCOPE APIs; a first output need not have an entry in `.history`.
+
+The UI container is exposed on <http://localhost:9101> by default. Its browser
+calls SCOPE's integration API (default `http://localhost:8081`) and Management
+(default `http://localhost:9000/api`) directly. Management's browser override
+`IOC_TESTBED__CF_UI_BROWSER_API_URL` is inherited with `/api` appended; trailing
+slashes are normalized. Override the RADAR UI destinations independently with
+`IOC_TESTBED__CE_RADAR_UI_SCOPE_API_URL` and `IOC_TESTBED__CE_RADAR_UI_MGMT_API_URL`.
+No credentials are embedded in the UI. A protected Management API unsupported by
+the published UI cannot be used by adding browser secrets or disabling API auth.
+RADAR callback and browser API URL overrides must be HTTP(S), without embedded
+credentials, query strings or fragments.
+Browser access also requires API CORS permission for the UI origin; SCOPE API
+browser compatibility must be verified on the configured installation before
+claiming a working dashboard. HTTP readiness alone does not establish this.
+
+UI 0.1.0 expects one registered CE with the configured name and at most one MAS
+associated with it. With zero associations its application list is empty; multiple
+associations are unsupported. For an existing MAS, use Management's public
+`GET /api/cognition-engines` to find the RADAR CE ID, then
+`POST /api/workspaces/{workspace_id}/multi-agentic-systems/{mas_id}/cognition-engines`
+with `{"ce_id":"<radar-ce-id>"}`. This adds the association without replacing
+other CE assignments. Inspect the resulting association and fresh outputs before
+opening the dashboard; the testbed does not create a MAS or change associations.
+
+`IOC_TESTBED__EXCLUDE=ce.radar` leaves the UI and callback configured for an external
+detector replacement. Use `IOC_TESTBED__CE_RADAR_HOST` for its advertised reachable
+host, and `IOC_TESTBED__CE_RADAR_CALLBACK_URL` if the exporter needs a separate
+HTTP(S) callback destination. The fixed detector listen ports are 9100/50052;
+host-run replacements and CFN must agree on reachable addresses and ports.
+Excluding only `ce.radar-ui` retains the detector. Both exclusions mean external
+replacement: without a supported external probe, health shows `Not probed` and
+remains incomplete, while status shows informational `Excluded`. Deselect `radar`
+to omit both units and the generated callback instead.
 
 ## Telemetry and analytics
 
@@ -460,6 +574,8 @@ the namespaced aliases. Selectors use the stable unit IDs, for example
 | `infra.otel` | 4317 gRPC, 4318 HTTP | `IOC_TESTBED__OTEL_COLLECTOR_GRPC_PORT`, `IOC_TESTBED__OTEL_COLLECTOR_HTTP_PORT` |
 | `ce.template` | 50051 gRPC, 8080 notifications, 8082 health | `IOC_TESTBED__CE_TEMPLATE_GRPC_PORT`, `IOC_TESTBED__CE_TEMPLATE_NOTIFICATION_PORT`, `IOC_TESTBED__CE_TEMPLATE_HEALTH_PORT` |
 | `ce.demo` | 18001 gRPC, 18000 HTTP | `IOC_TESTBED__CE_DEMO_GRPC_PORT`, `IOC_TESTBED__CE_DEMO_HTTP_PORT` |
+| `ce.radar` | 9100 HTTP, 50052 gRPC | `IOC_TESTBED__CE_RADAR_HTTP_PORT`, `IOC_TESTBED__CE_RADAR_GRPC_PORT` |
+| `ce.radar-ui` | 9101 → 8080 | `IOC_TESTBED__CE_RADAR_UI_PORT` |
 
 Changing a host publication does not change internal or advertised endpoints.
 When moving the UI/API host ports, also set `IOC_TESTBED__CF_UI_BROWSER_API_URL` and `IOC_TESTBED__CF_UI_AUTH_URL`.
@@ -497,10 +613,12 @@ The following settings can be added to `.env` or passed as Task assignments:
 | `IOC_TESTBED__SCOPE_NEO4J_HOST`, `IOC_TESTBED__SCOPE_NEO4J_INTERNAL_BOLT_PORT`, `IOC_TESTBED__SCOPE_NEO4J_DATABASE` | `ioc-testbed-neo4j`, `7687`, `neo4j`, API/worker; username is `neo4j` |
 | `IOC_TESTBED__SCOPE_NEO4J_URI` | `bolt://ioc-testbed-neo4j:7687`, worker; change alongside host/port |
 | `IOC_TESTBED__SCOPE_EVENT_EXPORTER_ENDPOINT` | `http://ioc-testbed-event-exporter:4417`, collector |
-| `IOC_TESTBED__SCOPE_EVENT_EXPORTER_CONFIG_FILE` | `./compose/scope/event-exporter/config.yaml`, event filters and callback URLs |
+| `IOC_TESTBED__SCOPE_EVENT_EXPORTER_CONFIG_FILE` | Unset/empty: editable base `./compose/scope/event-exporter/config.yaml`, rendered inline with the generated RADAR rule when selected. Nonempty: contained custom file mounted unchanged; add the RADAR rule yourself. See [RADAR detection](#optional-radar-detection). |
 | `IOC_TESTBED__CE_TEMPLATE_HOST`, `IOC_TESTBED__CE_TEMPLATE_NAME`, `IOC_TESTBED__CE_TEMPLATE_DECISION` | `ioc-testbed-ce-template`, `template-ce`, `allow`; advertised host for all Template interfaces |
 | `IOC_TESTBED__CE_DEMO_GRPC_ADDRESS`, `IOC_TESTBED__CE_DEMO_HEALTH_URL`, `IOC_TESTBED__CE_DEMO_NOTIFICATION_URL` | `ioc-testbed-ce-demo:18001`, `http://ioc-testbed-ce-demo:18000`, same HTTP base; advertised addresses |
 | `IOC_TESTBED__CE_DEMO_NAME`, `IOC_TESTBED__CE_DEMO_CONFIG_FILE` | `demo-ce`, included example policy path |
+| `IOC_TESTBED__CE_RADAR_NAME`, `IOC_TESTBED__CE_RADAR_HOST` | `ioc-radar`, `ioc-testbed-ce-radar`; native registration identity/host |
+| `IOC_TESTBED__CE_RADAR_CALLBACK_URL` | Derived `http://<RADAR advertised host>:9100/callback`; exporter destination override |
 | `IOC_TESTBED__CF_MGMT_LOG_LEVEL` | `INFO`, CF Management logging |
 | `IOC_TESTBED__CFN_LOG_LEVEL` | `INFO`, CFN logging |
 | `IOC_TESTBED__CE_DEMO_LOG_LEVEL` | `INFO`, Demo CE logging |

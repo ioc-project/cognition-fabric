@@ -88,6 +88,16 @@ def run_checks(tb, catalogue, versions):
         with check_item('Configuration validation (public fixtures)'):
             from configuration_checks import run_checks as configuration_checks
             configuration_checks(tb, catalogue, versions, fixtures, require)
+        from radar_checks import selection_and_configuration, exporter_rules, registration_status
+        radar_fixtures = {**fixtures, 'IOC_TESTBED__CES': 'template,radar',
+                          'IOC_TESTBED__CE_RADAR_LLM_MODEL_NAME': 'public-radar-model',
+                          'IOC_TESTBED__CE_RADAR_LLM_GATEWAY_API_KEY': 'public-radar-key'}
+        with check_item('RADAR selection, provider isolation, ports and UI'):
+            selection_and_configuration(tb, catalogue, versions, radar_fixtures, require)
+        with check_item('RADAR exporter rules, custom files and config reload'):
+            exporter_rules(tb, catalogue, versions, radar_fixtures, require)
+        with check_item('Mixed CASA/DETECTIVE registration and status URLs'):
+            registration_status(tb, catalogue, versions, radar_fixtures, require)
         for excluded in ['cf.cfn', 'cf', 'scope', 'scope.ingestion', 'cf.cfn,scope.api,ce.template']:
             with check_item(f'Exclusion: {excluded}'):
                 model, selected, external, deferred = tb.render(catalogue, versions, {**fixtures, 'IOC_TESTBED__EXCLUDE': excluded})
@@ -339,10 +349,42 @@ def relocation(tb, catalogue, versions, env):
         require(result.returncode == 0 and json.loads(result.stdout)['token'] == 'public-token$literal',
                 'Registration API token did not use native testbed-only dotenv loading')
 
+        base = target / 'compose/scope/event-exporter/config.yaml'
+        base.write_text(header + 'other: retained\nrules:\n  - rule: \'type startsWith "other."\'\n'
+                        '    callback_url: http://other/callback\n')
+        for shell, cli, expected in [(None, None, 'http://dotenv/callback'),
+                ('http://shell/callback', None, 'http://shell/callback'),
+                ('http://shell/callback', 'http://task/with$dollar', 'http://task/with$dollar')]:
+            (target / '.env').write_text('IOC_TESTBED__CES=template,radar\n'
+                'IOC_TESTBED__CE_RADAR_CALLBACK_URL=http://dotenv/callback\n'
+                "IOC_TESTBED__CE_RADAR_LLM_GATEWAY_API_KEY='public$literal'\n")
+            child_env = {**env, 'OPENAI_API_KEY': 'foreign-provider-key', 'IOCCE_DETECTOR_MODEL': 'foreign-model'}
+            if shell is not None:
+                child_env['IOC_TESTBED__CE_RADAR_CALLBACK_URL'] = shell
+            args = ['task', '--dir', str(target), 'config']
+            if cli is not None:
+                args.append('IOC_TESTBED__CE_RADAR_CALLBACK_URL=' + cli)
+            result = subprocess.run(args, env=child_env, text=True, capture_output=True)
+            require(result.returncode == 0, 'Relocated RADAR Task render failed')
+            model = json.loads(result.stdout)
+            from radar_checks import exporter_config
+            config = exporter_config(model)[1]
+            require(config['other'] == 'retained' and len(config['rules']) == 2
+                    and config['rules'][-1]['callback_url'] == expected, 'Native base YAML parsing or callback precedence')
+            require(model['services']['ce-radar']['environment']['OPENAI_API_KEY'] == 'public$$literal'
+                    and model['services']['ce-radar']['environment']['IOCCE_DETECTOR_MODEL'] == '',
+                    'Relocated RADAR dotenv dollar value or provider isolation')
+            require({'ce-template', 'ce-radar', 'ce-radar-ui'} <= model['services'].keys(), 'Relocated RADAR bundle missing')
+        base.write_text(header + 'rules: [\nPRIVATE_SENTINEL\n')
+        result = subprocess.run(['task', '--dir', str(target), 'config'], env=env, text=True, capture_output=True)
+        require(result.returncode != 0 and 'compose/scope/event-exporter/config.yaml' in result.stderr
+                and 'PRIVATE_SENTINEL' not in result.stderr, 'Malformed exporter YAML lacks a safe file diagnostic')
+        base.write_text(header + 'rules: []\n')
+        (target / '.env').write_text('')
         result = subprocess.run(['uv', 'run', '--no-project', '--no-config', '--no-env-file',
                                  '--python', '3.11', 'python', 'scripts/cf-verify-registration.py'], cwd=target,
                                 env={**env, 'IOC_TESTBED__CES': 'demo'}, text=True, capture_output=True)
-        require(result.returncode != 0 and 'requires IOC_TESTBED__CES=template' in result.stderr
+        require(result.returncode != 0 and 'requires Template in IOC_TESTBED__CES' in result.stderr
                 and 'Traceback' not in result.stderr, 'Template verifier should explain an unselected Template')
 
 

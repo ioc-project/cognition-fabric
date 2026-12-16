@@ -38,6 +38,16 @@ images:
     tag: 2026-12-14-5bc422a
     tag_variable: IOC_TESTBED__CE_DEMO_TAG
     image_variable: IOC_TESTBED__CE_DEMO_IMAGE
+  ce-radar:
+    repository: ghcr.io/ioc-project/container-images/ce-radar
+    tag: 1.0.0
+    tag_variable: IOC_TESTBED__CE_RADAR_TAG
+    image_variable: IOC_TESTBED__CE_RADAR_IMAGE
+  ce-radar-ui:
+    repository: ghcr.io/ioc-project/container-images/ce-radar-ui
+    tag: 0.1.0
+    tag_variable: IOC_TESTBED__CE_RADAR_UI_TAG
+    image_variable: IOC_TESTBED__CE_RADAR_UI_IMAGE
   rabbitmq:
     repository: rabbitmq
     tag: 3.13.7-management
