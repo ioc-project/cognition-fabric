@@ -1,0 +1,1 @@
+../../../scripts/init-multi-db.sh

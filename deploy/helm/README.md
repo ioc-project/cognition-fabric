@@ -22,14 +22,29 @@ deploy/helm/
   README.md                  # operator guide (this file)
   cognition-fabric/          # parent chart (`task helm:up`)
     README.md
-    charts/ioc-scale-db/
     charts/cf-mgmt/
     charts/cfn/
     charts/cf-ui/
+  ioc-scale-db/              # its own chart; the parent packs this local copy
   template-ce/               # sample CE; not part of helm:up
     README.md
   ci/                        # lint/template fixtures (not packaged)
 ```
+
+`ioc-scale-db/` is its own chart, released separately, and `cognition-fabric`
+depends on it through `file://../ioc-scale-db` at an exact version (keep it equal
+to `ioc-scale-db`'s `version`). `task helm:lint` and `task helm:up` run
+`task helm:deps` (`helm dependency update deploy/helm/cognition-fabric`), which
+packs the local chart into the git-ignored `charts/ioc-scale-db-<version>.tgz`
+without network access. `task helm:db:up` installs `ioc-scale-db` on its own from
+the same source directory. The other three subcharts stay unpacked in
+`cognition-fabric/charts/` with an empty `repository:`.
+
+The two files in `ioc-scale-db/files/` are symlinks to `deploy/scripts/`, which
+Compose also mounts. Edit the scripts, not the links. `helm package` inlines
+them, so published charts contain real files. On Windows, clone with
+`git config core.symlinks true` (and symlink permission), or the links check
+out as plain text files and the chart breaks.
 
 `task helm:up` installs the parent chart as one release in
 `${HELM_NAMESPACE:-default}`. Per-chart tasks (`helm:db:up`, `helm:mgmt:up`,
@@ -301,7 +316,18 @@ task helm:lint
 
 That runs `helm lint` on each subchart, the parent chart, and standalone
 `template-ce`, using fixture values in `deploy/helm/ci/` (outside the
-charts so they are not packaged). CI job `helm` in
-`.github/workflows/ci.yaml` runs the same lints plus `helm template` and
-fail-closed checks (Helm 3.18.4). It does not stand up a cluster or pull
-images.
+charts so they are not packaged). The `Release Helm charts` workflow
+(`.github/workflows/release-helm-charts.yaml`) runs the same lints on every PR
+that touches `deploy/helm/`, plus `helm template`, fail-closed checks without
+required values, and packaging (Helm 3.18.4). It is not part of the `ci.yaml`
+gate. It does not stand up a cluster or pull images.
+
+## Releases
+
+A `helm/cognition-fabric/vX.Y.Z`, `helm/ioc-scale-db/vX.Y.Z` or
+`helm/template-ce/vX.Y.Z` tag publishes that chart to
+`oci://ghcr.io/ioc-project/charts`. The charts are versioned independently:
+bump `version` in the chart's `Chart.yaml` first. The parent embeds the local
+`ioc-scale-db` chart, and its release requires the matching
+`helm/ioc-scale-db/vX.Y.Z` tag to exist. See
+[Helm chart releases](../../docs/releases.md#helm-chart-releases).

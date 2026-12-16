@@ -19,9 +19,11 @@ or observed code, surface the conflict instead of silently following the note.
 - [CI image build boundaries](ci-image-builds.md) — component-specific emulation,
   typed image-job opt-out and manual publishing of images for both architectures.
 - [Helm chart packaging](helm-charts.md) — parent chart at `deploy/helm/cognition-fabric/`
-  with unpacked subcharts (`ioc-scale-db`, `cf-mgmt`, `cfn`, `cf-ui`),
-  standalone `deploy/helm/template-ce/`, `task helm:up` as one release,
-  per-component `task helm:*:up` for hybrid installs, and Secret vs ConfigMap.
+  with unpacked subcharts (`cf-mgmt`, `cfn`, `cf-ui`) and the `ioc-scale-db`
+  chart (`deploy/helm/ioc-scale-db/`) as a registry dependency, standalone
+  `deploy/helm/template-ce/`, per-chart `helm/<chart>/vX.Y.Z` release tags,
+  `task helm:up` as one release, per-component `task helm:*:up` for hybrid
+  installs, and Secret vs ConfigMap.
 - [CE evaluation response](ce-evaluation-response.md) — legacy binary compatibility,
   independent fixtures and bounded CE-specific audit JSON.
 - [CFN disposition audit semantics](disposition-audit.md) — producer identity,

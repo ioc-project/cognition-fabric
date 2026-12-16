@@ -3,8 +3,13 @@
 **Scope:** Cognition Fabric Helm charts under `deploy/helm/`.
 
 **Guidance:** Keep one parent chart at `deploy/helm/cognition-fabric/` with
-application charts as unpacked subcharts in `charts/` (`ioc-scale-db`,
-`cf-mgmt`, `cfn`, `cf-ui`). Do not gitignore `charts/`. Do not add helper
+application charts as unpacked subcharts in `charts/` (`cf-mgmt`, `cfn`,
+`cf-ui`; empty `repository:` in `Chart.yaml`). `ioc-scale-db` is published on
+its own and lives at `deploy/helm/ioc-scale-db/`; the parent depends on it as
+`file://../ioc-scale-db`, which `helm dependency update` packs locally with no
+network (`task helm:deps`, run by `helm:lint` and `helm:up`).
+Do not gitignore `charts/` (the unpacked subcharts live there), but `charts/*.tgz`
+and `Chart.lock` are ignored. Do not add helper
 shell scripts for lint/install; `task helm:lint` and `task helm:*:up` invoke
 Helm directly. Local install is one release (`task helm:up` of
 `cognition-fabric/`). Enable `cfn.mgmt.waitForReady` on that chart so an
@@ -32,9 +37,11 @@ Secret, not a ConfigMap. Call Helm `required` in templates, not in
 breaks source-run Management). Do not pin a container `platform` on the DB
 chart. Omit empty `storageClassName`. DB `podSecurityContext.fsGroup` is
 999; leave the image entrypoint as root. Mount `02-init-multi-db.sh` with
-`subPath`. Keep `deploy/scripts/{init-multi-db,ensure-databases}.sh` byte-
-identical to `deploy/helm/cognition-fabric/charts/ioc-scale-db/files/`;
-`task helm:lint` and CI `diff -q` them. cf-mgmt has no initContainer. cfn
+`subPath`. `deploy/helm/ioc-scale-db/files/` holds
+symlinks to `deploy/scripts/{init-multi-db,ensure-databases}.sh`, which are
+the only copies (Helm follows them and `helm package` inlines them); edit
+the scripts, never the links. `task helm:lint` and CI `test -L` the links
+so a plain-file copy cannot return. cf-mgmt has no initContainer. cfn
 adds `wait-for-mgmt` only when `mgmt.waitForReady` is true (`helm:up`).
 StatefulSet Ready is `pg_isready` only and does **not** prove `cfn_mgmt` /
 `cfn_audit` exist. On a fresh volume the init script creates them before
@@ -69,7 +76,10 @@ host-gateway `health_url` from an in-cluster CFN pod (kind:
 unwired Compose `CFN_POSTGRES_*` env vars.
 
 **Why:** Compose already lives in `deploy/` ([ADR 0004](../decisions/0004-include-deployment-in-monorepo.md)).
-Unpacked subcharts avoid `helm dependency build` and packed `.tgz` files.
+The application subcharts (`cf-mgmt`, `cfn`, `cf-ui`) stay unpacked so they
+need no `helm dependency build` and no packed `.tgz`. `ioc-scale-db` is the
+exception: it is released as its own chart, and the parent packs the local copy
+(`helm dependency update`) into the git-ignored `charts/*.tgz`.
 Empty default URLs must fail closed so the browser never receives in-cluster DNS.
 `GET /api/config` `apiBaseUrl` is sourced only from
 `NEXT_PUBLIC_CFN_UI_API_BASE_URL`; do not fall back to `CFN_UI_API_BASE_URL`.
@@ -79,9 +89,27 @@ would inline it and ignore Helm `mgmt.publicUrl`. That split is documented
 in `cf-ui/README.md`.
 Per-chart tasks keep `--set-string` from one task from wiping another.
 
-**Evidence:** Issues #175–#178, PR #204, `deploy/helm/README.md`,
+Release the parent, `ioc-scale-db` and `template-ce` charts to
+`oci://ghcr.io/ioc-project/charts`, each from its own
+`helm/<chart>/vX.Y.Z` tag (`.github/workflows/release-helm-charts.yaml`).
+They are versioned independently, and the tag version must equal that
+chart's `Chart.yaml` `version` because `helm push` overwrites an existing
+version. The parent's dependency `version` is exact and must equal
+`ioc-scale-db`'s `version`. To ship a new database chart, bump `ioc-scale-db`,
+release it, then bump the parent's dependency `version` and release the
+parent. The parent's release fails unless the tag
+`helm/ioc-scale-db/v<dependency version>` exists; it does not compare the
+contents with that tag. Keep the other subcharts' `repository:` empty: a
+`file://charts/<name>` repository makes `helm dependency update` repackage them
+as `.tgz` beside the unpacked directories and the package then holds each
+twice. Do not push `cf-mgmt`, `cfn` or `cf-ui` separately.
+
+**Evidence:** Issues #175–#178 and #206, PR #204, `deploy/helm/README.md`,
 `cf-ui/README.md`, `cf-ui/app/api/config/route.ts`, `task helm:up`, and
 `task cluster:up`.
 
-**Revisit when:** charts are published to OCI, restricted PodSecurity blocks
-the DB root entrypoint, or Demo CE / Enforcement join the cluster.
+**Revisit when:** `cf-mgmt`, `cfn` or `cf-ui` needs its own published version
+(as `ioc-scale-db` has), a parent release embeds an `ioc-scale-db` that differs
+from its tag (the check only tests that the tag exists), restricted
+PodSecurity blocks the DB root entrypoint, or Demo CE / Enforcement join the
+cluster.

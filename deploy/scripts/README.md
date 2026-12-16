@@ -2,16 +2,18 @@
 
 [`init-multi-db.sh`](init-multi-db.sh) runs automatically on the first init of
 `ioc-scale-db` and creates the `cfn_mgmt`, `cognition_store`, and `cfn_audit`
-databases. It is idempotent (safe if those databases already exist). Keep it
-byte-identical to
-[`../helm/cognition-fabric/charts/ioc-scale-db/files/init-multi-db.sh`](../helm/cognition-fabric/charts/ioc-scale-db/files/init-multi-db.sh);
-`task helm:lint` diffs them.
+databases. It is idempotent (safe if those databases already exist). The Helm
+chart reads it through the symlink
+[`../helm/ioc-scale-db/files/init-multi-db.sh`](../helm/ioc-scale-db/files/init-multi-db.sh);
+edit it here only.
 
 [`ensure-databases.sh`](ensure-databases.sh) runs as one-shot service
 `ioc-scale-db-init` on every `docker compose --env-file ../.env up`, ensuring those same databases
-exist even when reusing an existing Postgres volume. Keep it byte-identical to
-[`../helm/cognition-fabric/charts/ioc-scale-db/files/ensure-databases.sh`](../helm/cognition-fabric/charts/ioc-scale-db/files/ensure-databases.sh);
-`task helm:lint` diffs both scripts.
+exist even when reusing an existing Postgres volume. The Helm chart reads it
+through the symlink
+[`../helm/ioc-scale-db/files/ensure-databases.sh`](../helm/ioc-scale-db/files/ensure-databases.sh);
+edit it here only. `helm package` inlines both, so published charts contain the
+script contents rather than links.
 
 The rest of this page is the end-to-end run: app → ClickHouse → RabbitMQ →
 Neo4j.

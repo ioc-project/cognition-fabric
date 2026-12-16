@@ -65,6 +65,65 @@ publishing; manual CI dispatches publish `ci-<first-seven-commit-characters>`
 tags as described below.
 Package visibility is set manually in GitHub; these workflows do not change it.
 
+## Helm chart releases
+
+The `cognition-fabric` parent chart (which embeds the `ioc-scale-db`, `cf-mgmt`,
+`cfn` and `cf-ui` subcharts), the `ioc-scale-db` chart and the standalone
+`template-ce` chart are released as OCI
+artifacts, each with its own version, separately from the component image tags
+above. Chart versions do not track image tags, which the chart values select
+separately.
+
+| Chart | Git tag | OCI reference |
+| --- | --- | --- |
+| Parent chart | `helm/cognition-fabric/vX.Y.Z[-prerelease]` | `oci://ghcr.io/ioc-project/charts/cognition-fabric` |
+| Database | `helm/ioc-scale-db/vX.Y.Z[-prerelease]` | `oci://ghcr.io/ioc-project/charts/ioc-scale-db` |
+| Template CE | `helm/template-ce/vX.Y.Z[-prerelease]` | `oci://ghcr.io/ioc-project/charts/template-ce` |
+
+To release a chart, bump `version` in its `Chart.yaml`
+(`deploy/helm/cognition-fabric/`, `deploy/helm/ioc-scale-db/` or
+`deploy/helm/template-ce/`) in a PR, merge it, then push the tag for that chart.
+The tag version must equal that chart's `version`; the other charts are
+untouched.
+
+The parent chart's `Chart.yaml` depends on `ioc-scale-db` through
+`file://../ioc-scale-db` at an exact `version`, which must equal the `version` in
+`deploy/helm/ioc-scale-db/Chart.yaml`. `helm dependency update` packs the local
+chart into the parent, so the parent package embeds the `ioc-scale-db` source
+from the same commit. To ship a new database chart in the parent:
+
+1. Bump `ioc-scale-db`'s `version`, merge, and push `helm/ioc-scale-db/vX.Y.Z`.
+2. Bump the `ioc-scale-db` dependency `version` in
+   `deploy/helm/cognition-fabric/Chart.yaml` (and the parent's own `version`),
+   merge, and push `helm/cognition-fabric/vA.B.C`.
+
+The parent's release fails unless the tag `helm/ioc-scale-db/v<dependency
+version>` exists, so a parent never embeds a database chart version that was not
+released on its own. Tagging `ioc-scale-db` has no such requirement.
+
+The [Helm chart release workflow](../.github/workflows/release-helm-charts.yaml)
+runs when such a tag is pushed. It validates the tag against the chart's
+`Chart.yaml`, lints, renders and packages that chart with the CI fixtures, checks
+that it fails without required values, then pushes it with `GITHUB_TOKEN` and
+creates a GitHub release with its `.tgz` attached. Rerunning a failed publish
+reuses an existing release. A tag with a prerelease suffix creates a
+prerelease; no release is marked latest. Pull requests that touch
+`deploy/helm/` and manual dispatches run the same checks on all three charts
+(and the `cf-mgmt`, `cfn` and `cf-ui` subcharts) and never publish, even when
+dispatched against a tag. This is the only Helm check: `ci.yaml` and its
+`ci-summary` gate do not run it, so a chart failure cannot block image builds or
+component releases.
+
+```bash
+helm install cognition-fabric oci://ghcr.io/ioc-project/charts/cognition-fabric \
+  --version 0.1.0 -f my-values.yaml
+```
+
+The charts require values (secrets and URLs); see the
+[Helm README](../deploy/helm/README.md). Package visibility is set manually in
+GitHub, and the Actions access for the `charts/*` packages must allow this
+repository, as for images.
+
 ## Publish branch images manually
 
 The selected branch must include the CI workflow changes that enable manual
