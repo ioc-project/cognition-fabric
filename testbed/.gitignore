@@ -4,6 +4,8 @@
 
 .env
 .env.*
+*.env
+!scripts/empty.env
 !.env.example
 .local/
 private/

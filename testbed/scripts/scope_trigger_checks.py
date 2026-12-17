@@ -29,9 +29,13 @@ if pathlib.Path(sys.argv[0]).name == 'clickhouse-client':
     if query.startswith('SELECT count'): print('1')
     elif query.startswith('SELECT max'): print('2026-01-01 00:00:00.000000000')
     elif query.startswith('SELECT DISTINCT'):
-        session = json.dumps({'session_id': 'public"session\tline\n$literal\\'})
-        print('public\"session\tline\n$literal\\'.encode().hex() + '\t' + json.dumps(session) + '\t2026-01-01 00:00:01.000000000')
-    elif query.startswith('INSERT'): record({'checkpoint': query, 'key': next((a for a in args if a.startswith('--param_key=')), '')})
+        for index, value in enumerate(['public"session\tline\n$literal\\', 'public-second-session'], 1):
+            session = json.dumps({'session_id': value})
+            print(value.encode().hex() + '\t' + json.dumps(session) + '\t2026-01-01 00:00:0' + str(index) + '.000000000')
+    elif query.startswith('INSERT'):
+        # Like ClickHouse INSERT VALUES, consume stdin if the caller leaves it attached.
+        if sys.stdin.read(): sys.exit(27)
+        record({'checkpoint': query, 'key': next((a for a in args if a.startswith('--param_key=')), '')})
 elif pathlib.Path(sys.argv[0]).name == 'wget':
     url = args[-1]
     if urllib.parse.urlsplit(url).username is not None: sys.exit(92)
@@ -74,7 +78,11 @@ elif pathlib.Path(sys.argv[0]).name == 'wget':
             if checkpoints:
                 require(bytes.fromhex(checkpoints[0]['key'].partition('=')[2]).decode() ==
                         'public\"session\tline\n$literal\\', 'Trigger recorded the wrong session key')
-            require(bool(checkpoints) == (mode == 'ok'), 'Trigger advanced a failed batch or lost a successful checkpoint')
+            require(len(checkpoints) == (2 if mode == 'ok' else 0),
+                    'Trigger consumed pending rows or advanced a failed batch')
+            if mode == 'ok':
+                require(bytes.fromhex(checkpoints[1]['key'].partition('=')[2]).decode() == 'public-second-session',
+                        'Trigger lost the second session in a batch')
             require((work / 'trigger-ready').exists() == (mode == 'ok'), 'Trigger readiness did not reflect delivery')
             require('public$' not in result.stdout + result.stderr, 'Trigger leaked broker credentials')
             require(result.returncode == (1 if mode == 'binding-error' else 99), 'Trigger fixture failed before its expected stop')

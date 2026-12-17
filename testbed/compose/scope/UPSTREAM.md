@@ -20,7 +20,7 @@ published images, component DNS aliases and its own namespaced settings.
 | `config/cognitive_failure_config.yaml` | `deploy/docker-compose/config/cognitive_failure_config.yaml` | Verbatim |
 | `config/nginx.conf` | `deploy/docker-compose/config/nginx.conf` | Component DNS aliases |
 | `init/clickhouse.sh` | `deploy/docker-compose/scripts/clickhouse-setup.sh` | Bounded waits and identifier validation |
-| `init/session-end-trigger.sh` | `deploy/docker-compose/scripts/session-end-trigger.sh` | Bounded startup, HTTP authentication headers, JSON encoding, readiness, persistent notifications and a delivery ledger |
+| `init/session-end-trigger.sh` | `deploy/docker-compose/scripts/session-end-trigger.sh` | Bounded startup, HTTP authentication headers, JSON encoding, readiness, persistent notifications, a delivery ledger and query-only stdin isolation |
 
 All upstream paths in the table are relative to the
 [pinned public source](https://github.com/ioc-project/scope/tree/a5eea6b274228c5be51af0c2f94c16d9293608ac).

@@ -3,6 +3,31 @@
 # SPDX-License-Identifier: Apache-2.0
 
 images:
+  proxy-sidecar:
+    repository: ghcr.io/ioc-project/ioc-sidecar
+    tag: 2026-12-03-59399cc
+    tag_variable: IOC_TESTBED__PROXY_SIDECAR_TAG
+    image_variable: IOC_TESTBED__PROXY_SIDECAR_IMAGE
+  proxy-wasm:
+    repository: ghcr.io/ioc-project/ioc-wasm
+    tag: 2026-12-03-59399cc
+    tag_variable: IOC_TESTBED__PROXY_WASM_TAG
+    image_variable: IOC_TESTBED__PROXY_WASM_IMAGE
+  proxy-operator:
+    repository: ghcr.io/ioc-project/ioc-operator-docker
+    tag: 2026-12-03-59399cc
+    tag_variable: IOC_TESTBED__PROXY_OPERATOR_TAG
+    image_variable: IOC_TESTBED__PROXY_OPERATOR_IMAGE
+  proxy-mcp-guard:
+    repository: ghcr.io/ioc-project/ioc-mcp-ingress-guard
+    tag: 2026-12-03-59399cc
+    tag_variable: IOC_TESTBED__PROXY_MCP_GUARD_TAG
+    image_variable: IOC_TESTBED__PROXY_MCP_GUARD_IMAGE
+  proxy-envoy:
+    repository: envoyproxy/envoy
+    tag: contrib-v1.38.0
+    tag_variable: IOC_TESTBED__PROXY_ENVOY_TAG
+    image_variable: IOC_TESTBED__PROXY_ENVOY_IMAGE
   db:
     repository: ghcr.io/ioc-project/ioc-scale-db
     tag: 0.2.0

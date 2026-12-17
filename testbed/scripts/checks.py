@@ -47,6 +47,11 @@ def require(condition, message):
 def run_checks(tb, catalogue, versions):
     with check_item('Standalone uv launcher and contained script paths'):
         python_launcher(tb, catalogue)
+    from mas_checks import configuration as mas_configuration, lifecycle as mas_lifecycle
+    with check_item('MAS native settings, declarative identities and relocation'):
+        mas_configuration(tb, versions, require)
+    with check_item('Concurrent MAS lifecycle and complete SIGINT retirement'):
+        mas_lifecycle(tb, require)
     secret_settings = {key for key in tb.required_settings(catalogue, set(catalogue['units'])) if tb.is_secret_setting(key)}
     fixtures = {key: 'public-' + key.lower() for key in secret_settings}
     expected_secrets = {
@@ -235,7 +240,7 @@ def confirmed_deletion(tb):
 def component_settings(tb, catalogue, versions, fixtures):
     keys = tb.public_keys(catalogue, versions)
     controls = {'IOC_TESTBED__CES', 'IOC_TESTBED__EXCLUDE', 'IOC_TESTBED__UNIT', 'IOC_TESTBED__PLATFORM'}
-    prefixes = ('SCALE_DB_', 'CF_MGMT_', 'CF_UI_', 'CFN_', 'SCOPE_', 'CE_', 'OTEL_COLLECTOR_')
+    prefixes = ('SCALE_DB_', 'CF_MGMT_', 'CF_UI_', 'CFN_', 'SCOPE_', 'CE_', 'OTEL_COLLECTOR_', 'PROXY_')
     require(all(key.startswith('IOC_TESTBED__') and not key.startswith('IOC_TESTBED__IOC_') for key in keys),
             'Every testbed setting must use its namespace without repeating IOC')
     require(all(key in controls or key.removeprefix('IOC_TESTBED__').startswith(prefixes) for key in keys),
@@ -448,8 +453,22 @@ def readiness_and_replacement(tb, catalogue):
     job_done = container('scope.clickhouse-init', {'Status': 'exited', 'ExitCode': 0})
     selected = {'infra.rabbitmq', 'scope.clickhouse-init'}
     with mock.patch.object(tb, 'project_containers', side_effect=[[daemon, job_running], [daemon, job_done]]), \
-            mock.patch.object(tb.time, 'sleep'), contextlib.redirect_stdout(io.StringIO()):
+            mock.patch.object(tb.time, 'sleep'), contextlib.redirect_stdout(io.StringIO()) as progress:
         tb.wait_ready(catalogue, selected, timeout=1)
+    require('scope.clickhouse-init (running)' in progress.getvalue() and
+            'infra.rabbitmq' not in progress.getvalue(), 'Readiness progress must name only pending units')
+    restarting = container('scope.session-end-trigger', {'Status': 'restarting', 'ExitCode': 27})
+    with mock.patch.object(tb, 'project_containers', return_value=[restarting]), \
+            mock.patch.object(tb.time, 'monotonic', side_effect=[0, 0, 0, 14, 14, 15, 15, 240]), \
+            mock.patch.object(tb.time, 'sleep'), contextlib.redirect_stdout(io.StringIO()) as progress:
+        try:
+            tb.wait_ready(catalogue, {'scope.session-end-trigger'})
+        except tb.Error as error:
+            require('Readiness timed out: scope.session-end-trigger' in str(error), 'Readiness deadline changed')
+        else:
+            raise AssertionError('Restarting service passed readiness')
+    require(progress.getvalue().count('Waiting for readiness:') == 2 and 'last exit 27' in progress.getvalue(),
+            'Readiness must report restart exits and repeat only at the progress interval')
     for state, expected in [({'Status': 'exited', 'ExitCode': 0}, 'infra.rabbitmq failed readiness'),
                             ({'Status': 'running', 'Health': {'Status': 'starting'}}, 'Readiness timed out: infra.rabbitmq')]:
         with mock.patch.object(tb, 'project_containers', return_value=[container('infra.rabbitmq', state)]):

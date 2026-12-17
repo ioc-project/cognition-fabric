@@ -11,8 +11,11 @@ into another repository or used on its own.
 The installation includes CF Management, UI and CFN; full SCOPE analytics, UI
 and workers; SCOPE's CF integration API, Cognition Store and event exporter;
 Template, Demo and optional RADAR CE overlays; Postgres/AgensGraph/pgvector, RabbitMQ, Neo4j,
-ClickHouse, Redis and OTel. Template is the default CE. Proxy/MAS onboarding
-and SCOPE Lite are outside this installation.
+ClickHouse, Redis and OTel. Template is the default CE. Optional
+[independent MAS examples](samples/mas/README.md) provide a published NOA A2A
+application with its own native configuration, canonical identity mapping and
+Proxy installation. Platform tasks run independently of those apps. SCOPE Lite
+is outside this installation.
 
 SCOPE follows `backend-v1.2.0`: API and worker images use `1.2.0`, the full UI
 uses its separately versioned `1.1.0`, and the CF integration API/exporter use
@@ -54,7 +57,8 @@ Engine and the Compose plugin, with access to the Docker socket. Task uses uv
 to select Python 3.11, downloading it on first use if needed. No manual Python
 installation, Python packages, virtual environment or source builds are required.
 The uv commands disable project and configuration discovery and dotenv loading;
-Task loads this folder's `.env` with the precedence described below.
+Platform tasks load this folder's `.env` with the precedence described below.
+The optional MAS helpers load only the explicitly selected app's configuration.
 An active compatible Python 3.11 environment may supply the interpreter; uv does
 not install packages into it.
 
@@ -181,6 +185,7 @@ Run commands from this folder:
 | `task check` | Public fixtures, grouped configuration validation, then live checks when the stack is running |
 | `task check:offline` | Public-fixture scans, renders, selection/readiness and relocation checks |
 | `task down` | Remove project containers, retaining volumes and the shared network |
+| `task run:full-mas`, `task mas:status`, `task proxy:logs`, `task mas:down` | Optional [independent MAS helpers](samples/mas/README.md); require the app/instance arguments documented there |
 
 `task check` runs public fixture checks, then validates this folder's effective
 configuration with one **Secret validation** row and one **Mandatory parameters**
@@ -412,6 +417,9 @@ Each entry in `versions.yaml` names its repository, tag and two override variabl
 An empty override uses the default. A full reference wins over its tag override.
 Jobs reuse their parent's artifact entry. For example `IOC_TESTBED__CFN_IMAGE` replaces only
 the CFN image; `IOC_TESTBED__SCOPE_API_TAG` replaces only the SCOPE API tag.
+The `proxy-*` entries are pins for the optional MAS helpers. Their overrides
+belong to the selected MAS instance dotenv or `--set`, as documented in the
+[MAS guide](samples/mas/README.md); platform `.env` and exports do not configure them.
 
 ## Optional RADAR detection
 

@@ -20,9 +20,10 @@ for name in "$DELIVERY_TABLE" "$EXCHANGE_NAME" "$TARGET_QUEUE"; do
     case "$name" in ''|[0-9]*|*[!a-z0-9_]*) echo 'Invalid trigger name' >&2; exit 1;; esac
 done
 ch() {
+    # Queries are supplied as arguments; never consume the polling loop's rows.
     clickhouse-client --host "$CLICKHOUSE_HOST" --port "$CLICKHOUSE_PORT" \
         --user "$CLICKHOUSE_USER" --password "$CLICKHOUSE_PASSWORD" \
-        --database "$CLICKHOUSE_DATABASE" --connect_timeout 3 --receive_timeout 10 --send_timeout 10 "$@"
+        --database "$CLICKHOUSE_DATABASE" --connect_timeout 3 --receive_timeout 10 --send_timeout 10 "$@" </dev/null
 }
 attempt=0
 until ch --query 'SELECT 1' >/dev/null 2>&1; do

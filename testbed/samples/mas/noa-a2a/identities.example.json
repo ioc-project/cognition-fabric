@@ -1,0 +1,12 @@
+{
+  "workspace": "default",
+  "mas_id": "<onboarded-mas-uuid>",
+  "workloads": [
+    {"workload_ref": "compose:ioc-testbed-mas-trip-one/service:noa-moderator", "kind": "agent", "agent_id": "moderator"},
+    {"workload_ref": "compose:ioc-testbed-mas-trip-one/service:noa-schedule-agent", "kind": "agent", "agent_id": "schedule_agent"},
+    {"workload_ref": "compose:ioc-testbed-mas-trip-one/service:noa-itinerary-agent", "kind": "agent", "agent_id": "itinerary_agent"},
+    {"workload_ref": "compose:ioc-testbed-mas-trip-one/service:noa-concierge-agent", "kind": "agent", "agent_id": "concierge_agent"},
+    {"workload_ref": "compose:ioc-testbed-mas-trip-one/service:noa-mcp", "kind": "mcp_server", "mcp_server_id": "<onboarded-mcp-server-uuid>"}
+  ],
+  "external_destinations": [{"setting": "AI_GATEWAY_BASE_URL", "agent_id": "noa-llm"}]
+}

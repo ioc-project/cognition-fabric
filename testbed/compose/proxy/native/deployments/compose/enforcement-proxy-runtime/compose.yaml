@@ -1,0 +1,92 @@
+# Copyright (c) 2026 Cisco Systems, Inc. and its affiliates
+# SPDX-License-Identifier: Apache-2.0
+# Modified for the testbed: published images, Envoy and native controller only.
+# Upstream: https://github.com/ioc-project/enforcement-proxy/blob/59399ccec05b5281faf9127a98254435d3f4a120/deployments/compose/enforcement-proxy-runtime/compose.yaml
+
+services:
+  sidecar-installer:
+    profiles:
+    - envoy
+    image: ${SIDECAR_IMAGE:?Use the MAS launcher}
+    pull_policy: never
+    volumes:
+    - sidecar-plugin:/etc/sidecar/plugins
+  traceparent-wasm-installer:
+    profiles:
+    - envoy
+    image: ${TRACEPARENT_WASM_IMAGE:?Use the MAS launcher}
+    pull_policy: never
+    volumes:
+    - traceparent-wasm:/etc/sidecar/wasm
+  envoy:
+    profiles:
+    - envoy
+    image: ${ENVOY_IMAGE:?Use the MAS launcher}
+    restart: on-failure
+    depends_on:
+      sidecar-installer:
+        condition: service_completed_successfully
+      traceparent-wasm-installer:
+        condition: service_completed_successfully
+    environment:
+      CF_ENFORCEMENT_ADDRESS: ${CF_ENFORCEMENT_ADDRESS:?set the external CF address
+        in the local integration env file}
+      LOG_FORMAT: ${LOG_FORMAT:-console}
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+      NO_COLOR: ${NO_COLOR:-}
+      CF_ENFORCEMENT_TIMEOUT: ${CF_ENFORCEMENT_TIMEOUT:-2s}
+      ENFORCEMENT_FAILURE_POSTURE: ${ENFORCEMENT_FAILURE_POSTURE:-fail_closed}
+      CF_ENFORCEMENT_ALLOW_PLAINTEXT: ${CF_ENFORCEMENT_ALLOW_PLAINTEXT:?set explicitly
+        for the configured CF endpoint}
+      MAX_MEDIATED_BODY_BYTES: ${MAX_MEDIATED_BODY_BYTES:?set a positive body limit}
+      AUDIT_CAPTURE_MAX_BYTES: ${AUDIT_CAPTURE_MAX_BYTES:?set a positive audit capture
+        limit}
+      AUDIT_REDACT_PATTERNS: ${AUDIT_REDACT_PATTERNS:?set a non-empty JSON array,
+        or []}
+      AUDIT_QUEUE_CAPACITY: ${AUDIT_QUEUE_CAPACITY:-256}
+      AUDIT_RPC_TIMEOUT: ${AUDIT_RPC_TIMEOUT:-2s}
+    entrypoint:
+    - /usr/local/bin/envoy
+    command:
+    - -c
+    - /etc/envoy/envoy.yaml
+    - --log-level
+    - info
+    healthcheck:
+      test:
+      - CMD
+      - /usr/local/bin/envoy
+      - --mode
+      - validate
+      - -c
+      - /etc/envoy/envoy.yaml
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 30s
+    ports: []
+    volumes:
+    - sidecar-plugin:/etc/sidecar/plugins:ro
+    - traceparent-wasm:/etc/sidecar/wasm:ro
+  operator:
+    image: ${OPERATOR_DOCKER_IMAGE:?Use the MAS launcher}
+    pull_policy: never
+    entrypoint:
+    - /ioc-operator
+    network_mode: none
+    read_only: true
+    cap_drop:
+    - ALL
+    security_opt:
+    - no-new-privileges:true
+    restart: unless-stopped
+    stop_grace_period: 10s
+    environment:
+      DOCKER_CONFIG: /tmp/docker
+    tmpfs:
+    - /tmp:rw,noexec,nosuid,size=16m
+    profiles:
+    - controller
+volumes:
+  sidecar-plugin: {}
+  traceparent-wasm: {}

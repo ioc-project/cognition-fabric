@@ -11,6 +11,43 @@ vars:
   _catalogue:
     sh: cat components.yaml
 tasks:
+  run:full-mas:
+    desc: Launch a MAS from its own app directory and configuration
+    silent: true
+    env: &mas_env
+      IOC_TESTBED__INTERNAL_MAS_ARGUMENTS: '{{toJson .CLI_ARGS_LIST}}'
+      IOC_TESTBED__INTERNAL_MAS_METADATA: '{{fromYaml ._versions | toJson}}'
+      PYTHONDONTWRITEBYTECODE: '1'
+    cmds:
+    - uv run --no-project --no-config --no-env-file --python 3.11 python scripts/mas.py up
+  mas:status:
+    desc: Inspect one MAS instance (-- --instance NAME)
+    silent: true
+    env: *mas_env
+    cmds:
+    - uv run --no-project --no-config --no-env-file --python 3.11 python scripts/mas.py status
+  proxy:logs:
+    desc: Follow one MAS instance's Proxy controller logs
+    silent: true
+    env: *mas_env
+    cmds:
+    - uv run --no-project --no-config --no-env-file --python 3.11 python scripts/mas.py logs
+  mas:down:
+    desc: Retire and stop one MAS instance, retaining its native state
+    silent: true
+    env: *mas_env
+    cmds:
+    - uv run --no-project --no-config --no-env-file --python 3.11 python scripts/mas.py down
+  _mas_yaml:
+    silent: true
+    vars:
+      _app_source:
+        sh: uv run --no-project --no-config --no-env-file --python 3.11 python scripts/mas.py yaml-source
+    env:
+      IOC_TESTBED__INTERNAL_MAS_YAML_JSON: '{{fromYaml ._app_source | toJson}}'
+      PYTHONDONTWRITEBYTECODE: '1'
+    cmds:
+    - uv run --no-project --no-config --no-env-file --python 3.11 python scripts/mas.py yaml-json
   up:
     desc: Start the selected published components
     silent: true

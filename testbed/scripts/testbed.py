@@ -308,9 +308,12 @@ def healthy(state, role):
 def wait_ready(catalogue, selected, *, timeout=240):
     """Compose starts the dependency graph; catalogue roles determine readiness."""
     deadline = time.monotonic() + timeout
+    last_report = None
+    next_report = 0
     while True:
         containers = {c['Config']['Labels']['com.docker.compose.service']: c for c in project_containers()}
         pending = []
+        details = []
         for unit in sorted(selected):
             entry = catalogue['units'][unit]
             container = containers.get(entry['service'])
@@ -320,12 +323,23 @@ def wait_ready(catalogue, selected, *, timeout=240):
             if state.get('Status') in ('exited', 'dead'):
                 raise Error(f'{unit} failed readiness: {state["Status"]} (exit {state.get("ExitCode", "unknown")})')
             pending.append(unit)
+            status = state.get('Status', 'not created')
+            health_status = state.get('Health', {}).get('Status')
+            if health_status:
+                status += ', ' + health_status
+            if status.startswith('restarting'):
+                status += f', last exit {state.get("ExitCode", "unknown")}'
+            details.append(f'{unit} ({status})')
         if not pending:
             print('Selected managed components are ready')
             return
         remaining = deadline - time.monotonic()
         if remaining <= 0:
             raise Error('Readiness timed out: ' + ', '.join(pending))
+        now = time.monotonic()
+        if details != last_report or now >= next_report:
+            print(colorize('Waiting for readiness: ', 33) + ', '.join(details), flush=True)
+            last_report, next_report = details, now + 15
         time.sleep(min(2, remaining))
 
 
@@ -587,7 +601,7 @@ def runtime(action, catalogue, versions, values):
             print(f'{unit}: external/deferred; repeat selectors on task health after replacement is ready')
 
 
-def static_check(catalogue):
+def static_check(catalogue, *, include_samples=False):
     taskfile = json.loads(os.environ['IOC_TESTBED__INTERNAL_METADATA'])['taskfile']
     for task in [taskfile, *taskfile.get('tasks', {}).values()]:
         for path in task.get('dotenv', []):
@@ -612,7 +626,16 @@ def static_check(catalogue):
                 for path in words[1:]:
                     contained(path, exists=True)
     public = [ROOT / 'Taskfile.yml', ROOT / 'components.yaml', ROOT / 'versions.yaml']
-    public += [p for p in (ROOT / 'compose').rglob('*') if p.is_file()]
+    roots = [ROOT / 'compose']
+    if include_samples:
+        roots.append(ROOT / 'samples/mas')
+    for root in roots:
+        for path in root.rglob('*'):
+            if (not path.is_file() or {'private', '__pycache__', '.local'} & set(path.relative_to(ROOT).parts)
+                    or path.suffix == '.pyc' or path.suffix == '.env'
+                    or path.name.startswith('.env') and path.name != '.env.example'):
+                continue
+            public.append(path)
     for path in public:
         contained(path, exists=True)
         if re.search(r'(^|[\s\"\x27:=])\.\./|^\s*(build|include|includes|extends|env_file)\s*:', path.read_text(), re.M):
@@ -625,7 +648,7 @@ def static_check(catalogue):
 def check(catalogue, versions):
     from checks import check_item, run_checks
     with check_item('Self-contained paths and published-image configuration'):
-        static_check(catalogue)
+        static_check(catalogue, include_samples=True)
     run_checks(sys.modules[__name__], catalogue, versions)
     print('Offline checks passed.', flush=True)
 
