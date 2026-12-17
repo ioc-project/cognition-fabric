@@ -420,6 +420,11 @@ the CFN image; `IOC_TESTBED__SCOPE_API_TAG` replaces only the SCOPE API tag.
 The `proxy-*` entries are pins for the optional MAS helpers. Their overrides
 belong to the selected MAS instance dotenv or `--set`, as documented in the
 [MAS guide](samples/mas/README.md); platform `.env` and exports do not configure them.
+Those helpers use the isolated, hash-locked public `ioc-proxy-cli==0.8.2`.
+Its Envoy reference is fixed to `envoyproxy/envoy:contrib-v1.38.0`; selecting a
+different Envoy image fails explicitly. Public CLI logs are snapshots, and the
+CLI owns its controller/storage lifecycle. See the MAS guide for first-use tool
+installation and `task check:mas-cli` public fixture probes without enrollment.
 
 ## Optional RADAR detection
 

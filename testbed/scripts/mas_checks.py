@@ -6,7 +6,6 @@
 
 import argparse
 import contextlib
-import importlib.util
 import ipaddress
 import io
 import json
@@ -65,7 +64,7 @@ def fixtures(tb, base, versions):
     image: ${SUPPORT_IMAGE:?Set image}
     networks: [private]
     environment:
-      URL: ${SUPPORT_MODEL_URL:?Set URL}
+      OPENAI_BASE_URL: ${OPENAI_BASE_URL:?Set URL}
       KEY: ${SUPPORT_AUTH_TOKEN:?Set credential}
   api:
     image: ${SUPPORT_IMAGE}
@@ -76,12 +75,12 @@ networks:
     internal: true
 ''')
     second_env = second / 'second.env'
-    second_env.write_text('SUPPORT_MODEL_URL=https://other.example.invalid\nSUPPORT_AUTH_TOKEN=public-B-key\nSUPPORT_LABEL=café\n')
+    second_env.write_text('OPENAI_BASE_URL=https://other.example.invalid/v1\nSUPPORT_AUTH_TOKEN=public-B-key\nSUPPORT_LABEL=café\n')
     (second / '.env').write_text('UNRELATED="unterminated\n')
     second_identity = {'workspace': 'default', 'mas_id': '22222222-2222-4222-8222-222222222222',
                        'workloads': [{'workload_ref': 'compose:ioc-testbed-mas-fixture-two/service:worker',
                                       'kind': 'agent', 'agent_id': 'supporter'}],
-                       'external_destinations': [{'setting': 'SUPPORT_MODEL_URL', 'agent_id': 'their-model'}]}
+                       'external_destinations': [{'setting': 'OPENAI_BASE_URL', 'agent_id': 'their-model'}]}
     second_id = second / 'identities.json'
     second_id.write_text(json.dumps(second_identity))
     return args, arguments(second, 'fixture-two', second_env, second_id)
@@ -131,14 +130,16 @@ def configuration(tb, versions, require):
             rerendered = json.loads(rerender.stdout)
             require(rerendered['services'] == model['services'] and rerendered['networks'] == model['networks'],
                     'Private environment rerender changed services or network allocation')
-            mas.write_json(Path(values['RUNTIME_IDENTITY_FILE']), identity)
-            native_spec = importlib.util.spec_from_file_location('fixture_adapter', mas.CONTROLLER)
-            controller = importlib.util.module_from_spec(native_spec)
-            native_spec.loader.exec_module(controller)
-            with mock.patch.dict(os.environ, mas.operational_environment(), clear=True):
-                _, captured = controller.capture_context(mas.RUNTIME, native_env,
-                                                         Path(record['app_directory']), base / 'captured')
-            require(captured['project'] == record['project'], 'Native capture did not retain instance project')
+            config = mas.public_config(record, values, spec, base / record['project'])
+            require(config['proxy']['project'] == record['project'] and config['proxy']['images'] == 'local' and
+                    config['proxy']['compose_files'] == [record['compose_file']] and
+                    config['platform']['cf_address'] == values['CF_ENFORCEMENT_ADDRESS'] and
+                    'timeout' not in config['proxy'] and 'cfn_url' not in config['platform'],
+                    'Public CLI input mapping must use resolved canonical project, file and CFN address')
+            expected_images = {setting: versions[artifact]['repository'] + ':' + str(versions[artifact]['tag'])
+                               for artifact, setting in mas.PROXY_IMAGES.items()}
+            require({key: values[key] for key in expected_images} == expected_images,
+                    'Public owner inputs changed the exact selected Proxy image references')
             api = {'agents': [{'agent_id': x['agent_id']} for x in identity['workloads'] if x['kind'] == 'agent'],
                    'mcp_servers': [{'id': x['mcp_server_id']} for x in identity['workloads'] if x['kind'] == 'mcp_server'],
                    'application_id': spec.get('application_id')}
@@ -214,6 +215,17 @@ def configuration(tb, versions, require):
                                     {'APP_TAG': '2.0', 'APP_IMAGE': 'example/override:3.0'})
         require(refs['x'] == 'example/override:3.0', 'App image override precedence')
         require('AI_GATEWAY_API_KEY' not in mas.operational_environment(), 'Ambient credentials reached helper commands')
+        rejected_envoy = arguments(first.app, first.instance, first.env_file, first.identity_file,
+                                    ['IOC_TESTBED__PROXY_ENVOY_TAG=contrib-v1.39.0'])
+        with mock.patch.dict(os.environ, env), mock.patch.object(mas, 'native_platform') as daemon:
+            try:
+                mas.prepare(rejected_envoy, base / 'unsupported-envoy')
+            except mas.Error as error:
+                require('supports only envoyproxy/envoy:contrib-v1.38.0' in str(error),
+                        'Unsupported Envoy selection must produce a specific public limitation')
+            else:
+                raise AssertionError('Unsupported Envoy image selection accepted')
+            daemon.assert_not_called()
         with socket.socket() as listener:
             listener.bind(('127.0.0.1', 0))
             model = {'services': {'api': {'ports': [{'host_ip': '127.0.0.1',
@@ -233,7 +245,18 @@ def configuration(tb, versions, require):
             relocated_model = mas.prepare(relocated, base / 'relocated-state')[3]
         require(relocated_model['services']['noa-moderator']['image'] == a[3]['services']['noa-moderator']['image'],
                 'Relocated app uses an outside source dependency')
-        native_virgin_capture(base, controller, require)
+        long_name = 'a' * 26 + '-' + 'b' * 21
+        long_project, _ = mas.instance_paths(long_name)
+        long_config = mas.public_config({**a[0], 'project': long_project}, a[1], a[6], base / long_name)
+        require(len(long_config['name']) <= 40 and '--' not in long_config['name'] and
+                long_config['proxy']['project'] == long_project and
+                long_config['name'] != long_project, 'Short CLI names must not change canonical projects')
+        with mock.patch.object(mas.proxy_cli, 'call') as command:
+            brief = {**a[0], 'tool': {}, 'proxy_config': str(base / 'config.yaml'), 'timeout': 1}
+            for action in ('proxy-up', 'proxy-down'):
+                mas.proxy(action, brief)
+                require(command.call_args.kwargs['timeout'] == 600,
+                        'App readiness timeout must not shorten public CLI lifecycle operations')
         real_run = mas.run
         def missing_setting(command, **kwargs):
             if list(command[:2]) == ['docker', 'compose'] and 'config' in command:
@@ -266,40 +289,6 @@ def configuration(tb, versions, require):
         require('*.env' in ignore_rules and '!scripts/empty.env' in ignore_rules and
                 ignore_rules.index('!scripts/empty.env') > ignore_rules.index('*.env'),
                 'Required empty.env exception must follow the instance dotenv ignore rule')
-
-
-def native_virgin_capture(base, controller_module, require):
-    native_spec = importlib.util.spec_from_file_location('fixture_native_storage',
-                                                       mas.RUNTIME / 'scripts/runtime/native_storage.py')
-    storage = importlib.util.module_from_spec(native_spec)
-    native_spec.loader.exec_module(storage)
-    proof = storage.NativeController.__new__(storage.NativeController)
-    proof.scope = 'public-fixture-owner'
-    proof.reader = mock.Mock()
-    proof.reader.backend_root = base / 'native-volume'
-    proof.reader.manifest.side_effect = FileNotFoundError()
-    proof.reader.poll.return_value = 1
-    proof.reader.read_json.return_value = {'version': 1, 'scope': proof.scope, 'virgin': True}
-    proof.stop = mock.Mock()
-    state = base / 'virgin-controller'
-    state.mkdir()
-    (state / storage.LOCATOR).touch()
-    require(proof._manifest()['deployments'] == [], 'Virgin storage not recognized before first publication')
-    modules = {'native_storage': storage, controller_module.__name__: controller_module}
-    for action in ('status', 'stop'):
-        with mock.patch.dict(sys.modules, modules), mock.patch.object(storage, 'NativeController', return_value=proof), \
-                mock.patch.object(sys, 'argv', ['fixture', action, '--repo', str(mas.RUNTIME),
-                                               '--state-directory', str(state), '--environment', str(base / 'owner.env')]), \
-                contextlib.redirect_stdout(io.StringIO()):
-            require(controller_module.main() == 0, 'First-enrollment interruption blocks stop/status/retry')
-    proof.stop.assert_called_once()
-    proof.reader.read_json.return_value = {'version': 1, 'scope': proof.scope, 'virgin': False}
-    try:
-        proof._manifest()
-    except ValueError:
-        pass
-    else:
-        raise AssertionError('Missing non-virgin enrollment inventory was treated as safe')
 
 
 def cli_arguments(tb, require):
@@ -366,7 +355,7 @@ def api_failures(require):
             raise AssertionError('Invalid CFN JSON accepted')
 
 
-WORKER = HEADER + '''import argparse,json,os,signal,subprocess,sys,time
+WORKER = HEADER + """import argparse,json,os,signal,subprocess,sys,time
 from pathlib import Path
 sys.path.insert(0,sys.argv[1])
 import mas
@@ -374,42 +363,46 @@ base,instance,action=Path(sys.argv[2]),sys.argv[3],sys.argv[4]
 mas.ROOT=base
 state=base/'.local/mas'/instance
 def fake_run(args,**kwargs):
+    if 'up' in args:
+        (state/'helpers').touch()
+        if instance=='helper-fail': raise mas.Error('App helper startup failed')
+    if 'down' in args: (state/'helpers').unlink(missing_ok=True)
     return subprocess.CompletedProcess(args,0,'','')
 mas.run=fake_run
 mas.docker=lambda *a,**k: subprocess.CompletedProcess(a,1 if instance=='missing-network' and a[:2]==('network','inspect') else 0,'','')
 mas.ownership=lambda *a,**k: None
 mas.free_ports=lambda *a: None
 mas.validate_registration=lambda *a: None
-mas.wait_ready=lambda *a: None
+mas.wait_ready=lambda *a: (state/'ready').touch()
+mas.proxy_cli.ensure_tool=lambda: {'version':'public-fixture'}
 def prepare(args,state):
-    record={'version':1,'generation':str(time.time_ns()),'project':'ioc-testbed-mas-'+instance,
+    record={'version':2,'generation':str(time.time_ns()),'project':'ioc-testbed-mas-'+instance,
             'app_directory':str(base),'compose_file':str(base/'compose.yaml'),'active':False,
-            'prepare_services':['api'],'readiness_url':'http://127.0.0.1:8125/custom-check'}
-    return record,{'APP_KEY':'public-'+instance}, {'mas_id':instance}, {}, ['example/image:1.0'],'linux/amd64',{}
+            'prepare_services':['api'],'readiness_url':'http://127.0.0.1:8125/custom-check',
+            'timeout':5,'helpers_start_attempted':False,'proxy_up_attempted':False,
+            'proxy_config':str(state/'proxy-inputs/setup.yaml')}
+    return record,{'APP_KEY':'public-'+instance,'CF_ENFORCEMENT_ADDRESS':'cfn.example:9003'}, {'mas_id':instance}, {}, ['example/image:1.0'],'linux/amd64',{}
 mas.prepare=prepare
-def native(action,state,**kwargs):
+def proxy(action,record,**kwargs):
     marker=state/'enrolled'
-    if action=='status':
-        return subprocess.CompletedProcess([],0,json.dumps({'deployments':[{}] if marker.exists() else []}),'')
-    if action=='enroll':
+    if action=='doctor': return {'ready':instance!='bad-doctor'}
+    if action=='compatibility': return {'status':'needs-verification'}
+    if action=='proxy-up':
         marker.touch()
+        if instance in ('bad-up','bad-up-down'): raise mas.Error('Public startup failed')
         if instance=='early':
             (state/'starting').touch()
-            subprocess.run([sys.executable,'-c','import time; time.sleep(60)'],stderr=subprocess.DEVNULL)
-    if action=='capture': return subprocess.CompletedProcess([],0,'invalid-json' if instance=='bad-capture' else '{}','')
-    if action=='logs':
-        (state/'following').touch()
-        subprocess.run([sys.executable,'-c','import time,sys; from pathlib import Path; p=Path(sys.argv[1]); exec("while p.exists(): time.sleep(.02)")',str(marker)],stderr=subprocess.DEVNULL)
-    if action=='unenroll':
+            while True: time.sleep(.05)
+    if action=='proxy-down':
+        if instance in ('bad-down','bad-up-down'): raise mas.Error('Public retirement failed')
         time.sleep(.6)
         marker.unlink(missing_ok=True)
         (state/'retired').touch()
-    if action=='stop': time.sleep(.3)
-    return subprocess.CompletedProcess([],0,'','')
-mas.native=native
+    if action=='status': return {'opaque_public_result':True}
+    return {}
+mas.proxy=proxy
 sys.exit(mas.main([action,'--instance',instance]))
-'''
-
+"""
 
 def lifecycle(tb, require):
     with tempfile.TemporaryDirectory(prefix='mas-processes-', dir=tb.ROOT / '.local') as directory:
@@ -429,9 +422,9 @@ def lifecycle(tb, require):
                                            stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, start_new_session=True)
                 children.append(process)
             deadline = time.monotonic() + 10
-            while not all((base / '.local/mas' / name / 'following').exists() for name in ('one', 'two')):
+            while not all((base / '.local/mas' / name / 'ready').exists() for name in ('one', 'two')):
                 if time.monotonic() > deadline or any(p.poll() is not None for p in children):
-                    raise AssertionError('Concurrent MAS fixture did not reach log following')
+                    raise AssertionError('Concurrent MAS fixture did not reach readiness')
                 time.sleep(.05)
             first, second = children
             for name, other in [('one', 'two'), ('two', 'one')]:
@@ -470,10 +463,34 @@ def lifecycle(tb, require):
             early.wait(timeout=10)
             require((base / '.local/mas/early/retired').exists(), 'Partial startup returned before retirement finished')
             early.communicate(timeout=5)
-            for name, message in [('missing-network', 'task up'), ('bad-capture', 'mas:down -- --instance bad-capture')]:
+            for name, message in [('missing-network', 'task up'), ('bad-up', 'Instance cleanup completed'),
+                                  ('helper-fail', 'App helper startup failed'), ('bad-doctor', 'Proxy doctor is not ready')]:
                 failure = subprocess.run([sys.executable, '-B', worker, str(tb.ROOT / 'scripts'), str(base), name, 'up'],
                                          capture_output=True, text=True, timeout=5)
                 require(failure.returncode == 1 and message in failure.stderr, 'Actionable startup recovery omitted')
+            both = subprocess.run([sys.executable, '-B', worker, str(tb.ROOT / 'scripts'), str(base), 'bad-up-down', 'up'],
+                                  capture_output=True, text=True, timeout=5)
+            require(both.returncode == 1 and 'Public startup failed' in both.stderr and
+                    'Public retirement failed' in both.stderr and
+                    (base / '.local/mas/bad-up-down/helpers').exists(),
+                    'Startup plus cleanup failure must preserve both causes and app helpers')
+            require(not (base / '.local/mas/helper-fail/helpers').exists() and
+                    not (base / '.local/mas/helper-fail/retired').exists(),
+                    'Failure before proxy-up must clean app helpers without Proxy retirement')
+            refused = subprocess.Popen(['task', '--taskfile', taskfile, 'launch', 'INSTANCE=bad-down'],
+                                       stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, start_new_session=True)
+            children.append(refused)
+            deadline = time.monotonic() + 10
+            while not (base / '.local/mas/bad-down/ready').exists():
+                if refused.poll() is not None or time.monotonic() > deadline:
+                    raise AssertionError('Failed-retirement fixture did not become ready')
+                time.sleep(.02)
+            os.killpg(refused.pid, signal.SIGINT)
+            _, error = refused.communicate(timeout=10)
+            require(refused.returncode != 0 and 'Public retirement failed' in error and
+                    (base / '.local/mas/bad-down/helpers').exists() and
+                    (base / '.local/mas/bad-down/enrolled').exists(),
+                    'Failed public retirement must preserve app helpers and report failure')
         finally:
             for process in children:
                 if process.poll() is None:

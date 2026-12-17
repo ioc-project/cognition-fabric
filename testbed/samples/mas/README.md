@@ -28,8 +28,24 @@ copy the platform `.env.example` to `.env`, configure its secrets and SCOPE
 provider settings, then run `task up`. A copied testbed uses the same steps.
 The optional MAS helper uses uv's isolated Python 3.11 launcher and does not
 require a Python virtual environment, packages, application source or builds.
+The first MAS launch installs `ioc-proxy-cli==0.8.2` and its complete locked
+dependency set into a private tool environment under `.local/tools/`. Installation
+uses published wheels with mandatory hashes from `requirements-mas.lock`; no
+packages are added to an activated environment or system Python. The selected
+tool is saved per instance and reused for status, logs and retirement. Platform
+commands do not install this optional tool.
+
+First use requires access to PyPI or an approved package mirror. To use a mirror,
+set `UV_DEFAULT_INDEX` and optional additional indexes in `UV_INDEX`. Bootstrap
+also accepts `HTTP_PROXY`, `HTTPS_PROXY`, `ALL_PROXY`, `NO_PROXY` and their
+lowercase equivalents, plus `SSL_CERT_FILE`/`SSL_CERT_DIR` for certificate trust.
+These settings are used only for tool installation, never passed to application
+or Proxy containers. Index credentials are not printed. Hash checking and
+wheel-only installation remain mandatory with mirrors. See the
+[uv index variables](https://docs.astral.sh/uv/reference/environment/#uv_default_index).
+
 Selected Proxy and NOA images support Linux amd64 and arm64; the daemon's native
-architecture is used. Each instance has its own Proxy and native controller.
+architecture is used. Each instance has its own public CLI installation scope.
 The recipe's healthcheck `start_interval` requires Engine API 1.44 (Engine 25+).
 
 ## NOA A2A
@@ -68,9 +84,16 @@ The recipe's healthcheck `start_interval` requires Engine API 1.44 (Engine 25+).
    ```
 
 The helper validates the native Compose configuration and canonical mappings,
-checks the public CFN API, pulls published images, enrolls the native Proxy and
-waits for `/ready`. It follows controller logs. Ctrl+C retires and stops only
-this instance; bounded cleanup completes before the launcher exits.
+checks the public CFN API, then runs the CLI's public `doctor`, `compatibility`
+and `plan` checks. It pulls the selected published images, starts app helpers,
+calls public `proxy-up` and waits for `/ready`. The launch command stays in the
+foreground; Ctrl+C requests public `proxy-down` before stopping this app. If
+retirement cannot be confirmed, it returns an error and preserves the resources
+needed for retry. It never interprets or repairs Proxy-owned state.
+Each public startup/retirement command has an independent 600-second launcher
+deadline. `--timeout` controls only the subsequent app readiness wait (180 seconds
+by default, 1–600 allowed); it does not change Proxy's configuration or shorten
+its lifecycle operations. Inspection commands have a separate 90-second bound.
 
 From another terminal:
 
@@ -79,6 +102,12 @@ task mas:status -- --instance trip-one
 task proxy:logs -- --instance trip-one
 curl -fsS http://127.0.0.1:8125/ready
 ```
+
+`proxy:logs` prints a bounded public CLI log snapshot; add `--tail 200` after
+the task's `--` to change the line count (1–10000). It does not follow logs.
+`mas:status` includes the public CLI result without interpreting undocumented
+controller fields. A successful startup response and the app's readiness check
+establish startup readiness; enforcement still needs real interaction/audit checks.
 
 To submit a real model-backed trip request, with the selected provider charging
 its normal usage:
@@ -111,7 +140,11 @@ while file references inside `mas.json` are relative to the app directory.
 Precedence is app/Compose defaults, selected dotenv, then explicit `--set`
 overrides. Ambient application exports are not an implicit configuration source.
 To use a shell value, pass it explicitly through `--set`; prefer dotenv files
-for credentials. Values are parsed as data, never sourced as shell code.
+for credentials. The testbed-owned dotenv reader follows Compose-style quoting,
+whitespace, comments and escaping, with `=` or `:` separators. It treats dollar
+signs and variable expressions literally and never performs shell execution or
+ambient-variable expansion. It therefore is not a Compose interpolation engine;
+Compose resolves the app recipe separately using the selected literal values.
 
 For another instance, prepare its own native dotenv, canonical mapping, MAS
 onboarding, free host ports and a different free network prefix, then launch it
@@ -131,6 +164,11 @@ deployment. Different app directories use exactly the same helper interface.
 The instance name controls project, lock and private state; it does not select
 the app or its UUID. Duplicate active instance names and occupied ports fail.
 Stopping one instance does not stop any other instance or the platform.
+Testbed instance selectors allow up to 48 characters. The CLI's public
+validation permits 1–40 lowercase letters, digits or hyphens starting with a
+letter, so longer instances get a deterministic shortened CLI installation name.
+Their `ioc-testbed-mas-INSTANCE` project and canonical workload references stay
+unchanged.
 
 Status, logs and shutdown read the named installation's saved configuration.
 They do not require re-entering model credentials or selecting the app again:
@@ -141,17 +179,21 @@ task mas:down -- --instance trip-two
 ```
 
 Then stop or delete the platform deliberately if desired. Platform `delete`
-does not erase MAS controller volumes. MAS shutdown stops its idle native
-controller and retains its volume/locator for restart. Before permanently moving
-or deleting this folder, stop the instances first. For optional permanent
-cleanup, inspect the exact container/volume names in each instance's
-`.local/mas/<instance>/runtime/native-controller.json`, confirm ownership labels
-with `docker inspect`/`docker volume inspect`, then remove only that stopped
-controller and its retained volume using `docker rm NAME` and
-`docker volume rm NAME`. Do not remove the locator while retaining its volume;
-the native controller deliberately refuses unproven ownership recovery. After
-permanent controller/volume removal, its retired instance directory can be
-removed. Never use a broad Docker prune for this workflow.
+does not erase MAS Proxy resources. The upstream CLI owns its controller,
+storage and recovery; an idle controller and persistent data may remain after
+successful retirement. The testbed does not stop or remove those resources.
+It uses documented public commands only.
+
+Each instance saves testbed-owned `installation.env`, `identities.json`,
+`proxy-inputs/setup.yaml` and `instance.json` under `.local/mas/<instance>/`.
+The config selects a separate `proxy-state/` directory, which belongs to the
+CLI and must be treated as opaque. Keep the saved inputs and state for restart,
+status and shutdown. Retire instances through `mas:down` before any relocation.
+Generated tool environments and saved installations contain absolute paths and
+are not relocatable. To use another location, copy the source tree without
+`.local/` and create fresh instance inputs there. Keep the original installation
+at its original location for management of upstream-retained resources. Do not
+edit or inspect generated Proxy state to drive cleanup.
 
 ### NOA network allocation
 
@@ -180,6 +222,17 @@ change Docker's global address pools.
 
 ## Add a Docker MAS through data files
 
+First meet the upstream [agent onboarding prerequisites](https://github.com/ioc-project/enforcement-proxy/blob/ioc-proxy-cli-v0.8.2/portal/docs/quickstart/agent.md).
+Each enrolled Linux workload needs `/bin/sh`, `/bin/sleep`, `/bin/readlink`,
+private PID namespaces and an effective healthcheck. Its clients must consume
+the generated `HTTP_CA_FILE`, `HTTP_CERT_FILE` and `HTTP_KEY_FILE` trust settings.
+Declare supported connections through `A2A_HTTP_URLS`, `MCP_SERVER_URL`, and
+`AI_GATEWAY_BASE_URL` or `OPENAI_BASE_URL`, with canonical provider mappings.
+Propagate A2A observation metadata, MCP `params._meta.traceparent` and model HTTP
+`traceparent`, and provide application evidence through the documented telemetry
+contract. Static compatibility and an open HTTP port cannot establish these
+application obligations; verify real enforcement and audit behavior separately.
+
 Supply another directory under `samples/mas/` with:
 
 - Published-image `compose.yaml`, its native `.env.example` and required assets.
@@ -193,7 +246,8 @@ Supply another directory under `samples/mas/` with:
 - A version-1 `mas.json` as illustrated by NOA: `compose_file`, `versions_file`,
   `identity_file`, `prepare_services`, and `readiness` (`service`, container
   `port`, HTTP `path`). Optional fields are `trusted_ingress_peers`, `cfn_url`,
-  `application_id`, `platform_variables` and `proxy_environment`.
+  `application_id`, `platform_variables`, `proxy_environment`, `management_url`
+  and `scope_url`.
 
 `prepare_services` lists the recipe's prerequisite services. The controller
 owns mediated workload activation. Keep mapped agents on private mediated
@@ -228,11 +282,54 @@ explicit `--set` arguments. The helper does not read them from the platform
 | MCP guard | `IOC_TESTBED__PROXY_MCP_GUARD_TAG` | `IOC_TESTBED__PROXY_MCP_GUARD_IMAGE` |
 | Envoy | `IOC_TESTBED__PROXY_ENVOY_TAG` | `IOC_TESTBED__PROXY_ENVOY_IMAGE` |
 
+CLI 0.8.2 supports the bundled Envoy `envoyproxy/envoy:contrib-v1.38.0`.
+An override selecting another Envoy reference is rejected before pulling images
+or starting helpers; other Proxy image overrides retain the precedence above.
+The upstream [versioned recipe](https://github.com/ioc-project/enforcement-proxy/blob/ioc-proxy-cli-v0.8.2/deployments/compose/enforcement-proxy-runtime/compose.yaml#L28)
+defines that Envoy default.
+
 `cfn_url` defaults to host `http://127.0.0.1:9002`; the Proxy defaults to
 container DNS `ioc-testbed-cfn:9003`. The recipe's telemetry relay uses container
 DNS `ioc-testbed-otel:4318`. Explicitly configure app endpoints when platform
 ports/services differ. The helper requires the existing `ioc-testbed` network,
 even for external endpoint overrides; it never creates another platform.
+
+`management_url` and `scope_url` in the app descriptor default to host
+`http://127.0.0.1:9000` and `http://127.0.0.1:8081`. The generated public CLI
+configuration uses external platform/existing MAS/no managed CE, the exact
+`ioc-testbed-mas-INSTANCE` project, the app-only Compose file and
+`proxy.images: local` after the launcher has pulled the selected images.
+
+## Checks without enrollment
+
+`task check:offline` runs the platform and MAS fixture checks without installing
+the optional CLI, reading real app configuration or accessing live services.
+To also install the locked tool and exercise its documented public commands:
+
+```sh
+task check:mas-cli
+```
+
+This opt-in check uses synthetic identities/provider settings and the public NOA
+recipe plus another fixture app, including a 48-character instance with a
+shortened CLI name and unchanged canonical Compose project. It checks `doctor`, `compatibility`, `config`,
+`images` and startup/retirement plans, including an explicit dotenv selection
+with an unselected malformed app `.env`. It requires Task, uv and the Compose
+plugin and may download locked wheels. It does not enroll a MAS, pull runtime
+images, call a provider or start/stop services. Live enforcement, audits and
+telemetry must be verified separately.
+
+To regenerate the tool lock after deliberately selecting a CLI release, run
+from `testbed/` and preserve the copyright/SPDX header in the generated file:
+
+```sh
+uv --no-config pip compile requirements-mas.in --python-version 3.11 --universal \
+  --generate-hashes --only-binary :all: --no-header --no-annotate \
+  --output-file requirements-mas.lock
+```
+
+Review every resolved version/hash and supported host wheel before using the
+updated lock. The launcher checks its supported CLI version and wheel hash.
 
 ## Troubleshooting
 
@@ -253,5 +350,26 @@ even for external endpoint overrides; it never creates another platform.
   then inspect the selected container with `docker logs CONTAINER_NAME`. Confirm native
   amd64/arm64 images and BPF/NET_ADMIN support. Do not bypass the guard.
 - **Incomplete enrollment/startup:** use the named `mas:status` and `proxy:logs`,
-  then `mas:down` before retrying. Inputs and native state are retained. Cleanup
-  failure is reported rather than silently deleting controller state.
+  then `mas:down` before retrying. A failed public retirement keeps app helpers
+  and Proxy state for retry; no automatic internal repair is attempted. Correct
+  the reported public input/endpoint/tool error and repeat the same instance's
+  command. Status/log commands can also fail when the CLI cannot inspect an
+  incomplete startup. The launcher retains captured CLI diagnostics under its
+  own `.local/mas/NAME/proxy-inputs/diagnostics/` directory; treat these files as
+  private because upstream output may contain application content. Do not edit
+  the Proxy state directory.
+
+  If you deliberately need to stop only NOA's app helpers while retirement is
+  unresolved, use its own recipe and the saved testbed-owned environment:
+
+  ```sh
+  docker compose --project-directory samples/mas/noa-a2a \
+    --project-name ioc-testbed-mas-trip-one \
+    --env-file .local/mas/trip-one/installation.env \
+    -f samples/mas/noa-a2a/compose.yaml --profile envoy \
+    rm --stop --force api telemetry-relay mcp-ingress-guard mcp-network
+  ```
+
+  Substitute the actual instance/app inputs. This stops app helpers only; it
+  does not establish Proxy retirement or remove its resources. Keep saved inputs
+  and retry the public retirement operation after resolving its reported error.

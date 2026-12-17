@@ -27,17 +27,23 @@ tasks:
     cmds:
     - uv run --no-project --no-config --no-env-file --python 3.11 python scripts/mas.py status
   proxy:logs:
-    desc: Follow one MAS instance's Proxy controller logs
+    desc: Show a Proxy log snapshot for one MAS instance (-- --instance NAME --tail 100)
     silent: true
     env: *mas_env
     cmds:
     - uv run --no-project --no-config --no-env-file --python 3.11 python scripts/mas.py logs
   mas:down:
-    desc: Retire and stop one MAS instance, retaining its native state
+    desc: Retire one MAS Proxy and stop its app, retaining Proxy-owned state
     silent: true
     env: *mas_env
     cmds:
     - uv run --no-project --no-config --no-env-file --python 3.11 python scripts/mas.py down
+  check:mas-cli:
+    desc: Check the installed Proxy CLI with public fixtures (may download locked tools; no enrollment)
+    silent: true
+    env: *mas_env
+    cmds:
+    - uv run --no-project --no-config --no-env-file --python 3.11 python scripts/proxy_cli_probe.py
   _mas_yaml:
     silent: true
     vars:

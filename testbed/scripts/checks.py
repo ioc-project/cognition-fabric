@@ -50,6 +50,9 @@ def run_checks(tb, catalogue, versions):
     from mas_checks import configuration as mas_configuration, lifecycle as mas_lifecycle
     with check_item('MAS native settings, declarative identities and relocation'):
         mas_configuration(tb, versions, require)
+    from proxy_cli_checks import configuration as proxy_configuration
+    with check_item('MAS literal dotenv, locked tool and public Proxy CLI'), contextlib.redirect_stdout(io.StringIO()):
+        proxy_configuration(tb, require)
     with check_item('Concurrent MAS lifecycle and complete SIGINT retirement'):
         mas_lifecycle(tb, require)
     secret_settings = {key for key in tb.required_settings(catalogue, set(catalogue['units'])) if tb.is_secret_setting(key)}

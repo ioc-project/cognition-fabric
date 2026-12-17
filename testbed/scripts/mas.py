@@ -7,8 +7,8 @@
 import argparse
 from contextlib import contextmanager
 import fcntl
+import hashlib
 import http.client
-import importlib.util
 import json
 import os
 from pathlib import Path
@@ -25,20 +25,18 @@ from urllib.parse import urlsplit
 import uuid
 
 from configuration import PLACEHOLDER, is_secret_setting
+from literal_env import load as read_literal_environment
+import proxy_cli
 from testbed import ROOT, Error, contained
 
-RUNTIME = ROOT / 'compose/proxy/native'
-RECIPE = RUNTIME / 'deployments/compose/enforcement-proxy-runtime/compose.yaml'
-CONTROLLER = RUNTIME / 'scripts/runtime/adapter_controller.py'
 PROXY_IMAGES = {
     'proxy-sidecar': 'SIDECAR_IMAGE', 'proxy-wasm': 'TRACEPARENT_WASM_IMAGE',
     'proxy-operator': 'OPERATOR_DOCKER_IMAGE', 'proxy-mcp-guard': 'MCP_GUARD_IMAGE',
     'proxy-envoy': 'ENVOY_IMAGE',
 }
-TRANSPORT_KEYS = {'PATH', 'HOME', 'USER', 'TMPDIR', 'SSH_AUTH_SOCK', 'XDG_RUNTIME_DIR',
-                  'DOCKER_HOST', 'DOCKER_CONTEXT', 'DOCKER_CONFIG', 'DOCKER_TLS_VERIFY',
-                  'DOCKER_CERT_PATH', 'SSL_CERT_FILE', 'SSL_CERT_DIR',
-                  'UV_CACHE_DIR', 'UV_PYTHON_INSTALL_DIR'}
+PUBLIC_LIFECYCLE_TIMEOUT = 600
+PUBLIC_INSPECTION_TIMEOUT = 90
+TRANSPORT_KEYS = proxy_cli.TRANSPORT_KEYS
 PROXY_DEFAULTS = {
     'CF_ENFORCEMENT_ADDRESS': 'ioc-testbed-cfn:9003',
     'CF_ENFORCEMENT_ALLOW_PLAINTEXT': 'true', 'CF_ENFORCEMENT_TIMEOUT': '2s',
@@ -53,14 +51,11 @@ class InstanceError(Error):
 
 
 def operational_environment():
-    return {**{k: v for k, v in os.environ.items() if k in TRANSPORT_KEYS},
-            'PYTHONDONTWRITEBYTECODE': '1'}
+    return proxy_cli.environment()
 
 
 def run(args, *, values=None, capture=True, check=True, timeout=30):
-    result = subprocess.run([str(x) for x in args], cwd=ROOT,
-                            env={**operational_environment(), **(values or {})},
-                            capture_output=capture, text=True, timeout=timeout)
+    result = proxy_cli.execute(args, cwd=ROOT, timeout=timeout, values=values, capture=capture)
     if check and result.returncode:
         # Compose and Docker stderr can contain rendered application credentials.
         raise Error(f'MAS {args[0]} operation failed (exit {result.returncode}); '
@@ -110,11 +105,8 @@ def write_environment(path, values):
 
 def load_dotenv(path):
     path = contained(path)
-    spec = importlib.util.spec_from_file_location('mas_literal_dotenv', RUNTIME / 'scripts/lib/literal_dotenv.py')
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
     try:
-        return module.load([path])
+        return read_literal_environment(path)
     except (OSError, ValueError):
         raise Error('Invalid app dotenv; check quoting in the selected file') from None
 
@@ -199,7 +191,7 @@ def load_app(args):
     spec = document(app_path(app, 'mas.json'))
     allowed = {'version', 'compose_file', 'identity_file', 'versions_file', 'prepare_services',
                'readiness', 'trusted_ingress_peers', 'cfn_url', 'proxy_environment',
-               'platform_variables', 'application_id'}
+               'platform_variables', 'application_id', 'management_url', 'scope_url'}
     if spec.get('version') != 1 or set(spec) - allowed:
         raise Error('Unsupported MAS descriptor fields or version; see samples/mas/README.md')
     for field in ('compose_file', 'versions_file', 'identity_file'):
@@ -295,7 +287,7 @@ def validate_registration(spec, identity):
 def compose_args(record, env_file):
     return ['docker', 'compose', '--project-directory', record['app_directory'],
             '--project-name', record['project'], '--env-file', str(env_file),
-            '-f', record['compose_file'], '-f', str(RECIPE), '--profile', 'envoy']
+            '-f', record['compose_file'], '--profile', 'envoy']
 
 
 def ownership(project, app, *, stopped=False):
@@ -363,25 +355,21 @@ def free_ports(model):
                 raise Error('A selected MAS host port is occupied; configure a free port in this app instance') from None
 
 
-def native(action, state, *, capture=True, timeout=210):
-    args = [sys.executable, '-B', CONTROLLER, action, '--repo', RUNTIME,
-            '--state-directory', state / 'runtime', '--timeout', '180']
-    if action == 'enroll':
-        args += ['--context', state / 'context.json']
-    else:
-        record = read_record(state)
-        args += ['--environment', state / 'installation.env',
-                 '--invocation-directory', record['app_directory']]
-    return run(args, capture=capture, timeout=timeout)
+def proxy(action, record, *, arguments=()):
+    timeout = PUBLIC_LIFECYCLE_TIMEOUT if action in ('proxy-up', 'proxy-down') else PUBLIC_INSPECTION_TIMEOUT
+    return proxy_cli.call(record['tool'], record['proxy_config'], action,
+                          arguments=arguments, timeout=timeout)
 
 
 def read_record(state):
     record = document(contained(state / 'instance.json', exists=True))
     expected, _ = instance_paths(state.name)
-    if record.get('version') != 1 or record.get('project') != expected:
-        raise Error('MAS instance metadata does not match this installation')
+    if record.get('version') != 2 or record.get('project') != expected:
+        raise Error('Unsupported MAS instance metadata format or installation scope')
     contained(record['app_directory'])
     contained(record['compose_file'], exists=True)
+    if contained(record['proxy_config']) != state / 'proxy-inputs/setup.yaml':
+        raise Error('Saved MAS public CLI configuration is outside its instance scope')
     return record
 
 
@@ -416,6 +404,9 @@ def prepare(args, state):
     app_versions = yaml_versions(app_path(app, spec['versions_file']))
     shared_images = image_references(shared, values)
     app_images = image_references(app_versions, values)
+    if shared_images['proxy-envoy'] != 'envoyproxy/envoy:contrib-v1.38.0':
+        raise Error('ioc-proxy-cli 0.8.2 supports only envoyproxy/envoy:contrib-v1.38.0; '
+                    'remove the different Envoy image/tag override')
     platform = native_platform()
     for key in spec.get('platform_variables', []):
         if not re.fullmatch(r'[A-Za-z_][A-Za-z0-9_]*', key):
@@ -430,16 +421,15 @@ def prepare(args, state):
         raise Error('The sample MAS runtime requires fail_closed enforcement')
     values.update(proxy)
     values.update({PROXY_IMAGES[key]: ref for key, ref in shared_images.items()})
-    values.update(COMPOSE_PROJECT_NAME=project, COMPOSE_FILE=str(app_path(app, spec['compose_file'])),
-                  COMPOSE_ENV_FILES='', RUNTIME_ADAPTER='envoy', RUNTIME_IMAGES='local',
-                  RUNTIME_STATE_DIRECTORY=str(state / 'runtime'), RUNTIME_INSTALLATION_ID=args.instance,
-                  RUNTIME_IDENTITY_FILE=str(state / 'identities.json'), ENFORCEMENT_PLATFORM=platform,
+    values.update(COMPOSE_ENV_FILES='', ENFORCEMENT_PLATFORM=platform,
                   RUNTIME_ENVOY_TRUSTED_INGRESS_PEERS=json.dumps(spec.get('trusted_ingress_peers', {})))
     for destination in identity.get('external_destinations', []):
         if not values.get(destination['setting']):
             raise Error('Missing native app setting referenced by external_destinations')
-    record = {'version': 1, 'generation': str(uuid.uuid4()), 'project': project, 'app_directory': str(app),
-              'compose_file': values['COMPOSE_FILE'], 'active': False}
+    record = {'version': 2, 'generation': str(uuid.uuid4()), 'project': project, 'app_directory': str(app),
+              'compose_file': str(app_path(app, spec['compose_file'])), 'active': False,
+              'timeout': args.timeout, 'helpers_start_attempted': False, 'proxy_up_attempted': False,
+              'proxy_config': str(state / 'proxy-inputs/setup.yaml')}
     # Never publish rendered Compose or provider credentials to the terminal.
     result = run(compose_args(record, ROOT / 'scripts/empty.env') +
                  ['config', '--format', 'json'], values=values, check=False)
@@ -458,6 +448,35 @@ def prepare(args, state):
     return record, values, identity, model, [*shared_images.values(), *app_images.values()], platform, spec
 
 
+def public_config(record, values, spec, state):
+    name = state.name
+    # Public CLI validation limits installation names to 40 characters.
+    if len(name) > 40:
+        name = name[:27].rstrip('-') + '-' + hashlib.sha256(name.encode()).hexdigest()[:12]
+    return {
+        'schema_version': 1, 'name': name, 'adapter': 'envoy', 'infra': 'docker-compose',
+        'state_directory': str(state / 'proxy-state'),
+        'platform': {'mode': 'external', 'management_url': spec.get('management_url', 'http://127.0.0.1:9000'),
+                     'oxp_url': spec.get('scope_url', 'http://127.0.0.1:8081'),
+                     'cf_address': values['CF_ENFORCEMENT_ADDRESS']},
+        'mas': {'mode': 'existing', 'identity_file': str(state / 'identities.json')},
+        'ce': {'mode': 'none'},
+        'proxy': {'images': 'local', 'project': record['project'], 'compose_files': [record['compose_file']],
+                  'env_file': str(state / 'installation.env'),
+                  'check_compatibility': True},
+    }
+
+
+def preflight(record):
+    doctor = proxy('doctor', record)
+    if not isinstance(doctor, dict) or doctor.get('ready') is not True:
+        raise Error('Proxy doctor is not ready; check the selected app inputs and required tools')
+    compatibility = proxy('compatibility', record)
+    if not isinstance(compatibility, dict) or compatibility.get('status') != 'needs-verification':
+        raise Error('Proxy compatibility did not accept the app inputs; inspect public CLI diagnostics')
+    proxy('plan', record, arguments=['--action', 'proxy-up'])
+
+
 def wait_ready(url, timeout):
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
@@ -474,14 +493,19 @@ def wait_ready(url, timeout):
 def stop_instance(state):
     record = read_record(state)
     values = load_dotenv(state / 'installation.env')
-    ownership(record['project'], record['app_directory'])
-    native('unenroll', state)
-    run(compose_args(record, state / 'installation.env') + ['down', '--remove-orphans'],
-        values=values, timeout=180)
-    native('stop', state)
+    if record['proxy_up_attempted']:
+        proxy('proxy-down', record)
+        record['proxy_up_attempted'] = False
+        record['helpers_start_attempted'] = True
+        record['active'] = False
+        write_json(state / 'instance.json', record)
+    if record['helpers_start_attempted']:
+        ownership(record['project'], record['app_directory'])
+        run(compose_args(record, state / 'installation.env') + ['down'], values=values, timeout=180)
+        record['helpers_start_attempted'] = False
     record['active'] = False
     write_json(state / 'instance.json', record)
-    print(f'{state.name}: stopped; native controller data retained', flush=True)
+    print(f'{state.name}: app stopped; Proxy-owned resources follow upstream retention', flush=True)
 
 
 @contextmanager
@@ -516,28 +540,33 @@ def up(args):
     _, state = instance_paths(args.instance)
     with instance_lock(state):
         if (state / 'instance.json').is_file():
-            previous = json.loads(native('status', state).stdout)
-            if previous.get('deployments'):
-                raise Error('MAS is still enrolled; run mas:down for this instance before restarting')
+            previous = read_record(state)
+            if previous['active'] or previous['proxy_up_attempted'] or previous['helpers_start_attempted']:
+                raise Error('MAS instance has an unfinished run; use mas:down with this instance before restarting')
         record, values, identity, model, images, platform, spec = prepare(args, state)
         ownership(record['project'], record['app_directory'], stopped=True)
         free_ports(model)
         if docker('network', 'inspect', 'ioc-testbed', check=False).returncode:
             raise Error('Shared network ioc-testbed is unavailable; start the configured platform with task up')
         validate_registration(spec, identity)
-        for image in dict.fromkeys(images):
-            docker('pull', '--platform', platform, image, capture=False, timeout=600)
+        record['tool'] = proxy_cli.ensure_tool()
         write_json(state / 'identities.json', identity)
         write_environment(state / 'installation.env', values)
+        write_json(Path(record['proxy_config']), public_config(record, values, spec, state))
         write_json(state / 'instance.json', record)
+        preflight(record)
         try:
-            capture = native('capture', state)
-            write_json(state / 'context.json', json.loads(capture.stdout))
+            for image in dict.fromkeys(images):
+                docker('pull', '--platform', platform, image, capture=False, timeout=600)
             if record['prepare_services']:
+                record['helpers_start_attempted'] = True
+                write_json(state / 'instance.json', record)
                 run(compose_args(record, state / 'installation.env') +
-                    ['up', '-d', '--pull', 'never', *record['prepare_services']],
+                    ['up', '-d', '--no-build', '--pull', 'never', *record['prepare_services']],
                     values=values, capture=False, timeout=180)
-            native('enroll', state, capture=False)
+            record['proxy_up_attempted'] = True
+            write_json(state / 'instance.json', record)
+            proxy('proxy-up', record)
             wait_ready(record['readiness_url'], args.timeout)
             record['active'] = True
             write_json(state / 'instance.json', record)
@@ -546,16 +575,25 @@ def up(args):
             retire_instance(state)
             return
         except (Error, OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError) as error:
-            raise recovery_error(args.instance, error) from None
+            startup = str(error) if isinstance(error, Error) else 'MAS startup operation failed'
+            try:
+                retire_instance(state)
+            except Error as cleanup:
+                raise InstanceError(startup + '. Cleanup also failed: ' + str(cleanup)) from None
+            raise Error(startup + '. Instance cleanup completed; correct the startup error and retry') from None
     # Release the startup lock so a second terminal can stop this instance.
     try:
-        native('logs', state, capture=False, timeout=None)
+        while True:
+            time.sleep(.5)
+            current = read_record(state)
+            if current['generation'] != record['generation'] or not current['active']:
+                return
     except KeyboardInterrupt:
         pass
     finally:
         with retirement_signals():
             try:
-                with instance_lock(state, wait=610):
+                with instance_lock(state, wait=1200):
                     current = read_record(state)
                     # Another terminal may already have retired/restarted this name.
                     if current['generation'] == record['generation'] and current['active']:
@@ -572,7 +610,8 @@ def main(argv=None):
     parser.add_argument('--env-file')
     parser.add_argument('--identity-file')
     parser.add_argument('--set', dest='settings', action='append', default=[])
-    parser.add_argument('--timeout', type=int, default=180)
+    parser.add_argument('--timeout', type=int, default=180, help='App readiness wait only (1–600 seconds)')
+    parser.add_argument('--tail', type=int, default=100, help='Public Proxy log snapshot size (1–10000)')
     try:
         forwarded = json.loads(os.environ.get('IOC_TESTBED__INTERNAL_MAS_ARGUMENTS', '[]'))
         if forwarded is None:
@@ -592,8 +631,8 @@ def main(argv=None):
         if args.action == 'yaml-json':
             print(os.environ['IOC_TESTBED__INTERNAL_MAS_YAML_JSON'])
             return 0
-        if not args.instance or not 1 <= args.timeout <= 600:
-            raise Error('Provide --instance and a timeout from 1 to 600 seconds')
+        if not args.instance or not 1 <= args.timeout <= 600 or not 1 <= args.tail <= 10000:
+            raise Error('Provide --instance, a timeout from 1 to 600 seconds and a tail from 1 to 10000')
         _, state = instance_paths(args.instance)
         if args.action == 'up':
             def terminate(signum, frame):
@@ -608,12 +647,13 @@ def main(argv=None):
         else:
             record = read_record(state)
             if args.action == 'logs':
-                native('logs', state, capture=False, timeout=None)
+                output = proxy('logs', record, arguments=['--component', 'proxy', '--tail', str(args.tail)])
+                print(json.dumps(output, indent=2))
             else:
-                status = json.loads(native('status', state).stdout)
+                status = proxy('status', record)
                 location = urlsplit(record['readiness_url'])
                 print(json.dumps({'instance': args.instance, 'project': record['project'],
-                                  'url': f'{location.scheme}://{location.netloc}', **status}, indent=2))
+                                  'url': f'{location.scheme}://{location.netloc}', 'proxy': status}, indent=2))
         return 0
     except KeyboardInterrupt:
         return 130

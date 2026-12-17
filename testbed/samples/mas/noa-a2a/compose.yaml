@@ -141,8 +141,10 @@ services:
       timeout: 3s
       retries: 12
 
-  # The upstream runtime recipe supplies these services and their images.
+  # Public Proxy Compose inputs; the CLI owns activation of these services.
   envoy:
+    image: ${ENVOY_IMAGE:?Use the MAS launcher}
+    profiles: [envoy]
     platform: ${ENFORCEMENT_PLATFORM:-linux/amd64}
     network_mode: service:mcp-network
     healthcheck:
@@ -152,8 +154,12 @@ services:
       mcp-ingress-guard:
         condition: service_completed_successfully
   sidecar-installer:
+    image: ${SIDECAR_IMAGE:?Use the MAS launcher}
+    profiles: [envoy]
     platform: ${ENFORCEMENT_PLATFORM:-linux/amd64}
   traceparent-wasm-installer:
+    image: ${TRACEPARENT_WASM_IMAGE:?Use the MAS launcher}
+    profiles: [envoy]
     platform: ${ENFORCEMENT_PLATFORM:-linux/amd64}
 
   # Forward OTLP to the existing platform collector while agents stay isolated.
