@@ -24,7 +24,7 @@ from configuration import (is_secret_setting, required_settings, validate_spec, 
 
 ROOT = Path(__file__).resolve().parents[1]
 PROJECT = 'ioc-testbed'
-ACTIONS = {'up', 'init', 'health', 'down', 'status', 'logs', 'pull', 'delete', 'config', 'check', 'check:offline'}
+ACTIONS = {'up', 'init', 'health', 'down', 'status', 'status:watch', 'logs', 'pull', 'delete', 'config', 'check', 'check:offline'}
 
 
 class Error(Exception):
@@ -96,7 +96,7 @@ def metadata():
 
 def public_keys(catalogue, versions):
     keys = {'IOC_TESTBED__CES', 'IOC_TESTBED__EXCLUDE', 'IOC_TESTBED__UNIT', 'IOC_TESTBED__PLATFORM',
-            'IOC_TESTBED__CF_MGMT_API_TOKEN', 'IOC_TESTBED__CE_RADAR_CALLBACK_URL'}
+            'IOC_TESTBED__CF_MGMT_API_TOKEN', 'IOC_TESTBED__CE_RADAR_CALLBACK_URL', 'IOC_TESTBED__WATCH_INTERVAL'}
     for fragment in {u['fragment'] for u in catalogue['units'].values()}:
         keys.update(re.findall(r'(?<!\$)\$\{([A-Z][A-Z0-9_]*)', contained(fragment).read_text()))
     for unit in catalogue['units'].values():
@@ -118,18 +118,20 @@ def effective():
     return {k: str(v) for k, v in context.items() if isinstance(v, (str, int, float))}
 
 
-def command(args, *, env=None, capture=False, check=True):
+def command(args, *, env=None, capture=False, check=True, timeout=None):
+    bounds = {} if timeout is None else {'timeout': timeout}
     result = subprocess.run(args, cwd=ROOT, env=env, text=True,
                             stdout=subprocess.PIPE if capture else None,
-                            stderr=subprocess.PIPE if capture else None)
+                            stderr=subprocess.PIPE if capture else None, **bounds)
     if check and result.returncode:
         # Captured Compose validation output may include resolved secrets.
         raise Error(f'{args[0]} {args[1] if len(args) > 1 else ""} failed (exit {result.returncode})')
     return result
 
 
-def docker(*args, capture=True, check=True):
-    return command(['docker', *args], capture=capture, check=check)
+def docker(*args, capture=True, check=True, timeout=None):
+    bounds = {} if timeout is None else {'timeout': timeout}
+    return command(['docker', *args], capture=capture, check=check, **bounds)
 
 
 def compose_env(values):
@@ -171,7 +173,7 @@ def select(catalogue, values):
     return chosen - deferred, external, deferred
 
 
-def render(catalogue, versions, values, *, include_deferred=False):
+def render(catalogue, versions, values, *, include_deferred=False, ce_names=None):
     selected, external, deferred = select(catalogue, values)
     if include_deferred:
         selected |= deferred
@@ -199,6 +201,9 @@ def render(catalogue, versions, values, *, include_deferred=False):
     all_services = model['services']
     if set(all_services) != {u['service'] for u in catalogue['units'].values()}:
         raise Error('Catalogue and Compose services differ')
+    if ce_names is not None:
+        from status_report import ce_registration_names
+        ce_names.update(ce_registration_names(catalogue, all_services))
     services = {catalogue['units'][u]['service'] for u in selected}
     model['services'] = {s: item for s, item in all_services.items() if s in services}
     for unit in selected:
@@ -289,14 +294,15 @@ def validate_model(model, *, startup=False):
                     contained(definition['file'], exists=startup)
 
 
-def project_containers(unit=None, catalogue=None):
+def project_containers(unit=None, catalogue=None, *, timeout=None):
+    bounds = {} if timeout is None else {'timeout': timeout}
     args = ['ps', '-aq', '--filter', f'label=com.docker.compose.project={PROJECT}']
     if unit:
         if unit not in catalogue['units']:
             raise Error('Unknown IOC_TESTBED__UNIT')
         args += ['--filter', 'label=com.docker.compose.service=' + catalogue['units'][unit]['service']]
-    ids = docker(*args).stdout.split()
-    return json.loads(docker('inspect', *ids).stdout) if ids else []
+    ids = docker(*args, **bounds).stdout.split()
+    return json.loads(docker('inspect', *ids, **bounds).stdout) if ids else []
 
 
 def healthy(state, role):
@@ -523,8 +529,23 @@ def validate_configuration(catalogue, values, selected):
 
 
 def runtime(action, catalogue, versions, values):
+    if action == 'status:watch':
+        from status_watch import require_terminal, interval, terminal_input, quit_input
+        require_terminal()
+        interval(values)
+        with terminal_input() as fd:
+            if quit_input(fd):
+                return
     static_check(catalogue)
-    model, selected, external, deferred = render(catalogue, versions, values, include_deferred=action == 'init')
+    ce_names = {} if action in ('status', 'status:watch') else None
+    options = {'include_deferred': action == 'init'}
+    if ce_names is not None:
+        options['ce_names'] = ce_names
+    model, selected, external, deferred = render(catalogue, versions, values, **options)
+    if action == 'status:watch':
+        from status_watch import run
+        run(sys.modules[__name__], catalogue, model, selected, external, deferred, values, ce_names=ce_names)
+        return
     if action == 'config':
         print(json.dumps(model, indent=2))
         return
@@ -536,7 +557,7 @@ def runtime(action, catalogue, versions, values):
         from status_report import show_status
         containers = {c['Config']['Labels']['com.docker.compose.service']: c for c in project_containers()}
         rows = list(assess_health(catalogue, selected, external, deferred, values, containers, verify_external=False))
-        if not show_status(catalogue, model, rows, containers, values, compose_env(values)):
+        if not show_status(catalogue, model, rows, containers, values, compose_env(values), ce_names=ce_names):
             raise Error('Testbed status includes unready components or failed CF registration')
         return
     if action == 'check':
@@ -653,7 +674,7 @@ def check(catalogue, versions):
     print('Offline checks passed.', flush=True)
 
 
-def main():
+def _main():
     if sys.version_info < (3, 11):
         raise Error('Python 3.11+ is required; run the testbed through Task and uv')
     mode = sys.argv[1]
@@ -663,6 +684,9 @@ def main():
         print(os.environ['IOC_TESTBED__INTERNAL_EXPORTER_CONFIG'])
     elif mode == 'entry':
         action = sys.argv[2]
+        if action == 'status:watch':
+            from status_watch import require_terminal
+            require_terminal()
         if action not in ACTIONS:
             raise Error('Unknown action')
         # Forward data only. Re-evaluate the YAML metadata in a fresh Task invocation,
@@ -679,7 +703,13 @@ def main():
             if key in values:
                 child_env[key] = values[key]
         helper = '_dispatch' if offline else '_runtime'
-        command(['task', '--dir', str(ROOT), '--taskfile', str(ROOT / 'Taskfile.yml'), helper], env=child_env)
+        args = ['task', '--dir', str(ROOT), '--taskfile', str(ROOT / 'Taskfile.yml'), helper]
+        if action == 'status:watch':
+            from status_watch import run_entry
+            if run_entry(args, child_env, ROOT):
+                raise Error('status:watch failed')
+        else:
+            command(args, env=child_env)
     elif mode in ('runtime', 'dispatch'):
         action = os.environ['IOC_TESTBED__INTERNAL_ACTION']
         if mode == 'dispatch' and action in ('check', 'check:offline'):
@@ -704,6 +734,25 @@ def main():
             raise Error('Invalid offline action')
     else:
         raise Error('Unknown entry mode')
+
+
+def main():
+    watch_entry = sys.argv[1:3] == ['entry', 'status:watch']
+    watch_runtime = sys.argv[1:2] == ['runtime'] and os.environ.get('IOC_TESTBED__INTERNAL_ACTION') == 'status:watch'
+    if not (watch_entry or watch_runtime):
+        return _main()
+    try:
+        from status_watch import require_terminal, terminal_input, signals
+        def stop_watch(*_):
+            raise KeyboardInterrupt
+        with signals(stop_watch):
+            require_terminal()
+            if watch_entry:
+                with terminal_input():
+                    return _main()
+            return _main()
+    except KeyboardInterrupt:
+        return
 
 
 if __name__ == '__main__':

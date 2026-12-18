@@ -27,11 +27,22 @@ def main():
     parser.add_argument('--report-ces', action='store_true', help='Report all registered CEs for the configured CFN')
     parser.add_argument('--cfn-id', help='Require this API-reported CFN identity')
     parser.add_argument('--since', help='Require API last_seen after this ISO-8601 timestamp with timezone')
+    parser.add_argument('--resolved-settings', action='store_true', help=argparse.SUPPRESS)
     args = parser.parse_args()
     if args.report_ces and (args.cfn_id is not None or args.since is not None):
         parser.error('--report-ces cannot be combined with --cfn-id or --since')
     if args.since is not None:
         timestamp(args.since)
+    if args.resolved_settings:
+        if not args.report_ces or not args.api_url or args.report:
+            raise ValueError('Invalid resolved report mode')
+        cfn_name = os.environ.get('IOC_TESTBED__CFN_NAME', '')
+        if not cfn_name.strip():
+            raise ValueError('Missing resolved CFN name')
+        record = read_registrations(args.api_url, cfn_name,
+                                    token=os.environ.get('IOC_TESTBED__CF_MGMT_API_TOKEN', ''))
+        print(json.dumps(record, indent=2))
+        return
     result = subprocess.run(['task', 'config', 'IOC_TESTBED__EXCLUDE='], cwd=ROOT, text=True, capture_output=True, check=True)
     services = json.loads(result.stdout)['services']
     if not args.report_ces and 'ce-template' not in services:

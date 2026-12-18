@@ -178,6 +178,7 @@ Run commands from this folder:
 | `task init` | Repeat applicable database and telemetry schema jobs against configured endpoints |
 | `task health` | Check selected managed daemons/jobs and the external-CFN probe when applicable |
 | `task status` | Group selected managed readiness by unit ID, with CF registration and browser URLs |
+| `task status:watch` | Refresh a read-only terminal table of platform units |
 | `task logs IOC_TESTBED__UNIT=cf.cfn` | Last 100 log lines for that unit; omit IOC_TESTBED__UNIT for all project containers |
 | `task pull` | Pull selected published images |
 | `task delete` | Show project containers/volumes and permanently remove them after typing `delete` |
@@ -332,7 +333,11 @@ with the missing unit IDs and does not affect the status exit code. The
 standalone verification script remains available for an external replacement.
 
 Status displays `Registered`, the CFN name, and a `ces` list with each CE's
-`name`, `version`, `status` and `enabled` flag. These are API-reported observations,
+`name`, `version`, `status` and `enabled` flag. A uniquely matching testbed CE
+adds its `unit` ID (for example `ce.demo`), including when deselected or excluded;
+`name` remains its actual Management registration name. Matches use the resolved
+Compose registration names, including custom names. Unknown or ambiguous names
+keep their registered names without an invented unit ID. These are API-reported observations,
 not proof of recent communication or an end-to-end data flow. No age threshold
 or automatic probe retry is applied. Each selected managed CE must have exactly
 one enabled, online version with its configured name (`CE_NAME` for Template/Demo,
@@ -425,6 +430,55 @@ Its Envoy reference is fixed to `envoyproxy/envoy:contrib-v1.38.0`; selecting a
 different Envoy image fails explicitly. Public CLI logs are snapshots, and the
 CLI owns its controller/storage lifecycle. See the MAS guide for first-use tool
 installation and `task check:mas-cli` public fixture probes without enrollment.
+
+### Live terminal status
+
+Run `task status:watch` in a terminal for the same platform selection in a
+refreshing table. It shows the `cf`, `scope`, `ces`, `infra` and `initialization`
+groups, with status, uptime, restart count, last-seen age and the existing URLs.
+Section titles have full-width dashed dividers, with a space after the title
+(for example `CF ---` and `CEs ---`) and a blank line before each section.
+The header counts ready selected managed units; excluded/deferred and
+registered-only rows are informational. MAS and Proxy instances use their
+[separate status command](samples/mas/README.md).
+
+```sh
+task status:watch
+# Integer seconds, minimum 1; the default is 2.
+task status:watch IOC_TESTBED__WATCH_INTERVAL=5
+```
+
+Press `q` or Ctrl+C to quit. The command restores the terminal and returns zero
+on quit even when units are unready. Explicit process signals allow up to 15 seconds
+for the owned nested process group to stop; API checks are cancelled rather than waiting for
+their normal deadline. Redirected output is rejected; use plain
+`task status` for scripts. Existing `IOC_TESTBED__NO_COLOR` and
+`IOC_TESTBED__FORCE_COLOR` controls apply. No history or runtime state is written.
+
+CE rows combine container and Management status. Managed CE last-seen ages come
+only from the matching enabled CE's Management heartbeat; unknown heartbeats show
+`–`. If registration cannot apply because a required component is excluded,
+container readiness still applies and the registration suffix is neutral.
+Registered-only rows use their known testbed unit ID, such as `ce.demo`, while
+retaining `(registered only)`; external or ambiguous registrations use their
+registered names. Their last-seen ages come from their own registration record,
+including disabled versions.
+Other running containers use their newest successful Docker health probe, or
+dimmed `now` when they have no healthcheck. Stopped containers and jobs use their
+finished time. Last-seen ages turn yellow after three healthcheck intervals
+(30 seconds per interval when unspecified), red for unready units, and grey
+for finished initialization jobs and registered-only CEs.
+
+Registration refreshes independently, at most once every ten seconds; its
+header shows the age of the last completed check. A failed check is shown
+explicitly, retaining stale registered-only inventory without claiming it is
+currently Online. The last five observed status changes are kept in memory;
+a changed row is bold for one refresh. The initial observation is the baseline.
+
+On narrow terminals the table drops restart count, uptime, then last-seen age,
+keeping status and URL. Long retained values wrap; unit names shorten last.
+Resize redraws the table. Use a sufficiently tall window to see every row;
+there is no scrolling or interactive service control.
 
 ## Optional RADAR detection
 

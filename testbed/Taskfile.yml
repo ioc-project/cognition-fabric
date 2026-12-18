@@ -86,6 +86,15 @@ tasks:
     env: *testbed_env
     cmds:
     - uv run --no-project --no-config --no-env-file --python 3.11 python scripts/testbed.py entry status
+  status:watch:
+    desc: Watch grouped platform readiness in a live terminal table
+    silent: true
+    env:
+      IOC_TESTBED__INTERNAL_CONTEXT: '{{toJson .}}'
+      IOC_TESTBED__INTERNAL_METADATA: '{{dict "versions" (fromYaml ._versions) "catalogue" (fromYaml ._catalogue) "taskfile" (fromYaml ._taskfile) | toJson}}'
+      PYTHONDONTWRITEBYTECODE: '1'
+    cmds:
+    - uv run --no-project --no-config --no-env-file --python 3.11 python scripts/testbed.py entry status:watch
   logs:
     desc: Show project logs, optionally filtered by IOC_TESTBED__UNIT
     silent: true

@@ -11,6 +11,8 @@ import re
 import signal
 import subprocess
 import sys
+import time
+import threading
 from urllib.parse import urlsplit, urlunsplit
 
 from console import colorize
@@ -85,25 +87,106 @@ def component_urls(catalogue, unit, services, containers, values):
     return links
 
 
+def ce_registration_names(catalogue, services):
+    """Resolve CE registration names from the same Compose data used for startup."""
+    names = {}
+    for unit, entry in catalogue['units'].items():
+        setting = entry.get('registration_name_env')
+        value = services.get(entry['service'], {}).get('environment', {}).get(setting) if setting else None
+        if isinstance(value, str) and value:
+            names[unit] = value.replace('$$', '$')
+    return names
 
-def run_verifier(env, api_url):
+
+def ce_unit_name(name, registration_names):
+    """Return a catalogue ID only when the configured registration name is unique."""
+    matches = [unit for unit, registered in registration_names.items() if registered == name]
+    return matches[0] if len(matches) == 1 else None
+
+
+class VerifierOwner:
+    """Reserve ownership before spawn and cancel a child arriving after shutdown."""
+
+    def __init__(self):
+        self.cancel = threading.Event()
+        self.lock = threading.Lock()
+        self.process = None
+
+    def spawn(self, args, **kwargs):
+        with self.lock:
+            if self.cancel.is_set():
+                raise InterruptedError('Registration check cancelled')
+        process = subprocess.Popen(args, **kwargs)
+        with self.lock:
+            self.process = process
+        if self.cancel.is_set():
+            self.stop()
+        return process
+
+    def stop(self):
+        self.cancel.set()
+        with self.lock:
+            if self.process is not None:
+                try:
+                    os.killpg(self.process.pid, signal.SIGKILL)
+                except ProcessLookupError:
+                    pass
+
+    def release(self, process):
+        with self.lock:
+            if self.process is process:
+                self.process = None
+
+
+def run_verifier(env, api_url, *, cancel=None, resolved=False, owner=None):
     args = [sys.executable, str(ROOT / 'scripts/cf-verify-registration.py'), '--report-ces', '--api-url', api_url]
-    process = subprocess.Popen(args, cwd=ROOT, env=env, text=True, stdout=subprocess.PIPE,
+    if resolved:
+        args.append('--resolved-settings')
+    if cancel is not None and cancel.is_set():
+        raise InterruptedError('Registration check cancelled')
+    spawn = owner.spawn if owner is not None else subprocess.Popen
+    process = spawn(args, cwd=ROOT, env=env, text=True, stdout=subprocess.PIPE,
                                stderr=subprocess.PIPE, start_new_session=True)
     try:
-        stdout, stderr = process.communicate(timeout=20)
+        if cancel is None:
+            stdout, stderr = process.communicate(timeout=20)
+        else:
+            deadline = time.monotonic() + 20
+            while True:
+                if cancel.is_set():
+                    raise InterruptedError('Registration check cancelled')
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    raise subprocess.TimeoutExpired(args, 20)
+                try:
+                    stdout, stderr = process.communicate(timeout=min(.2, remaining))
+                    break
+                except subprocess.TimeoutExpired:
+                    continue
     except BaseException:
         # Only the process group created for this read-only API check is signalled.
         try:
             os.killpg(process.pid, signal.SIGKILL)
         except ProcessLookupError:
             pass
-        process.communicate()
+        if cancel is None:
+            process.communicate()
+        else:
+            try:
+                process.communicate(timeout=1)
+            except subprocess.TimeoutExpired:
+                for stream in (process.stdout, process.stderr):
+                    if stream:
+                        stream.close()
+                process.wait(timeout=1)
         raise
+    finally:
+        if owner is not None:
+            owner.release(process)
     return subprocess.CompletedProcess(args, process.returncode, stdout, stderr)
 
 
-def registration(rows, env, api_url, *, selected, definition, expected_ces=()):
+def registration_gate(rows, api_url, *, selected, definition):
     if definition['subject'] not in selected:
         return {'status': 'Not applicable', 'reason': definition['subject'] + ' is not selected'}, 90, True
     missing = set(definition['requires']) - selected
@@ -112,8 +195,15 @@ def registration(rows, env, api_url, *, selected, definition, expected_ces=()):
     mgmt_row = next((row for row in rows if row[0] == definition['origin']), None)
     if not mgmt_row or not mgmt_row[3] or not api_url:
         return {'status': 'Unavailable', 'reason': 'Management API is not ready'}, 33, False
+    return None
+
+
+def registration(rows, env, api_url, *, selected, definition, expected_ces=(), metadata=None, verifier=None):
+    gate = registration_gate(rows, api_url, selected=selected, definition=definition)
+    if gate is not None:
+        return gate
     try:
-        result = run_verifier(env, api_url)
+        result = (verifier or run_verifier)(env, api_url)
     except (OSError, subprocess.TimeoutExpired):
         return {'status': 'Unavailable', 'reason': 'Management API registration check could not complete'}, 33, False
     if result.returncode:
@@ -144,6 +234,17 @@ def registration(rows, env, api_url, *, selected, definition, expected_ces=()):
             ces.append({'name': ce['name'], 'version': ce['version'],
                         'status': ce['status'].capitalize(), 'enabled': ce['enabled']})
         fields = {'status': 'Registered', 'cfn': row['cfn_name'], 'ces': ces}
+        if metadata is not None:
+            from cf_registration import timestamp, RegistrationError
+            records = []
+            for source, ce in zip(row['ces'], ces):
+                seen = source.get('last_seen')
+                try:
+                    seen = timestamp(seen).isoformat() if isinstance(seen, str) else None
+                except RegistrationError:
+                    seen = None
+                records.append({**ce, 'last_seen': seen})
+            metadata['ces'] = records
     except (ValueError, KeyError, TypeError, AttributeError):
         return {'status': 'Failed', 'reason': 'Management API registration returned an invalid report'}, 31, False
     unready = []
@@ -156,7 +257,7 @@ def registration(rows, env, api_url, *, selected, definition, expected_ces=()):
     return fields, 31 if unready else 32, not unready
 
 
-def show_status(catalogue, model, rows, containers, values, env):
+def registration_context(catalogue, model, containers, values, env):
     env = dict(env)
     for unit, internal, setting in [('cf.mgmt', 'CFN_NAME', 'IOC_TESTBED__CFN_NAME'),
                                      ('cf.cfn', 'CFN_NAME', 'IOC_TESTBED__CFN_NAME')]:
@@ -168,6 +269,17 @@ def show_status(catalogue, model, rows, containers, values, env):
             if not env.get(setting):
                 # Compose applies defaults to explicit empty overrides as well.
                 env[setting] = effective
+    definition = catalogue['status_checks']['cf.registration']
+    api_url = component_urls(catalogue, definition['origin'], model['services'], containers, values).get('api_url')
+    selected = {unit for unit, entry in catalogue['units'].items() if entry['service'] in model['services']}
+    expected_ces = [model['services'][entry['service']]['environment'][entry['registration_name_env']].replace('$$', '$')
+                    for unit, entry in catalogue['units'].items()
+                    if unit in selected and entry.get('registration_name_env')]
+    return env, api_url, selected, expected_ces, definition
+
+
+def collect_status(catalogue, model, rows, containers, values, env, *, registration_result=None, ce_names=None):
+    """Collect public YAML fields separately from allowlisted terminal metadata."""
     groups = {name: [] for name in GROUPS}
     for unit, status, code, ready in rows:
         entry = catalogue['units'][unit]
@@ -177,15 +289,58 @@ def show_status(catalogue, model, rows, containers, values, env):
         fields = {'status': status}
         fields.update(component_urls(catalogue, unit, model['services'], containers, values))
         groups.setdefault(group, []).append((unit, fields, code))
-    definition = catalogue['status_checks']['cf.registration']
-    api_url = component_urls(catalogue, definition['origin'], model['services'], containers, values).get('api_url')
-    selected = {unit for unit, entry in catalogue['units'].items() if entry['service'] in model['services']}
-    expected_ces = [model['services'][entry['service']]['environment'][entry['registration_name_env']].replace('$$', '$')
-                    for unit, entry in catalogue['units'].items()
-                    if unit in selected and entry.get('registration_name_env')]
-    reg_fields, reg_code, reg_ok = registration(rows, env, api_url, selected=selected,
-                                               definition=definition, expected_ces=expected_ces)
-    groups['cf'].append(('registration', reg_fields, reg_code))
+    env, api_url, selected, expected_ces, definition = registration_context(catalogue, model, containers, values, env)
+    if registration_result is None:
+        metadata = {}
+        fields, code, ok = registration(rows, env, api_url, selected=selected, definition=definition,
+                                        expected_ces=expected_ces, metadata=metadata)
+        registration_result = {'fields': fields, 'code': code, 'ok': ok, 'ces': metadata.get('ces', [])}
+    ce_names = ce_registration_names(catalogue, model['services']) if ce_names is None else dict(ce_names)
+    registration_result = dict(registration_result)
+    fields = dict(registration_result['fields'])
+    if 'ces' in fields:
+        labelled = []
+        for ce in fields['ces']:
+            record = {key: value for key, value in ce.items() if key != 'unit'}
+            unit = ce_unit_name(ce['name'], ce_names)
+            if unit is not None:
+                record['unit'] = unit
+            labelled.append(record)
+        fields['ces'] = labelled
+    registration_result['fields'] = fields
+    groups['cf'].append(('registration', registration_result['fields'], registration_result['code']))
+    units = []
+    for unit, status, code, ready in rows:
+        entry = catalogue['units'][unit]
+        service = model['services'].get(entry['service'], {})
+        container = containers.get(entry['service'])
+        state = (container or {}).get('State', {})
+        raw_health = state.get('Health', {}) or {}
+        safe_state = {key: state.get(key) for key in ('Status', 'ExitCode', 'StartedAt', 'FinishedAt')}
+        if raw_health:
+            safe_state['Health'] = {'Status': raw_health.get('Status'), 'Log': [
+                {key: probe.get(key) for key in ('End', 'ExitCode')} for probe in (raw_health.get('Log') or [])]}
+        healthcheck = service.get('healthcheck') or {}
+        safe_healthcheck = {'interval': healthcheck.get('interval'),
+                            'disable': bool(healthcheck.get('disable') or healthcheck.get('test') == ['NONE'])} if healthcheck else {}
+        ce_name = service.get('environment', {}).get(entry.get('registration_name_env', ''))
+        units.append({'unit': unit, 'key': unit, 'group': 'initialization' if entry['role'] == 'job' else
+                      ('ces' if unit.startswith('ce.') else unit.split('.')[0]),
+                      'status': status, 'code': code, 'ready': ready, 'role': entry['role'],
+                      'managed': unit in selected, 'state': safe_state,
+                      'restarts': container.get('RestartCount') if container else None,
+                      'has_container': container is not None,
+                      'healthcheck': safe_healthcheck,
+                      'ce_name': ce_name.replace('$$', '$') if ce_name is not None else None,
+                      'ce_unit': bool(entry.get('registration_name_env')),
+                      'urls': component_urls(catalogue, unit, model['services'], containers, values)})
+    return {'groups': groups, 'units': units, 'registration': registration_result, 'ce_names': ce_names,
+            'ok': all(row[3] for row in rows) and registration_result['ok']}
+
+
+def print_status(snapshot):
+    """Print the established grouped YAML representation without watch-only metadata."""
+    groups = snapshot['groups']
     first = True
     for group, entries in groups.items():
         if not entries:
@@ -211,4 +366,8 @@ def show_status(catalogue, model, rows, containers, values, env):
                 if field == 'status':
                     text = colorize(text, code)
                 print(f'    {scalar(field)}: {text}', flush=True)
-    return all(row[3] for row in rows) and reg_ok
+    return snapshot['ok']
+
+
+def show_status(catalogue, model, rows, containers, values, env, *, ce_names=None):
+    return print_status(collect_status(catalogue, model, rows, containers, values, env, ce_names=ce_names))

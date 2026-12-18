@@ -166,6 +166,9 @@ def run_checks(tb, catalogue, versions):
             clickhouse_initialization(tb, clean_env)
         with check_item('Grouped status, URLs and registration'):
             grouped_status(tb, catalogue, versions, fixtures)
+        from status_watch_checks import check as watch_checks
+        with check_item('Live status table, freshness, history and terminal cleanup'):
+            watch_checks(tb, require)
         with check_item('Status exclusions and registration scope'):
             status_exclusions(tb, catalogue, versions, fixtures)
         with check_item('CF Management API contract and failures'):
@@ -242,7 +245,7 @@ def confirmed_deletion(tb):
 
 def component_settings(tb, catalogue, versions, fixtures):
     keys = tb.public_keys(catalogue, versions)
-    controls = {'IOC_TESTBED__CES', 'IOC_TESTBED__EXCLUDE', 'IOC_TESTBED__UNIT', 'IOC_TESTBED__PLATFORM'}
+    controls = {'IOC_TESTBED__CES', 'IOC_TESTBED__EXCLUDE', 'IOC_TESTBED__UNIT', 'IOC_TESTBED__PLATFORM', 'IOC_TESTBED__WATCH_INTERVAL'}
     prefixes = ('SCALE_DB_', 'CF_MGMT_', 'CF_UI_', 'CFN_', 'SCOPE_', 'CE_', 'OTEL_COLLECTOR_', 'PROXY_')
     require(all(key.startswith('IOC_TESTBED__') and not key.startswith('IOC_TESTBED__IOC_') for key in keys),
             'Every testbed setting must use its namespace without repeating IOC')
@@ -939,8 +942,9 @@ def registration_api(tb, catalogue, versions, fixtures):
     require(query.call_args.args[0] == 'http://localhost:19000', 'CLI API endpoint ignored configured host port')
     require(query.call_args.kwargs['token'] == 'public-api-token', 'CLI did not pass the configured API token')
     for ces in ('demo', '', 'template,demo'):
+        ce_names = {}
         selected_model, selected, external, deferred = tb.render(catalogue, versions,
-            {**fixtures, 'IOC_TESTBED__CES': ces})
+            {**fixtures, 'IOC_TESTBED__CES': ces}, ce_names=ce_names)
         configured = subprocess.CompletedProcess([], 0, json.dumps(selected_model), '')
         with mock.patch.object(verifier.subprocess, 'run', side_effect=[configured, settings]), \
                 mock.patch.object(verifier, 'read_registrations', return_value=report) as query_all, \
@@ -955,13 +959,20 @@ def registration_api(tb, catalogue, versions, fixtures):
         response = subprocess.CompletedProcess([], 0, json.dumps(report), '')
         with mock.patch.object(status_report, 'run_verifier', return_value=response), \
                 contextlib.redirect_stdout(io.StringIO()) as output:
-            ready = status_report.show_status(catalogue, selected_model, rows, {}, fixtures, {})
+            ready = status_report.show_status(catalogue, selected_model, rows, {}, fixtures, {}, ce_names=ce_names)
         require(ready and output.getvalue().count('      - name:') == 3,
                 'Managed CE selection hid API registrations or required Template CE')
+        require('unit: ce.demo' in output.getvalue() and 'unit: ce.template' in output.getvalue(),
+                'Standard status omitted known CE unit IDs outside the managed selection')
+    renamed = {}
+    _, selected_without_ces, *_ = tb.render(catalogue, versions,
+        {**fixtures, 'IOC_TESTBED__CES': '', 'IOC_TESTBED__CE_DEMO_NAME': 'renamed-demo'}, ce_names=renamed)
+    require('ce.demo' not in selected_without_ces and renamed['ce.demo'] == 'renamed-demo',
+            'Deselected CE naming ignored effective Compose overrides')
     missing_demo = {**report, 'ces': [ce for ce in report['ces'] if ce['name'] != 'demo-ce']}
     with mock.patch.object(status_report, 'run_verifier', return_value=subprocess.CompletedProcess(
             [], 0, json.dumps(missing_demo), '')), contextlib.redirect_stdout(io.StringIO()):
-        require(not status_report.show_status(catalogue, selected_model, rows, {}, fixtures, {}),
+        require(not status_report.show_status(catalogue, selected_model, rows, {}, fixtures, {}, ce_names=ce_names),
                 'Two-CE status ignored missing Demo registration')
     with mock.patch.object(status_report, 'run_verifier', return_value=subprocess.CompletedProcess(
             [], 0, json.dumps({'cfn_name': 'fixture-cfn', 'ces': []}), '')):
