@@ -222,6 +222,15 @@ change Docker's global address pools.
 
 ## Add a Docker MAS through data files
 
+For agent-guided generation and CF onboarding, use `$mas-onboard` in Codex or
+`/mas-onboard` in Claude Code from the testbed root. The root `README.md` section
+"Agent-guided MAS onboarding" covers agent setup and invocation; the shared
+workflow is `skills/mas-onboard/SKILL.md`. It produces the same data-file format
+under Git-ignored `private/mas/<instance>/`, accepts source/docs or pasted examples,
+asks for missing evidence/settings, and checks for existing registrations before
+creating one. The manual format below remains available. Generated app files
+retain their native environment variables and use the same independent runner.
+
 First meet the upstream [agent onboarding prerequisites](https://github.com/ioc-project/enforcement-proxy/blob/ioc-proxy-cli-v0.8.2/portal/docs/quickstart/agent.md).
 Each enrolled Linux workload needs `/bin/sh`, `/bin/sleep`, `/bin/readlink`,
 private PID namespaces and an effective healthcheck. Its clients must consume

@@ -431,7 +431,57 @@ different Envoy image fails explicitly. Public CLI logs are snapshots, and the
 CLI owns its controller/storage lifecycle. See the MAS guide for first-use tool
 installation and `task check:mas-cli` public fixture probes without enrollment.
 
-### Live terminal status
+## Agent-guided MAS onboarding
+
+The included [MAS onboarding skill](skills/mas-onboard/SKILL.md) accepts an app
+repository/local source directory, pinned published image, documentation URLs or
+pasted documentation. It inspects the application's requirements, asks for missing
+evidence or required settings, checks existing CF registrations, and writes an
+independent app bundle under the Git-ignored `private/mas/<instance>/` directory.
+It uses the Management HTTP API; it requires no CF source or database access.
+
+First complete [platform setup](#setup) and the
+[MAS runner prerequisites](samples/mas/README.md), including Docker Engine 25+
+for the optional Proxy integration. Use a current
+[Codex CLI](https://developers.openai.com/codex/cli/) or
+[Claude Code](https://code.claude.com/docs/en/setup) with local file, shell and
+HTTP access. On Windows run the agent and testbed inside the same WSL2 environment.
+Supply registry/repository access when the selected app requires it. This workflow
+uses the agent's configured model; it does not require another model API key for
+the onboarding agent. The MAS may require its own provider credentials.
+
+Start the agent from `testbed/`. The tracked wrappers load the same common skill:
+
+| Agent | Wrapper | Invocation |
+| --- | --- | --- |
+| Codex | `.agents/skills/mas-onboard/SKILL.md` | `$mas-onboard` followed by the app inputs |
+| Claude Code | `.claude/skills/mas-onboard/SKILL.md` | `/mas-onboard` followed by the app inputs |
+
+For example, ask it to onboard your MAS from a repository URL and published image,
+name the intended Management endpoint/workspace, and provide documentation links.
+If the wrapper is not discovered by the client, explicitly ask the agent to read
+the wrapper at its listed path. No root-repository or global agent configuration
+changes are needed. Other coding agents can read the common skill directly.
+
+The skill asks plain-text questions when a source/image does not explain the app.
+Keep its native provider variable names and enter real keys in the generated
+private `.env`. It stops on an existing or plausible matching onboarding until
+you choose reuse or another instance. Partial topology is supported; missing
+runtime identities or incompatible images are reported as launch blockers.
+
+Its summary includes the saved MAS/MCP IDs, generated files, checks actually run
+and a command such as:
+
+```sh
+task run:full-mas -- --app private/mas/support-one --instance support-one
+```
+
+Generation/onboarding does not start the app automatically. Startup performs the
+existing runner's public Proxy preflight. It manages only that instance; platform
+tasks and other MAS instances remain independent. Enforcement, audit and telemetry
+verification require real interaction after startup.
+
+## Live terminal status
 
 Run `task status:watch` in a terminal for the same platform selection in a
 refreshing table. It shows the `cf`, `scope`, `ces`, `infra` and `initialization`
