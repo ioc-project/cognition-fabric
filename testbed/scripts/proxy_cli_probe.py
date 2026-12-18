@@ -5,7 +5,6 @@
 """Opt-in installed public CLI probes, using synthetic data and no enrollment."""
 
 import json
-import os
 from pathlib import Path
 import tempfile
 from unittest import mock
@@ -18,11 +17,10 @@ import testbed
 
 def main():
     tool = proxy_cli.ensure_tool()
-    versions = json.loads(os.environ['IOC_TESTBED__INTERNAL_MAS_METADATA'])['images']
     (testbed.ROOT / '.local').mkdir(exist_ok=True)
     with tempfile.TemporaryDirectory(prefix='public-cli-probe-', dir=testbed.ROOT / '.local') as directory:
         base = Path(directory)
-        first, second = mas_checks.fixtures(testbed, base, versions)
+        first, second = mas_checks.fixtures(base)
         long_name = 'a' * 26 + '-' + 'b' * 21
         long_identity = json.loads(Path(first.identity_file).read_text())
         for workload in long_identity['workloads']:

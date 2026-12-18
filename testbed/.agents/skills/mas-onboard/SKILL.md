@@ -10,7 +10,7 @@ description: Onboard an application into the IoC testbed from MAS source, publis
 # MAS onboarding for Codex
 
 Find the testbed root by looking upward from this skill file for `Taskfile.yml`,
-`versions.yaml` and `samples/mas/README.md`. Read and follow
+`versions.yaml` and `scripts/mas.py`. Read and follow
 `skills/mas-onboard/SKILL.md` relative to that root, then its references as needed.
 Keep the shared file as the only onboarding workflow; this wrapper adds no
 application registry, naming convention or CF implementation dependency.

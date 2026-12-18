@@ -5,10 +5,10 @@
 # Private MAS app bundle
 
 All paths here are relative to the testbed root. Use the current
-`samples/mas/README.md` and `samples/mas/noa-a2a/` as the runner contract and a
-working format example. Do not copy NOA identities, credentials, topology or
-app-specific settings into another application. Its public Proxy integration
-scaffolding is reusable and must be retained/adapted as described below.
+`README.md`, section "Independent MAS runner", for launch/configuration and
+prerequisites. Generate each bundle from the selected app's verified source,
+image and documentation using the schemas and Proxy scaffold below. Agent/tool
+identities, settings, topology and application commands belong to that app.
 
 ```text
 private/mas/support-one/
@@ -35,10 +35,17 @@ placed in a Git worktree. Use mode 0700 directories,
 0600 secret files and safe contained writes; reject paths/symlinks escaping the
 testbed or aliasing another instance. No external bind sources or parent-relative
 paths are needed. Do not change platform configuration, root tasks or shared
-samples. Keep source evidence and any copied assets in this bundle, preserving
+platform files. Keep source evidence and any copied assets in this bundle, preserving
 upstream license notices. New testbed-authored YAML/scripts use the copyright and
-SPDX header from the included examples; JSON has no comment header. Source
-inspection does not authorize a new image build.
+SPDX header used by the testbed source; JSON has no comment header:
+
+```text
+# Copyright 2026 Cisco Systems, Inc. and its affiliates
+#
+# SPDX-License-Identifier: Apache-2.0
+```
+
+Source inspection does not authorize a new image build.
 
 ## App descriptor and identity
 
@@ -96,12 +103,59 @@ invented roles or assign a single process several conflicting identities.
 
 ## Images, native settings and recipe
 
-Follow the NOA `versions.yaml` `images` schema: each entry has `repository`,
+Use the app `versions.yaml` `images` schema: each entry has `repository`,
 `tag`, `tag_variable` and `image_variable`. Select an actual published version
-supporting the Docker daemon architecture; no `latest`, `main`, `dev` or local
-build. Full image reference overrides take precedence over tag overrides.
+supporting the Docker daemon architecture by default. An explicitly requested
+local app image follows the rules below. No `latest`, `main` or `dev` for either
+source. Full image reference overrides take precedence over tag overrides.
 Keep the shared Proxy defaults/pins in testbed `versions.yaml`; do not vendor
 Proxy implementation or generate another image-control mechanism.
+
+### Local images and authorized builds
+
+When the user explicitly requests a local build or supplies a local image to use,
+opt in separately for each app-owned image with `source: local` and
+`image_id: sha256:<64 lowercase hex digits>` in the app's `versions.yaml`.
+Use exactly the `Id` returned by `docker image inspect` on the runner's Docker
+daemon/context. Do not infer it from another digest field. Missing `source` or
+`source: published` keeps registry acquisition; published entries must omit
+`image_id`. Shared Proxy/platform images stay published. Preserve local source/ID
+requirements under image/tag overrides and reject conflicting pins or sources
+for the same resolved reference. Local-image services may omit `pull_policy`
+or use `missing`/`never`, never a refreshing/build policy.
+
+A local-build request authorizes a reviewed `docker build` or
+`docker buildx build --load` using the documented Dockerfile, target/context,
+an explicit native Linux `--platform` and a versioned tag. Show the exact command
+in commentary before executing it; do not ask for the same authorization again.
+If Buildx is used, explain its prerequisite and `--load` as in
+`README.md`, section "Local app images".
+Review the Dockerfile, build context and `.dockerignore` so broad `COPY`
+instructions cannot include real dotenv, private bundles or credentials.
+Do not run host setup scripts, Make/build wrappers, forward `--ssh` or host
+credentials without an explicit request for that additional action. Explain
+such a prerequisite instead of silently running it. Dockerfile `RUN` steps
+belong inside the intended Docker build. Source modification still needs its
+own scope; missing Dockerfile/target/instrumentation evidence is a blocker,
+not permission to invent a working build.
+
+Only explicitly supplied build-only secrets may be passed with BuildKit
+`--secret`; never use secret-bearing build arguments, copy real dotenv/key files
+into layers or implicitly forward ambient credentials. A runtime LLM key does
+not imply a build secret is needed. Record source repository/location, revision
+(and dirty state when relevant), Dockerfile/target, exact build command, native
+platform, image reference and inspected ID in the private bundle README. Record
+only secret IDs/file placeholders in that command/provenance, never values.
+
+Build/load before launch, outside the runner; application source is not a runtime
+bundle dependency. The runner checks presence, ID and native OS/architecture
+before preflight and again at acquisition instead of pulling. Inspect again
+after a rebuild, daemon/context or image-store change and explicitly update the
+pin when the reported ID differs. Keep unresolved builds/compatibility pending;
+never build as an automatic fallback for a missing publication. See the runner
+guide for complete build/inspect and unchanged launch commands.
+
+### Native settings
 
 Use only necessary native settings in the app dotenv and explicit Compose
 `environment` mappings. Optional empty credentials should be omitted/commented,
@@ -114,14 +168,14 @@ examples or shell history. Keep real keys only in the private `.env`.
 
 ## Public Proxy integration services
 
-The runner renders the app recipe with profile `envoy`. Preserve/adapt the
-generic public inputs demonstrated by `samples/mas/noa-a2a/compose.yaml`:
+The runner renders the app recipe with profile `envoy`. When generating Compose,
+read the [generic Proxy scaffold](proxy-compose.md). Preserve/adapt its public inputs:
 `envoy`, `sidecar-installer` and `traceparent-wasm-installer` in that profile.
 The public CLI owns their activation; they are not app `prepare_services`.
 Keep the network anchor pattern with an `envoy` alias on every mediated agent
-network. For an enrolled MCP server, retain/adapt the `mcp-network` namespace
-anchor and `mcp-ingress-guard` dependency pattern, with the MCP workload joining
-the anchor's network namespace. The anchor/guard are helpers; the controller owns
+network. For an enrolled MCP server, use the scaffold's namespace anchor and
+`mcp-ingress-guard` dependency pattern, with the MCP workload joining the anchor's
+network namespace. The anchor/guard are helpers; the controller owns
 the MCP workload. An app with no MCP server does not need a fabricated MCP mapping
 or MCP-specific guard dependency. Adapt helpers and networks to the real app
 while preserving the published Proxy guide's isolation and trust requirements.
@@ -132,7 +186,7 @@ Recipes reference launcher-supplied `${ENVOY_IMAGE}`, `${SIDECAR_IMAGE}`,
 also launcher-supplied for the public CLI; do not add a separate controller
 service. These are reserved runtime controls: never define them in the app
 dotenv or `.env.example`. The launcher resolves them from shared pins and the
-documented optional Proxy image selectors. Preserve the sample's published-image
+documented optional Proxy image selectors. Preserve this prebuilt-image
 input shape rather than copying Proxy implementation or build entries.
 
 Read the runner's linked, versioned Proxy onboarding guide before declaring

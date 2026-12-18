@@ -622,7 +622,7 @@ def runtime(action, catalogue, versions, values):
             print(f'{unit}: external/deferred; repeat selectors on task health after replacement is ready')
 
 
-def static_check(catalogue, *, include_samples=False):
+def static_check(catalogue):
     taskfile = json.loads(os.environ['IOC_TESTBED__INTERNAL_METADATA'])['taskfile']
     for task in [taskfile, *taskfile.get('tasks', {}).values()]:
         for path in task.get('dotenv', []):
@@ -648,8 +648,6 @@ def static_check(catalogue, *, include_samples=False):
                     contained(path, exists=True)
     public = [ROOT / 'Taskfile.yml', ROOT / 'components.yaml', ROOT / 'versions.yaml']
     roots = [ROOT / 'compose']
-    if include_samples:
-        roots.append(ROOT / 'samples/mas')
     for root in roots:
         for path in root.rglob('*'):
             if (not path.is_file() or {'private', '__pycache__', '.local'} & set(path.relative_to(ROOT).parts)
@@ -669,7 +667,7 @@ def static_check(catalogue, *, include_samples=False):
 def check(catalogue, versions):
     from checks import check_item, run_checks
     with check_item('Self-contained paths and published-image configuration'):
-        static_check(catalogue, include_samples=True)
+        static_check(catalogue)
     run_checks(sys.modules[__name__], catalogue, versions)
     print('Offline checks passed.', flush=True)
 

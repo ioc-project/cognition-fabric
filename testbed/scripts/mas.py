@@ -59,7 +59,7 @@ def run(args, *, values=None, capture=True, check=True, timeout=30):
     if check and result.returncode:
         # Compose and Docker stderr can contain rendered application credentials.
         raise Error(f'MAS {args[0]} operation failed (exit {result.returncode}); '
-                    'check the selected app configuration and samples/mas/README.md')
+                    'check the selected app configuration and README.md')
     return result
 
 
@@ -126,20 +126,85 @@ def validate_source(value):
         raise Error('MAS Compose source must declare services')
     if 'include' in value or any(set(service) & {'build', 'extends', 'env_file'}
                                for service in value['services'].values()):
-        raise Error('MAS recipes must use published images and explicit environments without source includes')
+        raise Error('MAS recipes must use prebuilt images and explicit environments without source includes')
 
 
-def image_references(entries, values):
+def image_references(entries, values, *, allow_local=False):
     result = {}
     for name, item in entries.items():
+        source = item.get('source', 'published')
+        if not isinstance(source, str) or source not in ('published', 'local'):
+            raise Error(f'Image source must be published or local: {name}')
+        if source == 'local':
+            if not allow_local:
+                raise Error(f'Local images are allowed only in app versions: {name}')
+            image_id = item.get('image_id')
+            if not isinstance(image_id, str) or not re.fullmatch(r'sha256:[0-9a-f]{64}', image_id):
+                raise Error(f'Local image requires image_id as sha256:<64 lowercase hex digits>: {name}')
+        elif 'image_id' in item:
+            raise Error(f'Published image must not declare image_id: {name}')
         tag = str(values.get(item['tag_variable']) or item['tag'])
         ref = values.get(item['image_variable']) or f'{item["repository"]}:{tag}'
         leaf = ref.rsplit('/', 1)[-1]
         if (not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9._:/@+-]*', ref)
                 or ':' not in leaf or leaf.rsplit(':', 1)[-1] in ('latest', 'main', 'dev')):
-            raise Error(f'Explicit published image version required: {name}')
+            raise Error(f'Explicit image version required: {name}')
         result[name] = ref
     return result
+
+
+def acquisition_records(*catalogues):
+    result = {}
+    for entries, references in catalogues:
+        for name, reference in references.items():
+            item = entries[name]
+            record = {'name': name, 'reference': reference, 'source': item.get('source', 'published'),
+                      'image_id': item.get('image_id')}
+            previous = result.get(reference)
+            if previous and (previous['source'], previous['image_id']) != (record['source'], record['image_id']):
+                raise Error(f'Conflicting image source or image_id for entries: {previous["name"]}, {name}')
+            result.setdefault(reference, record)
+    return list(result.values())
+
+
+def verify_local_image(image, platform):
+    name = image['name']
+    result = docker('image', 'inspect', image['reference'], check=False, timeout=30)
+    if result.returncode:
+        raise Error(f'Local image unavailable: {name}; build/load it into the current Docker context before launch')
+    try:
+        data = json.loads(result.stdout)
+        if not isinstance(data, list) or len(data) != 1 or not isinstance(data[0], dict):
+            raise ValueError()
+        data = data[0]
+        if (not isinstance(data.get('Id'), str) or not re.fullmatch(r'sha256:[0-9a-f]{64}', data['Id'])
+                or any(not isinstance(data.get(key), str) or not data[key] for key in ('Os', 'Architecture'))):
+            raise ValueError()
+    except (ValueError, TypeError):
+        raise Error(f'Invalid Docker image inspect response for local image: {name}') from None
+    if data['Id'] != image['image_id']:
+        raise Error(f'Local image ID mismatch: {name}; inspect the image and explicitly update its image_id if intended')
+    if data['Os'] + '/' + data['Architecture'] != platform:
+        raise Error(f'Local image platform mismatch: {name}; build/load it for {platform}')
+
+
+def qualify_local_images(images, model, platform):
+    local = {image['reference'] for image in images if image['source'] == 'local'}
+    for name, service in model.get('services', {}).items():
+        if (service.get('image') in local and 'pull_policy' in service
+                and service['pull_policy'] not in ('missing', 'never')):
+            raise Error(f'Local image service requires pull_policy missing, never or omitted: {name}')
+    for image in images:
+        if image['source'] == 'local':
+            verify_local_image(image, platform)
+
+
+def acquire_images(images, platform):
+    for image in images:
+        if image['source'] == 'local':
+            verify_local_image(image, platform)
+        else:
+            docker('pull', '--platform', platform, image['reference'], capture=False, timeout=600)
 
 
 def native_platform():
@@ -186,14 +251,14 @@ def app_path(app, value, *, exists=True):
 
 def load_app(args):
     if not args.app:
-        raise Error('Launch requires --app pointing to a MAS sample directory')
+        raise Error('Launch requires --app pointing to a MAS app bundle directory')
     app = contained(args.app)
     spec = document(app_path(app, 'mas.json'))
     allowed = {'version', 'compose_file', 'identity_file', 'versions_file', 'prepare_services',
                'readiness', 'trusted_ingress_peers', 'cfn_url', 'proxy_environment',
                'platform_variables', 'application_id', 'management_url', 'scope_url'}
     if spec.get('version') != 1 or set(spec) - allowed:
-        raise Error('Unsupported MAS descriptor fields or version; see samples/mas/README.md')
+        raise Error('Unsupported MAS descriptor fields or version; see README.md')
     for field in ('compose_file', 'versions_file', 'identity_file'):
         app_path(app, spec[field], exists=field != 'identity_file')
     values = load_dotenv(contained(args.env_file, exists=True) if args.env_file else app / '.env')
@@ -315,7 +380,7 @@ def validate_model(model):
             raise Error('MAS named volumes must not use host-bind or custom driver options')
     for service in model['services'].values():
         if service.get('build') or service.get('container_name'):
-            raise Error('MAS services require published images and project-scoped container names')
+            raise Error('MAS services require prebuilt images and project-scoped container names')
         if service.get('network_mode', '').startswith(('host', 'container:')):
             raise Error('MAS services cannot join host or foreign container network namespaces')
         if service.get('volumes_from'):
@@ -403,7 +468,8 @@ def prepare(args, state):
     shared = {key: shared[key] for key in PROXY_IMAGES}
     app_versions = yaml_versions(app_path(app, spec['versions_file']))
     shared_images = image_references(shared, values)
-    app_images = image_references(app_versions, values)
+    app_images = image_references(app_versions, values, allow_local=True)
+    images = acquisition_records((shared, shared_images), (app_versions, app_images))
     if shared_images['proxy-envoy'] != 'envoyproxy/envoy:contrib-v1.38.0':
         raise Error('ioc-proxy-cli 0.8.2 supports only envoyproxy/envoy:contrib-v1.38.0; '
                     'remove the different Envoy image/tag override')
@@ -418,7 +484,7 @@ def prepare(args, state):
     if set(proxy) != set(PROXY_DEFAULTS) or any(not isinstance(v, str) for v in proxy.values()):
         raise Error('Unsupported Proxy configuration field/value')
     if proxy['ENFORCEMENT_FAILURE_POSTURE'] != 'fail_closed':
-        raise Error('The sample MAS runtime requires fail_closed enforcement')
+        raise Error('The MAS runtime requires fail_closed enforcement')
     values.update(proxy)
     values.update({PROXY_IMAGES[key]: ref for key, ref in shared_images.items()})
     values.update(COMPOSE_ENV_FILES='', ENFORCEMENT_PLATFORM=platform,
@@ -445,7 +511,7 @@ def prepare(args, state):
     helpers = spec.get('prepare_services', [])
     validate_prerequisites(helpers, identity, model)
     record.update(readiness_url=ready, prepare_services=helpers)
-    return record, values, identity, model, [*shared_images.values(), *app_images.values()], platform, spec
+    return record, values, identity, model, images, platform, spec
 
 
 def public_config(record, values, spec, state):
@@ -525,7 +591,7 @@ def recovery_error(instance, cause=None):
     return InstanceError(detail + f'MAS startup/cleanup incomplete. Inspect task mas:status -- --instance {instance}; '
                  f'task proxy:logs -- --instance {instance}; '
                  f'task mas:down -- --instance {instance}. '
-                 'See samples/mas/README.md#troubleshooting')
+                 'See README.md#mas-troubleshooting')
 
 
 def retire_instance(state):
@@ -544,6 +610,7 @@ def up(args):
             if previous['active'] or previous['proxy_up_attempted'] or previous['helpers_start_attempted']:
                 raise Error('MAS instance has an unfinished run; use mas:down with this instance before restarting')
         record, values, identity, model, images, platform, spec = prepare(args, state)
+        qualify_local_images(images, model, platform)
         ownership(record['project'], record['app_directory'], stopped=True)
         free_ports(model)
         if docker('network', 'inspect', 'ioc-testbed', check=False).returncode:
@@ -556,8 +623,7 @@ def up(args):
         write_json(state / 'instance.json', record)
         preflight(record)
         try:
-            for image in dict.fromkeys(images):
-                docker('pull', '--platform', platform, image, capture=False, timeout=600)
+            acquire_images(images, platform)
             if record['prepare_services']:
                 record['helpers_start_attempted'] = True
                 write_json(state / 'instance.json', record)
@@ -660,7 +726,7 @@ def main(argv=None):
     except (Error, OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError):
         error = sys.exc_info()[1]
         print('mas: ' + (str(error) if isinstance(error, Error) else
-                        'Operation failed; inspect instance configuration and samples/mas/README.md'), file=sys.stderr)
+                        'Operation failed; inspect instance configuration and README.md'), file=sys.stderr)
         return 1
 
 

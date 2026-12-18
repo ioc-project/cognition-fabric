@@ -11,6 +11,7 @@ import io
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import shlex
 import signal
@@ -32,20 +33,72 @@ def arguments(app, instance, dotenv, identity, settings=()):
                               identity_file=str(identity), settings=list(settings), timeout=5)
 
 
-def fixtures(tb, base, versions):
-    app = tb.ROOT / 'samples/mas/noa-a2a'
+def fixtures(base):
+    app = base / 'assistant-app'
+    app.mkdir()
+    reference = (mas.ROOT / 'skills/mas-onboard/references/proxy-compose.md').read_text()
+    blocks = re.findall(r'```yaml\n(.*?)\n```', reference, re.S)
+    if len(blocks) != 1:
+        raise AssertionError('Expected one generic Proxy scaffold YAML block')
+    scaffold_file = base / 'proxy-scaffold.yaml'
+    scaffold_file.write_text(blocks[0] + '\n')
+    scaffold = mas.yaml_document(scaffold_file)
+    native = {'AI_GATEWAY_BASE_URL': '${AI_GATEWAY_BASE_URL:?Set URL}',
+              'AI_GATEWAY_API_KEY': '${AI_GATEWAY_API_KEY:?Set credential}',
+              'ASSISTANT_MODEL': '${ASSISTANT_MODEL:?Set model}',
+              'OTLP_HTTP_ENDPOINT': 'http://telemetry-relay:4318'}
+    agent = {'image': '${ASSISTANT_IMAGE:?Set image}', 'platform': '${ASSISTANT_PLATFORM}',
+             'healthcheck': {'test': ['CMD', '/bin/true']}}
+    services = scaffold['services']
+    services['proxy-network']['networks']['worker-net'] = {'aliases': ['envoy']}
+    services.update({
+        'coordinator': {**agent, 'environment': {**native, 'A2A_HTTP_URLS': '{"worker":"http://worker:8000"}'},
+                        'networks': ['ingress', 'agent-net']},
+        'worker': {**agent, 'environment': {**native, 'MCP_SERVER_URL': 'http://tools:8001/mcp'},
+                   'networks': ['worker-net']},
+        'tools': {**agent, 'network_mode': 'service:proxy-network',
+                  'environment': {'OTLP_HTTP_ENDPOINT': 'http://fixture-otlp-relay:4318'},
+                  'depends_on': {'mcp-ingress-guard': {'condition': 'service_completed_successfully'}}},
+        'api': {'image': '${API_IMAGE}', 'volumes': ['./api.conf:/etc/nginx/conf.d/default.conf:ro'],
+                'ports': ['127.0.0.1:${ASSISTANT_API_PORT:-18250}:8080'], 'networks': ['api', 'ingress']},
+        'telemetry-relay': {'image': '${TELEMETRY_IMAGE}', 'volumes': ['./telemetry.yaml:/etc/otel.yaml:ro'],
+                            'networks': {'default': {'aliases': ['fixture-otlp-relay']},
+                                         'platform': {}, 'agent-net': {}, 'worker-net': {}}},
+    })
+    networks = scaffold['networks']
+    for index, name in enumerate(('default', 'api', 'ingress', 'agent-net', 'worker-net')):
+        networks.setdefault(name, {})['ipam'] = {'config': [{'subnet': '${ASSISTANT_NETWORK_PREFIX:-10.210.0}.' + str(index * 8) + '/29'}]}
+        if name not in ('default', 'api'):
+            networks[name]['internal'] = True
+    entries = {}
+    for name, repository, tag, prefix in [('app', 'alpine', '3.21.3', 'ASSISTANT'),
+                                           ('api', 'nginx', '1.27-alpine', 'API'),
+                                           ('telemetry', 'otel/opentelemetry-collector-contrib', '0.121.0', 'TELEMETRY')]:
+        entries[name] = {'repository': repository, 'tag': tag, 'tag_variable': prefix + '_TAG',
+                         'image_variable': prefix + '_IMAGE'}
+    for filename, value in [('compose.yaml', {'services': services, 'networks': networks}),
+                             ('versions.yaml', {'images': entries}),
+                             ('telemetry.yaml', {'receivers': {'otlp': {}}, 'service': {'pipelines': {}}})]:
+        (app / filename).write_text(HEADER + json.dumps(value, indent=2) + '\n')
+    (app / 'api.conf').write_text(HEADER + 'server { listen 8080; }\n')
+    spec = {'version': 1, 'compose_file': 'compose.yaml', 'identity_file': 'identities.json',
+            'versions_file': 'versions.yaml', 'prepare_services': ['api', 'telemetry-relay', 'proxy-network', 'mcp-ingress-guard'],
+            'platform_variables': ['ASSISTANT_PLATFORM'], 'application_id': 'fixture-assistant',
+            'trusted_ingress_peers': {'coordinator': ['api']},
+            'readiness': {'service': 'api', 'port': 8080, 'path': '/ready'}}
+    (app / 'mas.json').write_text(json.dumps(spec))
     first = base / 'first.env'
     first.write_text("AI_GATEWAY_BASE_URL=https://models.example.invalid/v1\n"
-                     "AI_GATEWAY_API_KEY='public-A-$literal#key'\nNOA_LLM_MODEL=public-model\n")
-    identity = json.loads((app / 'identities.example.json').read_text())
-    identity['mas_id'] = '11111111-1111-4111-8111-111111111111'
-    for item in identity['workloads']:
-        item['workload_ref'] = item['workload_ref'].replace('trip-one', 'fixture-one')
-        if item['kind'] == 'mcp_server':
-            item['mcp_server_id'] = '33333333-3333-4333-8333-333333333333'
+                     "AI_GATEWAY_API_KEY='public-A-$literal#key'\nASSISTANT_MODEL=public-model\n")
+    identity = {'workspace': 'default', 'mas_id': '11111111-1111-4111-8111-111111111111',
+                'workloads': [{'workload_ref': 'compose:ioc-testbed-mas-fixture-one/service:' + name,
+                               'kind': 'agent', 'agent_id': name} for name in ('coordinator', 'worker')] +
+                             [{'workload_ref': 'compose:ioc-testbed-mas-fixture-one/service:tools',
+                               'kind': 'mcp_server', 'mcp_server_id': '33333333-3333-4333-8333-333333333333'}],
+                'external_destinations': [{'setting': 'AI_GATEWAY_BASE_URL', 'agent_id': 'model-provider'}]}
     identity_file = base / 'first-identities.json'
     identity_file.write_text(json.dumps(identity))
-    args = arguments(app, 'fixture-one', first, identity_file, ['NOA_API_PORT=18251'])
+    args = arguments(app, 'fixture-one', first, identity_file, ['ASSISTANT_API_PORT=18251'])
     second = base / 'different-app'
     second.mkdir()
     spec = {'version': 1, 'compose_file': 'compose.yaml', 'identity_file': 'identities.json',
@@ -69,8 +122,9 @@ def fixtures(tb, base, versions):
   api:
     image: ${SUPPORT_IMAGE}
     ports: ["127.0.0.1:${SUPPORT_PORT:-18252}:8000"]
-    networks: [private]
+    networks: [api, private]
 networks:
+  api: {}
   private:
     internal: true
 ''')
@@ -89,38 +143,60 @@ networks:
 def configuration(tb, versions, require):
     cli_arguments(tb, require)
     api_failures(require)
+    image_acquisition(require)
     (tb.ROOT / '.local').mkdir(exist_ok=True)
     with tempfile.TemporaryDirectory(prefix='mas-fixtures-', dir=tb.ROOT / '.local') as directory:
         base = Path(directory)
-        first, second = fixtures(tb, base, versions)
+        first, second = fixtures(base)
         env = {'IOC_TESTBED__INTERNAL_MAS_METADATA': json.dumps({'images': versions}),
                'AI_GATEWAY_API_KEY': 'ambient-credential-must-not-enter',
-               'NOA_LLM_MODEL': 'ambient-model-must-not-enter',
+               'ASSISTANT_MODEL': 'ambient-model-must-not-enter',
                'COMPOSE_FILE': 'foreign-compose.yaml'}
         with mock.patch.dict(os.environ, env), mock.patch.object(mas, 'native_platform', return_value='linux/arm64'):
             results = [mas.prepare(args, base / args.instance) for args in (first, second)]
         a, b = results
+        local_entries = {'app': {'repository': 'example/local', 'tag': 'local-1234',
+                                'tag_variable': 'SUPPORT_RELEASE', 'image_variable': 'SUPPORT_IMAGE',
+                                'source': 'local', 'image_id': 'sha256:' + 'a' * 64}}
+        with mock.patch.dict(os.environ, env), mock.patch.object(mas, 'native_platform', return_value='linux/arm64'), \
+                mock.patch.object(mas, 'yaml_versions', return_value=local_entries):
+            local = mas.prepare(second, base / 'local-images')
+        require(local[3]['services']['worker']['image'] == 'example/local:local-1234' and
+                local[4][-1] == {'name': 'app', 'reference': 'example/local:local-1234',
+                                  'source': 'local', 'image_id': 'sha256:' + 'a' * 64} and
+                all(image['source'] == 'published' for image in local[4][:-1]),
+                'prepare must carry app-local pins without changing shared image sources')
         require(a[1]['AI_GATEWAY_API_KEY'] == 'public-A-$literal#key' and
-                a[1]['NOA_LLM_MODEL'] == 'public-model', 'Native values or literal dollars changed')
+                a[1]['ASSISTANT_MODEL'] == 'public-model', 'Native values or literal dollars changed')
         require('AI_GATEWAY_API_KEY' not in b[1] and 'SUPPORT_AUTH_TOKEN' not in a[1], 'App credentials leaked')
         require(a[0]['readiness_url'] == 'http://127.0.0.1:18251/ready' and
                 b[0]['readiness_url'] == 'http://127.0.0.1:18252/custom-check', 'Declarative readiness/port selection')
-        require(a[3]['services']['noa-moderator']['environment']['AI_GATEWAY_API_KEY'] ==
+        require(a[3]['services']['coordinator']['environment']['AI_GATEWAY_API_KEY'] ==
                 a[1]['AI_GATEWAY_API_KEY'].replace('$', '$$'),
                 'Rendered Compose altered native credential')
-        require(a[3]['services']['noa-moderator']['platform'] == 'linux/arm64', 'Native app platform')
-        require(a[3]['services']['noa-mcp']['environment']['OTLP_HTTP_ENDPOINT'] == 'http://noa-otlp-relay:4318',
+        require(a[3]['services']['coordinator']['platform'] == 'linux/arm64', 'Native app platform')
+        require(a[3]['services']['tools']['environment']['OTLP_HTTP_ENDPOINT'] == 'http://fixture-otlp-relay:4318',
                 'MCP telemetry can resolve a relay from another instance')
         relay = a[3]['services']['telemetry-relay']['networks']
-        require('noa-otlp-relay' in relay['default'].get('aliases', []) and
-                'noa-otlp-relay' not in relay['platform'].get('aliases', []), 'Relay alias is not instance-private')
-        noa_subnets = network_capacity(a[3], require)
+        require('fixture-otlp-relay' in relay['default'].get('aliases', []) and
+                'fixture-otlp-relay' not in relay['platform'].get('aliases', []), 'Relay alias is not instance-private')
+        app_subnets = network_capacity(a[3], require)
         override = mas.run(mas.compose_args(a[0], tb.ROOT / 'scripts/empty.env') + ['config', '--format', 'json'],
-                           values={**a[1], 'NOA_NETWORK_PREFIX': '10.203.1'})
+                           values={**a[1], 'ASSISTANT_NETWORK_PREFIX': '10.210.1'})
         other_subnets = network_capacity(json.loads(override.stdout), require)
-        require(all(not first.overlaps(second) for first in noa_subnets for second in other_subnets),
-                'Different NOA network prefixes must give simultaneous instances disjoint subnets')
+        require(all(not first.overlaps(second) for first in app_subnets for second in other_subnets),
+                'Different app network prefixes must give simultaneous instances disjoint subnets')
         require(b[3]['services']['worker']['environment']['KEY'] == 'public-B-key', 'Second native schema')
+        for result in results:
+            model = result[3]
+            api = model['services']['api']
+            require(any(not model['networks'][name].get('internal', False) and
+                        not model['networks'][name].get('external', False) for name in api['networks']),
+                    'Published API needs a non-internal app network')
+        require({name for name, service in a[3]['services'].items() if 'ingress' in service.get('networks', {})} ==
+                {'api', 'coordinator'} and a[3]['networks']['ingress']['internal'] and
+                'agent-net' in a[3]['services']['coordinator']['networks'],
+                'Ingress must connect only the forwarding API and the still-mediated target agent')
         for result in results:
             record, values, identity, model, _, _, spec = result
             native_env = base / (record['project'] + '.env')
@@ -238,13 +314,20 @@ def configuration(tb, versions, require):
                 raise AssertionError('Occupied MAS port accepted')
         # Source-only relocation never copies caller dotenv, identity or runtime files.
         target = base / 'relocated'
-        shutil.copytree(tb.ROOT / 'samples/mas/noa-a2a', target,
+        shutil.copytree(Path(first.app), target,
                         ignore=shutil.ignore_patterns('.env', '*.env', '.env.*', 'private', '__pycache__'))
         relocated = arguments(target, first.instance, first.env_file, first.identity_file)
         with mock.patch.dict(os.environ, env), mock.patch.object(mas, 'native_platform', return_value='linux/arm64'):
             relocated_model = mas.prepare(relocated, base / 'relocated-state')[3]
-        require(relocated_model['services']['noa-moderator']['image'] == a[3]['services']['noa-moderator']['image'],
+        def app_settings(model):
+            return {name: {key: service.get(key) for key in ('image', 'platform', 'environment')}
+                    for name, service in model['services'].items()}
+        require(app_settings(relocated_model) == app_settings(a[3]) and relocated_model['networks'] == a[3]['networks'],
                 'Relocated app uses an outside source dependency')
+        for service in relocated_model['services'].values():
+            for mount in service.get('volumes', []):
+                if mount.get('type') == 'bind':
+                    require(Path(mount['source']).is_relative_to(target), 'Relocated bind still uses original app files')
         long_name = 'a' * 26 + '-' + 'b' * 21
         long_project, _ = mas.instance_paths(long_name)
         long_config = mas.public_config({**a[0], 'project': long_project}, a[1], a[6], base / long_name)
@@ -280,15 +363,119 @@ def configuration(tb, versions, require):
                         'Cleanup recovery commands missing or private cause exposed')
             else:
                 raise AssertionError('Cleanup failure was swallowed')
-        with tempfile.TemporaryDirectory(prefix='mas-bytecode-', dir=tb.ROOT / 'samples/mas') as generated:
+        with tempfile.TemporaryDirectory(prefix='mas-bytecode-', dir=tb.ROOT / 'compose') as generated:
             cache = Path(generated) / '__pycache__'
             cache.mkdir()
             (cache / 'fixture.pyc').write_bytes(b'\xff\x00generated bytecode')
-            tb.static_check({}, include_samples=True)
+            tb.static_check({})
         ignore_rules = (tb.ROOT / '.gitignore').read_text().splitlines()
         require('*.env' in ignore_rules and '!scripts/empty.env' in ignore_rules and
                 ignore_rules.index('!scripts/empty.env') > ignore_rules.index('*.env'),
                 'Required empty.env exception must follow the instance dotenv ignore rule')
+
+
+def image_acquisition(require):
+    entry = {'repository': 'example/app', 'tag': '1.0', 'tag_variable': 'APP_TAG', 'image_variable': 'APP_IMAGE'}
+    pinned = {**entry, 'repository': 'example/local', 'source': 'local', 'image_id': 'sha256:' + 'a' * 64}
+    platform = 'linux/amd64'
+
+    def records(entries, values=None, *, allow_local=True):
+        refs = mas.image_references(entries, values or {}, allow_local=allow_local)
+        return mas.acquisition_records((entries, refs))
+
+    def rejected(operation, message):
+        try:
+            operation()
+        except mas.Error as error:
+            require(message in str(error) and 'private-inspect-value' not in str(error),
+                    'Image error must explain the entry/condition without exposing Docker output')
+        else:
+            raise AssertionError('Invalid image acquisition accepted: ' + message)
+
+    local = records({'app': pinned})[0]
+    for source in (None, '', 'Local', 'local ', 'registry', 1, [], {}):
+        rejected(lambda: records({'app': {**entry, 'source': source}}), 'source must be published or local: app')
+    for image_id in (None, '', 'sha256:abc', 'sha256:' + 'A' * 64, 'sha256:' + 'g' * 64, 42, []):
+        rejected(lambda: records({'app': {**pinned, 'image_id': image_id}}), 'Local image requires image_id')
+    rejected(lambda: records({'app': {**entry, 'source': 'local'}}), 'Local image requires image_id')
+    rejected(lambda: records({'shared-proxy': pinned}, allow_local=False), 'only in app versions: shared-proxy')
+    for source in ({}, {'source': 'published'}):
+        for image_id in (None, '', pinned['image_id']):
+            rejected(lambda: records({'app': {**entry, **source, 'image_id': image_id}}),
+                     'Published image must not declare image_id: app')
+    for tag in ('latest', 'main', 'dev'):
+        rejected(lambda: records({'app': {**pinned, 'tag': tag}}), 'Explicit image version required: app')
+        rejected(lambda: records({'app': pinned}, {'APP_IMAGE': 'example/override:' + tag}),
+                 'Explicit image version required: app')
+    published = records({'app': entry})
+    explicit = records({'app': {**entry, 'source': 'published'}})
+    require(published == explicit, 'Explicit published source changed defaults')
+    shared = records({'proxy': {**entry, 'repository': 'example/proxy'}})[0]
+    with mock.patch.object(mas, 'docker') as docker:
+        mas.qualify_local_images(published, {}, platform)
+        docker.assert_not_called()
+        mas.acquire_images(records({'app': entry, 'duplicate': entry}), platform)
+        require(docker.call_args_list == [mock.call('pull', '--platform', platform, 'example/app:1.0',
+                                                   capture=False, timeout=600)],
+                'Published pull order, arguments or deduplication changed')
+    require(records({'app': pinned, 'duplicate': pinned}) == [local], 'Identical local pin not deduplicated')
+    for conflicting in ({**entry, 'repository': pinned['repository']}, {**pinned, 'image_id': 'sha256:' + 'b' * 64}):
+        rejected(lambda: records({'app': pinned, 'conflict': conflicting}), 'Conflicting image source or image_id')
+    # Conflicts also span the shared and app catalogues, after overrides resolve.
+    rejected(lambda: mas.acquisition_records(({'proxy': entry}, {'proxy': local['reference']}),
+                                             ({'app': pinned}, {'app': local['reference']})),
+             'Conflicting image source or image_id')
+
+    def inspected(*, image_id=pinned['image_id'], os_type='linux', architecture='amd64'):
+        return subprocess.CompletedProcess([], 0, json.dumps([{'Id': image_id, 'Os': os_type,
+                                                               'Architecture': architecture}]), '')
+
+    with mock.patch.object(mas, 'docker', return_value=inspected()) as docker:
+        mas.qualify_local_images([local], {}, platform)
+        require(docker.call_args == mock.call('image', 'inspect', local['reference'], check=False, timeout=30),
+                'Local qualification must inspect the exact reference with a bounded command')
+        docker.reset_mock()
+        mas.acquire_images([shared, local, *published], platform)
+        require(docker.call_args_list == [
+            mock.call('pull', '--platform', platform, shared['reference'], capture=False, timeout=600),
+            mock.call('image', 'inspect', local['reference'], check=False, timeout=30),
+            mock.call('pull', '--platform', platform, published[0]['reference'], capture=False, timeout=600)],
+            'Mixed acquisition must pull published references and only inspect local references in order')
+    with mock.patch.object(mas, 'docker', return_value=inspected(architecture='arm64')):
+        mas.verify_local_image(local, 'linux/arm64')
+    invalid_responses = [
+        (subprocess.CompletedProcess([], 1, '', 'private-inspect-value'), 'Local image unavailable: app'),
+        (inspected(image_id='sha256:' + 'b' * 64), 'Local image ID mismatch: app'),
+        (inspected(architecture='arm64'), 'Local image platform mismatch: app'),
+        (inspected(os_type='windows'), 'Local image platform mismatch: app'),
+    ]
+    for data in ('private-inspect-value', '{}', '[]', '[null]', '[{}, {}]',
+                 json.dumps([{'Id': 7, 'Os': 'linux', 'Architecture': 'amd64'}]),
+                 json.dumps([{'Id': pinned['image_id'], 'Os': None}])):
+        invalid_responses.append((subprocess.CompletedProcess([], 0, data, ''), 'Invalid Docker image inspect response'))
+    for response, message in invalid_responses:
+        with mock.patch.object(mas, 'docker', return_value=response):
+            rejected(lambda: mas.verify_local_image(local, platform), message)
+    for values, reference in [({'APP_TAG': 'local-2'}, 'example/local:local-2'),
+                              ({'APP_TAG': 'local-2', 'APP_IMAGE': 'other/app:local-3'}, 'other/app:local-3')]:
+        overridden = records({'app': pinned}, values)[0]
+        require(overridden['reference'] == reference and overridden['image_id'] == pinned['image_id'] and
+                overridden['source'] == 'local', 'Override changed local policy/pin or reference precedence')
+        with mock.patch.object(mas, 'docker', return_value=inspected()) as docker:
+            mas.acquire_images([overridden], platform)
+            require(docker.call_args.args == ('image', 'inspect', reference), 'Local override was pulled or not inspected')
+        with mock.patch.object(mas, 'docker', return_value=inspected(image_id='sha256:' + 'b' * 64)):
+            rejected(lambda: mas.acquire_images([overridden], platform), 'Local image ID mismatch')
+    for policy in ({}, {'pull_policy': 'missing'}, {'pull_policy': 'never'}):
+        with mock.patch.object(mas, 'docker', return_value=inspected()):
+            mas.qualify_local_images([local], {'services': {'worker': {'image': local['reference'], **policy}}}, platform)
+    for policy in ('always', 'daily', 'weekly', 'every_1h', 'build', 'unknown', None):
+        model = {'services': {'worker': {'image': local['reference'], 'pull_policy': policy}}}
+        with mock.patch.object(mas, 'docker') as docker:
+            rejected(lambda: mas.qualify_local_images([local], model, platform), 'pull_policy missing, never or omitted')
+            docker.assert_not_called()
+            mas.qualify_local_images(published, model, platform)
+            docker.assert_not_called()
 
 
 def cli_arguments(tb, require):
@@ -317,13 +504,13 @@ def network_capacity(model, require):
                     not definition.get('ipam', {}).get('config'), 'Shared platform allocation must stay external')
             continue
         subnet = ipaddress.ip_network(definition['ipam']['config'][0]['subnet'])
-        require(subnet.version == 4 and subnet.prefixlen == 29, 'NOA-owned networks must use /29 allocations')
+        require(subnet.version == 4 and subnet.prefixlen == 29, 'Fixture app networks must use /29 allocations')
         endpoints = [service for service in model['services'].values()
                      if not service.get('network_mode') and name in service.get('networks', {})]
-        require(len(endpoints) <= subnet.num_addresses - 3, 'NOA network lacks capacity for declared containers')
+        require(len(endpoints) <= subnet.num_addresses - 3, 'Fixture network lacks capacity for declared containers')
         subnets.append(subnet)
-    require(len(subnets) == 7 and all(not first.overlaps(second) for index, first in enumerate(subnets)
-                                    for second in subnets[index + 1:]), 'NOA needs seven distinct small subnets')
+    require(len(subnets) == 5 and all(not first.overlaps(second) for index, first in enumerate(subnets)
+                                    for second in subnets[index + 1:]), 'Fixture app needs five distinct small subnets')
     return subnets
 
 
@@ -369,7 +556,13 @@ def fake_run(args,**kwargs):
     if 'down' in args: (state/'helpers').unlink(missing_ok=True)
     return subprocess.CompletedProcess(args,0,'','')
 mas.run=fake_run
-mas.docker=lambda *a,**k: subprocess.CompletedProcess(a,1 if instance=='missing-network' and a[:2]==('network','inspect') else 0,'','')
+def docker(*args,**kwargs):
+    if args==('network','inspect','ioc-testbed'):
+        return subprocess.CompletedProcess(args,1 if instance=='missing-network' else 0,'','')
+    if args==('pull','--platform','linux/amd64','example/image:1.0'):
+        return subprocess.CompletedProcess(args,0,'','')
+    raise AssertionError('Unexpected fixture Docker call')
+mas.docker=docker
 mas.ownership=lambda *a,**k: None
 mas.free_ports=lambda *a: None
 mas.validate_registration=lambda *a: None
@@ -381,7 +574,8 @@ def prepare(args,state):
             'prepare_services':['api'],'readiness_url':'http://127.0.0.1:8125/custom-check',
             'timeout':5,'helpers_start_attempted':False,'proxy_up_attempted':False,
             'proxy_config':str(state/'proxy-inputs/setup.yaml')}
-    return record,{'APP_KEY':'public-'+instance,'CF_ENFORCEMENT_ADDRESS':'cfn.example:9003'}, {'mas_id':instance}, {}, ['example/image:1.0'],'linux/amd64',{}
+    images=[{'name':'app','reference':'example/image:1.0','source':'published','image_id':None}]
+    return record,{'APP_KEY':'public-'+instance,'CF_ENFORCEMENT_ADDRESS':'cfn.example:9003'}, {'mas_id':instance}, {}, images,'linux/amd64',{}
 mas.prepare=prepare
 def proxy(action,record,**kwargs):
     marker=state/'enrolled'
@@ -408,6 +602,7 @@ def lifecycle(tb, require):
     with tempfile.TemporaryDirectory(prefix='mas-processes-', dir=tb.ROOT / '.local') as directory:
         base = Path(directory)
         (base / 'compose.yaml').write_text(HEADER + 'services: {}\n')
+        local_startup(base, require)
         worker = base / 'worker.py'
         worker.write_text(WORKER)
         command = shlex.join(['uv', 'run', '--no-project', '--no-config', '--no-env-file', '--python', '3.11',
@@ -496,3 +691,77 @@ def lifecycle(tb, require):
                 if process.poll() is None:
                     os.killpg(process.pid, signal.SIGKILL)
                     process.communicate(timeout=5)
+
+
+def local_startup(base, require):
+    for fail_first in (True, False):
+        instance = 'local-first' if fail_first else 'local-recheck'
+        state = base / '.local/mas' / instance
+        record = {'version': 2, 'generation': 'fixture', 'project': 'ioc-testbed-mas-' + instance,
+                  'app_directory': str(base), 'compose_file': str(base / 'compose.yaml'),
+                  'active': False, 'proxy_up_attempted': False, 'helpers_start_attempted': False,
+                  'prepare_services': ['api'], 'readiness_url': 'http://127.0.0.1:8125/ready',
+                  'proxy_config': str(state / 'proxy-inputs/setup.yaml')}
+        mas.write_json(state / 'instance.json', record)
+        saved = {state / 'instance.json': (state / 'instance.json').read_bytes()}
+        for path in (state / 'installation.env', state / 'identities.json', Path(record['proxy_config'])):
+            mas.private_write(path, 'FIXTURE=previous\n')
+            saved[path] = path.read_bytes()
+        images = [{'name': 'proxy', 'reference': 'example/proxy:1.0', 'source': 'published', 'image_id': None},
+                  {'name': 'app', 'reference': 'example/local:1.0', 'source': 'local', 'image_id': 'sha256:' + 'a' * 64}]
+        prepared = (record, {'CF_ENFORCEMENT_ADDRESS': 'fixture:9003'}, {}, {}, images, 'linux/amd64', {})
+        events = []
+        inspections = 0
+
+        def docker(*args, **kwargs):
+            nonlocal inspections
+            events.append(('docker', args))
+            if args[:2] == ('image', 'inspect'):
+                inspections += 1
+                image_id = 'sha256:' + ('b' if fail_first or inspections == 2 else 'a') * 64
+                return subprocess.CompletedProcess(args, 0, json.dumps([{'Id': image_id, 'Os': 'linux',
+                                                                          'Architecture': 'amd64'}]), '')
+            if args in (('network', 'inspect', 'ioc-testbed'),
+                        ('pull', '--platform', 'linux/amd64', 'example/proxy:1.0')):
+                return subprocess.CompletedProcess(args, 0, '', '')
+            raise AssertionError('Unexpected Docker operation during local startup')
+
+        real_write = mas.private_write
+
+        def write(path, content):
+            events.append(('write', Path(path).name))
+            real_write(path, content)
+
+        def ensure_tool():
+            events.append(('ensure_tool',))
+            return {'version': 'public-fixture'}
+
+        def preflight(*args):
+            events.append(('preflight',))
+
+        with mock.patch.object(mas, 'ROOT', base), mock.patch.object(mas, 'prepare', return_value=prepared), \
+                mock.patch.object(mas, 'docker', side_effect=docker), \
+                mock.patch.object(mas, 'private_write', side_effect=write), \
+                mock.patch.object(mas.proxy_cli, 'ensure_tool', side_effect=ensure_tool), \
+                mock.patch.object(mas, 'preflight', side_effect=preflight), \
+                mock.patch.object(mas, 'ownership'), mock.patch.object(mas, 'free_ports'), \
+                mock.patch.object(mas, 'validate_registration'), mock.patch.object(mas, 'run') as helper, \
+                mock.patch.object(mas, 'proxy') as proxy, contextlib.redirect_stdout(io.StringIO()):
+            try:
+                mas.up(argparse.Namespace(instance=instance))
+            except mas.Error as error:
+                require('Local image ID mismatch: app' in str(error), 'Local startup failure was obscured')
+            else:
+                raise AssertionError('Local image mismatch reached activation')
+            helper.assert_not_called()
+            proxy.assert_not_called()
+        inspect = ('docker', ('image', 'inspect', 'example/local:1.0'))
+        if fail_first:
+            require(events == [inspect] and all(path.read_bytes() == content for path, content in saved.items()),
+                    'First local failure must precede tool/preflight/pulls and leave all saved inputs unchanged')
+        else:
+            require(events[0] == inspect and inspections == 2 and
+                    events.index(('ensure_tool',)) < events.index(('write', 'identities.json')) <
+                    events.index(('preflight',)) <
+                    events.index(('docker', ('pull', '--platform', 'linux/amd64', 'example/proxy:1.0'))) <
+                    events.index(inspect, 1), 'Local acquisition recheck did not follow preflight/published pulls')

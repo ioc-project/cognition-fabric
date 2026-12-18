@@ -14,13 +14,23 @@ stores declarations; provisioning remains the MAS runner's responsibility.
 | Request | Purpose and expected shape |
 | --- | --- |
 | `GET /api/workspaces` | Resolve workspace UUIDs; response has `workspaces` and `total`. |
+| `GET /api/workspaces/{workspace_id}` | Read the selected workspace's `cfn_id`; this identifies its assigned CFN, not a network address. |
 | `GET /api/workspaces/{workspace_id}/multi-agentic-systems` | Inspect existing declarations; response has `systems`. Read every page if the deployed API paginates. |
 | `POST /api/workspaces/{workspace_id}/multi-agentic-systems` | Create from `onboarding.json`; current success is 201 with `id` and `name`. |
 | `GET /api/workspaces/{workspace_id}/multi-agentic-systems/{mas_id}` | Read saved description, agents, MCP servers, metadata and CE associations. |
 | `GET {cfn_url}/api/multi-agentic-systems/{mas_id}?metadata=true` | Verify CFN can read the saved identities; default local CFN origin is `http://127.0.0.1:9002`. |
 
-Resolve the workspace's actual CFN and URLs from user input or documented API
-responses, not its name or a guessed port. If enumeration fails, stop creation;
+Resolve the CFN UUID from the workspace's `cfn_id`. Resolve its address from the
+matching bundle's `mas.json` `cfn_url`, or explicit user input. When the bundle
+omits `cfn_url`, the runner's standard local default is `http://127.0.0.1:9002`.
+If a CFN is assigned but neither source supplies its address, ask the user.
+Management's CFN record has no URL. Its node-reported `ip_address`/`port` do not
+establish a host-reachable origin; do not combine them into a URL. Neither MAS
+detail nor `receipt.json` supplies one; do not infer an
+address from an ID or name. Resolve conflicts/nonlocal targets explicitly.
+The [public CFN CE OpenAPI contract](https://github.com/ioc-project/cognition-fabric/blob/main/api/ce/openapi/cfn-ce.yaml)
+documents the CE-facing CFN endpoints used here; CFN need not host `/openapi.json`
+or `/api/docs`. If Management MAS enumeration fails, stop creation;
 failure to list is not an empty inventory. Do not use the agent identity query
 as a repository-source lookup: it serves a different identity contract.
 
@@ -88,10 +98,44 @@ were inspected or explicitly requested; state the searched scope. On older
 registrations without a marker, inspect descriptions/documentation URLs,
 application IDs, names and available agent/MCP inventory for a plausible match.
 `application_id` and MAS names are hints, not global unique source keys. Any
-plausible match pauses creation for the user's decision. Do not claim global
+plausible active match pauses creation for the user's decision. Do not claim global
 duplicate prevention: CF enforces MAS name uniqueness per workspace, not source
 uniqueness. Concurrent source-based creates and legacy unmarked records remain
 limitations; recheck immediately before the POST.
+
+## Fresh onboarding after offboarding
+
+When a known app has an offboarding record, follow
+`skills/mas-offboard/references/offboarding-record.md` from the testbed root.
+Match its target origin, workspace, MAS UUID and source to the retained
+pre-deletion API baseline, any original creation receipt still available and
+current API evidence. Completed cleanup retains only the offboarding receipt and
+existing `.env`; do not require its removed creation receipt or launch files.
+Externally created registrations can also lack a creation receipt. Both cases
+still need the verified baseline and completed-stage evidence.
+Only an `offboarded` record meeting the record contract establishes completed
+offboarding. The deployed API's
+complete active inventory and explicit absence/deleted-state reads are authority;
+a local file, missing receipt, lone 404 or failed list is not proof of deletion.
+Do not suppress an active duplicate because a matching local record says offboarded.
+
+For an identity-consistent nonterminal record with current verified Management
+absence, report open stages and recovery through `mas-offboard`. This does not
+block a fresh onboarding with new identities and isolated scope; preserve the
+incomplete operation, do not claim its runtime/CFN stages succeeded, and do not
+retry DELETE from onboarding. Ambiguous identities or unavailable active state
+still require reconciliation. A currently active MAS keeps the duplicate decision.
+
+After completed offboarding or the verified-absence case above, create a new
+registration and use its new MAS/MCP IDs,
+an unused bundle/instance/project and fresh Proxy scope. Retained old directories
+and `.local/mas/<instance>/` remain occupied. Choose a fresh available display name
+qualified by the new instance when the user has not required an exact name.
+The public soft-delete schema does not promise release of old names; active-name
+checks alone cannot establish that. On a server name conflict, reconcile the
+create outcome and resolve the name without purging/renaming/restoring old records
+or silently changing an explicitly requested name. Active duplicates keep the
+normal explicit reuse/another-instance decision.
 
 ## Create, readback and recovery
 

@@ -4,7 +4,7 @@
 
 # IoC testbed
 
-A portable Compose environment consuming published images. This folder contains
+A portable Compose platform consuming published images. This folder contains
 its own configuration, initialization, tooling and documentation; it can be copied
 into another repository or used on its own.
 
@@ -12,9 +12,11 @@ The installation includes CF Management, UI and CFN; full SCOPE analytics, UI
 and workers; SCOPE's CF integration API, Cognition Store and event exporter;
 Template, Demo and optional RADAR CE overlays; Postgres/AgensGraph/pgvector, RabbitMQ, Neo4j,
 ClickHouse, Redis and OTel. Template is the default CE. Optional
-[independent MAS examples](samples/mas/README.md) provide a published NOA A2A
-application with its own native configuration, canonical identity mapping and
-Proxy installation. Platform tasks run independently of those apps. SCOPE Lite
+[MAS bundles](#independent-mas-runner) use their own native configuration,
+canonical identity mapping and Proxy installation under `private/mas/<instance>/`.
+Their images may be published or explicitly selected
+[prebuilt local images](#local-app-images), built outside the runner and pinned
+by image ID. Platform tasks run independently of those apps. SCOPE Lite
 is outside this installation.
 
 SCOPE follows `backend-v1.2.0`: API and worker images use `1.2.0`, the full UI
@@ -186,7 +188,7 @@ Run commands from this folder:
 | `task check` | Public fixtures, grouped configuration validation, then live checks when the stack is running |
 | `task check:offline` | Public-fixture scans, renders, selection/readiness and relocation checks |
 | `task down` | Remove project containers, retaining volumes and the shared network |
-| `task run:full-mas`, `task mas:status`, `task proxy:logs`, `task mas:down` | Optional [independent MAS helpers](samples/mas/README.md); require the app/instance arguments documented there |
+| `task run:full-mas`, `task mas:status`, `task proxy:logs`, `task mas:down` | Optional [independent MAS helpers](#independent-mas-runner); require the app/instance arguments documented there |
 
 `task check` runs public fixture checks, then validates this folder's effective
 configuration with one **Secret validation** row and one **Mandatory parameters**
@@ -424,24 +426,428 @@ Jobs reuse their parent's artifact entry. For example `IOC_TESTBED__CFN_IMAGE` r
 the CFN image; `IOC_TESTBED__SCOPE_API_TAG` replaces only the SCOPE API tag.
 The `proxy-*` entries are pins for the optional MAS helpers. Their overrides
 belong to the selected MAS instance dotenv or `--set`, as documented in the
-[MAS guide](samples/mas/README.md); platform `.env` and exports do not configure them.
+[MAS guide](#independent-mas-runner); platform `.env` and exports do not configure them.
 Those helpers use the isolated, hash-locked public `ioc-proxy-cli==0.8.2`.
 Its Envoy reference is fixed to `envoyproxy/envoy:contrib-v1.38.0`; selecting a
 different Envoy image fails explicitly. Public CLI logs are snapshots, and the
 CLI owns its controller/storage lifecycle. See the MAS guide for first-use tool
 installation and `task check:mas-cli` public fixture probes without enrollment.
 
+## Independent MAS runner
+
+The platform and each MAS have separate configuration and lifecycle. Platform
+`up`, `status`, `check`, `down` and `delete` do not load application dotenv files
+or manage MAS containers. Run the commands below from `testbed/`.
+
+### MAS prerequisites
+
+Install Docker Engine/Desktop with Linux containers (Engine 25.0+ and the
+Compose plugin 2.24.4+), Task 3.53.1+ and uv 0.8.15+:
+[Docker](https://docs.docker.com/engine/install/),
+[Desktop](https://docs.docker.com/desktop/),
+[Compose](https://docs.docker.com/compose/install/),
+[Task](https://taskfile.dev/installation/),
+[uv](https://docs.astral.sh/uv/getting-started/installation/).
+On macOS use Docker Desktop; on Windows use WSL2 and Docker Desktop's WSL
+integration. The native MCP ingress guard requires Linux BPF support and Docker
+permission to grant `NET_ADMIN` and `BPF`. Startup fails if those facilities are
+unavailable; disabling the guard is not a supported setup.
+
+First complete [platform setup](#setup). The optional MAS helper uses uv's
+isolated Python 3.11 launcher and does not require a Python virtual environment
+or manually installed Python packages.
+Published images need no application source or builds. Apps without a published
+image can explicitly select a [prebuilt local image](#local-app-images).
+The first MAS launch installs `ioc-proxy-cli==0.8.2` and its complete locked
+dependency set into a private tool environment under `.local/tools/`. Installation
+uses published wheels with mandatory hashes from `requirements-mas.lock`; no
+packages are added to an activated environment or system Python. The selected
+tool is saved per instance and reused for status, logs and retirement. Platform
+commands do not install this optional tool.
+
+First use requires access to PyPI or an approved package mirror. To use a mirror,
+set `UV_DEFAULT_INDEX` and optional additional indexes in `UV_INDEX`. Bootstrap
+also accepts `HTTP_PROXY`, `HTTPS_PROXY`, `ALL_PROXY`, `NO_PROXY` and their
+lowercase equivalents, plus `SSL_CERT_FILE`/`SSL_CERT_DIR` for certificate trust.
+These settings are used only for tool installation, never passed to application
+or Proxy containers. Index credentials are not printed. Hash checking and
+wheel-only installation remain mandatory with mirrors. See the
+[uv index variables](https://docs.astral.sh/uv/reference/environment/#uv_default_index).
+
+Shared Proxy images support Linux amd64 and arm64; app images must support the
+daemon's native architecture. Each instance has its own public CLI installation
+scope.
+The recipe's healthcheck `start_interval` requires Engine API 1.44 (Engine 25+).
+
+### Launch and inspect a MAS
+
+Prepare a self-contained bundle under `private/mas/<instance>/` using the
+[onboarding skill](#agent-guided-mas-onboarding) or the
+[bundle contract](skills/mas-onboard/references/app-bundle.md). The bundle declares
+its own images, native settings, Compose services and canonical identities. It
+needs a saved CF MAS and an associated enabled, online CASA CE for enforcement.
+Configure only the settings required by that app. If its `.env` does not yet
+exist, copy its `.env.example` to `.env` and set the required values; do not copy
+the platform dotenv or another app's credentials.
+
+For a bundle prepared as `support-one`:
+
+```sh
+task run:full-mas -- --app private/mas/support-one --instance support-one
+```
+
+The helper validates native Compose inputs and identities, checks the public CFN
+API, and runs the CLI's public `doctor`, `compatibility` and `plan` checks. It
+pulls published images, verifies opted-in local images, starts prerequisite app
+helpers, calls public `proxy-up` and waits for the app's declared readiness URL.
+It stays in the foreground; Ctrl+C requests public `proxy-down` before stopping
+this app. If retirement cannot be confirmed, inputs/resources remain for retry.
+Each public startup/retirement command has a 600-second launcher deadline.
+`--timeout` controls only the subsequent app readiness wait (180 seconds by
+default, 1–600 allowed). Inspection commands have a separate 90-second bound.
+
+From another terminal:
+
+```sh
+task mas:status -- --instance support-one
+task proxy:logs -- --instance support-one
+task mas:down -- --instance support-one
+```
+
+`proxy:logs` prints a public CLI snapshot; add `--tail 200` after the task's `--`
+to change the line count (1–10000). It does not follow logs. `mas:status` includes
+the public CLI result without interpreting undocumented controller fields.
+Readiness establishes startup availability; verify real enforcement, audits and
+SCOPE/RADAR telemetry separately through the app's supported interactions.
+
+### MAS configuration and simultaneous instances
+
+`--app` identifies an app directory containing `mas.json`. Its `.env` is the
+default configuration file. `--env-file` and `--identity-file` select independent
+files for another instance; explicit file arguments are relative to `testbed/`,
+while file references inside `mas.json` are relative to the app directory.
+Precedence is app/Compose defaults, selected dotenv, then explicit `--set`
+overrides. Ambient application exports are not an implicit configuration source.
+To use a shell value, pass it explicitly through `--set`; prefer dotenv files
+for credentials. The testbed-owned dotenv reader follows Compose-style quoting,
+whitespace, comments and escaping, with `=` or `:` separators. It treats dollar
+signs and variable expressions literally and never performs shell execution or
+ambient-variable expansion. It therefore is not a Compose interpolation engine;
+Compose resolves the app recipe separately using the selected literal values.
+
+For another instance, prepare its own native dotenv, canonical mapping, MAS
+onboarding, free host ports and nonoverlapping networks, then launch it
+in a separate terminal:
+
+```sh
+task run:full-mas -- --app private/mas/support-two --instance support-two \
+  --env-file private/mas/support-two/alternate.env \
+  --identity-file private/mas/support-two/alternate-identities.json
+```
+
+Every workload reference in that mapping must use `ioc-testbed-mas-support-two`.
+Use the MAS UUID whose onboarding/tracing identities actually match that app
+deployment. Different app directories use exactly the same helper interface.
+The instance name controls project, lock and private state; it does not select
+the app or its UUID. Duplicate active instance names and occupied ports fail.
+Stopping one instance does not stop any other instance or the platform.
+Testbed instance selectors allow up to 48 characters. The CLI's public
+validation permits 1–40 lowercase letters, digits or hyphens starting with a
+letter, so longer instances get a deterministic shortened CLI installation name.
+Their `ioc-testbed-mas-INSTANCE` project and canonical workload references stay
+unchanged.
+
+Status, logs and shutdown read the named installation's saved configuration.
+They do not require re-entering model credentials or selecting the app again:
+
+```sh
+task mas:down -- --instance support-one
+task mas:down -- --instance support-two
+```
+
+Then stop or delete the platform deliberately if desired. Platform `delete`
+does not erase MAS Proxy resources. The upstream CLI owns its controller,
+storage and recovery; an idle controller and persistent data may remain after
+successful retirement. The testbed does not stop or remove those resources.
+It uses documented public commands only.
+
+Each instance saves testbed-owned `installation.env`, `identities.json`,
+`proxy-inputs/setup.yaml` and `instance.json` under `.local/mas/<instance>/`.
+The config selects a separate `proxy-state/` directory, which belongs to the
+CLI and must be treated as opaque. Keep the saved inputs and state for restart,
+status and shutdown while the app is managed. Completed
+[offboarding](#agent-guided-mas-offboarding) removes its private launch bundle.
+Retire instances through `mas:down` before any relocation.
+Generated tool environments and saved installations contain absolute paths and
+are not relocatable. To use another location, copy the source tree without
+`.local/` and create fresh instance inputs there. Keep the original installation
+at its original location for management of upstream-retained resources. Do not
+edit or inspect generated Proxy state to drive cleanup.
+
+Choose nonoverlapping networks with enough container addresses for each app's
+helpers, agents and runtime needs. Distinct Compose project names do not prevent
+explicit IPv4 subnet overlap. If the bundle exposes native network settings,
+change them in that app's dotenv or with `--set`; no universal app network or port
+variable is required. The shared `ioc-testbed` network is external. Proxy-generated
+networks use the upstream runtime's allocation. To change an instance's declared
+subnets, retire it with `mas:down` and relaunch with the selected inputs; the
+runner does not resize existing networks or change Docker's global address pools.
+
+### Manual MAS bundles
+
+The [bundle reference](skills/mas-onboard/references/app-bundle.md) defines the
+app descriptor, image entries, canonical identities, native settings and generic
+Proxy Compose scaffold. These are the same data files the onboarding skill
+produces; no per-app Python adapter or central app registry is required.
+
+Save the app's declaration through CF UI's JSON onboarding mode (default
+`http://localhost:9001`) or the Management API. The
+[Management reference](skills/mas-onboard/references/management-api.md) describes
+workspace resolution, duplicate checks, create/readback requests and supported
+metadata/topology. Confirm an enabled, online CASA CE is associated on the
+workspace's CFN. Read the returned MAS UUID and each MCP server's `id` by its exact
+server name, through the UI or
+`GET {cfn_url}/api/multi-agentic-systems/<MAS_UUID>?metadata=true`
+(`cfn_url` defaults to `http://127.0.0.1:9002`). Populate the canonical identity
+file with those returned IDs and the app's exact runtime agent IDs and project/
+service references. An agent's storage UUID is not its runtime `agent_id`.
+
+First meet the upstream [agent onboarding prerequisites](https://github.com/ioc-project/enforcement-proxy/blob/ioc-proxy-cli-v0.8.2/portal/docs/quickstart/agent.md).
+Each enrolled Linux workload needs `/bin/sh`, `/bin/sleep`, `/bin/readlink`,
+private PID namespaces and an effective healthcheck. Its clients must consume
+the generated `HTTP_CA_FILE`, `HTTP_CERT_FILE` and `HTTP_KEY_FILE` trust settings.
+Declare supported connections through `A2A_HTTP_URLS`, `MCP_SERVER_URL`, and
+`AI_GATEWAY_BASE_URL` or `OPENAI_BASE_URL`, with canonical provider mappings.
+Propagate A2A observation metadata, MCP `params._meta.traceparent` and model HTTP
+`traceparent`, and provide application evidence through the documented telemetry
+contract. Static compatibility and an open HTTP port cannot establish these
+application obligations; verify real enforcement and audit behavior separately.
+
+Create a directory under `private/mas/<instance>/` with:
+
+- `compose.yaml` using prebuilt images, its native `.env.example` and required assets.
+- `versions.yaml` using the bundle reference's `images` schema. Full image
+  references override per-image tags. App-specific override names are app-owned.
+- A canonical identity JSON using `workspace`, `mas_id`, `workloads` and optional
+  `external_destinations`. Workloads identify Compose project/service and either
+  `kind=agent`/`agent_id` or `kind=mcp_server`/`mcp_server_id`. An external
+  destination's `setting` names the app's native URL variable; its `agent_id`
+  is not an onboarded agent.
+- A version-1 `mas.json` declaring `compose_file`, `versions_file`,
+  `identity_file`, `prepare_services`, and `readiness` (`service`, container
+  `port`, HTTP `path`). Optional fields are `trusted_ingress_peers`, `cfn_url`,
+  `application_id`, `platform_variables`, `proxy_environment`, `management_url`
+  and `scope_url`.
+
+`prepare_services` lists the recipe's prerequisite services. The controller
+owns mediated workload activation. Keep mapped agents on private mediated
+networks, expose app APIs only on loopback, and configure the Proxy's network
+anchor/telemetry relay to join external network `ioc-testbed`. Native Envoy
+integration retains its sidecar/WASM installers and MCP guard where applicable;
+the bundle reference describes these contracts. The named readiness port must have
+exactly one host binding. All source/configuration paths remain inside testbed;
+bind sources, build contexts and fixed `container_name` values outside these
+rules are rejected. All image overrides still require explicit versions.
+Use explicit Compose `environment` entries resolved from the selected app dotenv;
+source `include`, `extends`, `env_file` and `build` entries are rejected before
+Compose can read additional files. Named volumes use the local driver without
+host-bind/custom-driver options; host/foreign-container namespaces and inherited
+container filesystems are outside this helper's recipe contract.
+
+No per-app Python adapter, central application registry, forced application
+variable prefix or platform dotenv changes are required. The shared helper
+consumes these files. MAS apps can also use their own launch tooling and connect
+to the existing public CFN/telemetry interfaces directly.
+
+### Local app images
+
+Published images are the default. For an app with source but no published image,
+build and load its image beforehand into the same Docker daemon/context used by
+the runner. The runner never builds images. Use the daemon's native Linux
+platform (`linux/amd64` or `linux/arm64`); `docker info --format
+'{{.OSType}}/{{.Architecture}}'` reports it (`aarch64` means `arm64`, `x86_64`
+means `amd64`). For example, from your application source directory, with its
+documented Dockerfile/context and the appropriate platform:
+
+```sh
+docker build --platform linux/arm64 --file Dockerfile --tag example-mas:local-abc1234 .
+docker image inspect --format '{{.Id}}' example-mas:local-abc1234
+```
+
+If the Dockerfile requires a target, add its documented `--target`. Docker Engine/
+Desktop supplies `docker build`. Alternatively install
+[Buildx](https://docs.docker.com/build/install-buildx/) and use
+`docker buildx build --load` with the same options; `--load` makes the result
+available to the local daemon instead of leaving it only in a builder cache.
+
+Opt in separately for each app-owned image in the app's `versions.yaml`, using
+the exact `Id` returned by inspect on that daemon/context:
+
+```yaml
+images:
+  app:
+    repository: example-mas
+    tag: local-abc1234
+    tag_variable: EXAMPLE_MAS_TAG
+    image_variable: EXAMPLE_MAS_IMAGE
+    source: local
+    image_id: sha256:<64-lowercase-hex-digits-from-inspect>
+```
+
+The example ID is a placeholder. `source` accepts exactly `published` or `local`;
+omitting it means `published`. Local entries require `image_id` matching
+`sha256:` followed by 64 lowercase hex digits. Published entries must omit
+`image_id`. App helpers may opt in too; shared platform/Proxy images remain
+published. Duplicate references must agree on source and local ID.
+
+Compose services use the entry's resolved image variable as usual. Local-image
+services must omit `pull_policy` or use `missing` or `never`; refreshing/build
+policies are rejected. `build`, `include`, `extends` and source `env_file` remain
+forbidden. Images still need explicit versions: `latest`, `main` and `dev` are
+rejected for both sources. A full-reference override wins over a tag override
+but preserves the entry's source and ID requirement.
+
+Launch with the same `task run:full-mas -- --app <app-directory> --instance
+<instance>` command after onboarding and configuring the bundle. The runner
+checks a local image's existence, ID and native OS/architecture before tool
+installation or preflight and checks it again before helpers/Proxy activation.
+It never pulls that reference. Missing images must be built/loaded first; an ID
+or platform mismatch requires the intended image in the current context. After
+a rebuild, daemon/context or image-store change, inspect again and explicitly
+update the pin if the reported ID differs. Published entries keep the normal
+pull behavior. These checks do not prove application/Proxy compatibility or
+prevent another process changing a tag after inspection.
+
+Record the build source/revision, Dockerfile/target, command, platform and
+reference/ID in the app bundle README. Keep runtime dotenv and credentials out
+of build contexts/layers and command history. Supply any required build-only
+secrets using [BuildKit secrets](https://docs.docker.com/build/building/secrets/).
+
+### Shared Proxy images and endpoints
+
+Shared Proxy image overrides are read only from the selected instance dotenv or
+explicit `--set` arguments. The helper does not read them from the platform
+`.env` or ambient exports, even though their defaults live in the shared
+`versions.yaml`. Each full image reference takes precedence over its tag:
+
+| Artifact | Tag override | Full-reference override |
+| --- | --- | --- |
+| Sidecar | `IOC_TESTBED__PROXY_SIDECAR_TAG` | `IOC_TESTBED__PROXY_SIDECAR_IMAGE` |
+| WASM | `IOC_TESTBED__PROXY_WASM_TAG` | `IOC_TESTBED__PROXY_WASM_IMAGE` |
+| Controller | `IOC_TESTBED__PROXY_OPERATOR_TAG` | `IOC_TESTBED__PROXY_OPERATOR_IMAGE` |
+| MCP guard | `IOC_TESTBED__PROXY_MCP_GUARD_TAG` | `IOC_TESTBED__PROXY_MCP_GUARD_IMAGE` |
+| Envoy | `IOC_TESTBED__PROXY_ENVOY_TAG` | `IOC_TESTBED__PROXY_ENVOY_IMAGE` |
+
+CLI 0.8.2 supports the bundled Envoy `envoyproxy/envoy:contrib-v1.38.0`.
+An override selecting another Envoy reference is rejected before pulling images
+or starting helpers; other Proxy image overrides retain the precedence above.
+The upstream [versioned recipe](https://github.com/ioc-project/enforcement-proxy/blob/ioc-proxy-cli-v0.8.2/deployments/compose/enforcement-proxy-runtime/compose.yaml#L28)
+defines that Envoy default.
+
+`cfn_url` defaults to host `http://127.0.0.1:9002`; the Proxy defaults to
+container DNS `ioc-testbed-cfn:9003`. A telemetry relay can forward to container
+DNS `ioc-testbed-otel:4318`. Explicitly configure app endpoints when platform
+ports/services differ. The helper requires the existing `ioc-testbed` network,
+even for external endpoint overrides; it never creates another platform.
+
+`management_url` and `scope_url` in the app descriptor default to host
+`http://127.0.0.1:9000` and `http://127.0.0.1:8081`. The generated public CLI
+configuration uses external platform/existing MAS/no managed CE, the exact
+`ioc-testbed-mas-INSTANCE` project, the app-only Compose file and
+`proxy.images: local` after the launcher has pulled published images and verified
+opted-in local app images. The public
+[runtime acquisition contract](https://github.com/ioc-project/enforcement-proxy/blob/ioc-proxy-cli-v0.8.2/deployments/compose/enforcement-proxy-runtime/README.md)
+requires pre-acquired artifacts rather than implicit pulls/builds during apply.
+
+### MAS checks without enrollment
+
+`task check:offline` runs the platform and MAS fixture checks without installing
+the optional CLI, reading real app configuration or accessing live services.
+To also install the locked tool and exercise its documented public commands:
+
+```sh
+task check:mas-cli
+```
+
+This opt-in check generates two synthetic apps with different native settings
+and identities, including a 48-character instance with a shortened CLI name and
+unchanged canonical Compose project. It checks `doctor`, `compatibility`, `config`,
+`images` and startup/retirement plans, including an explicit dotenv selection
+with an unselected malformed app `.env`. It requires Task, uv and the Compose
+plugin and may download locked wheels. It does not enroll a MAS, pull runtime
+images, call a provider or start/stop services. Live enforcement, audits and
+telemetry must be verified separately.
+
+To regenerate the tool lock after deliberately selecting a CLI release, run
+from `testbed/` and preserve the copyright/SPDX header in the generated file:
+
+```sh
+uv --no-config pip compile requirements-mas.in --python-version 3.11 --universal \
+  --generate-hashes --only-binary :all: --no-header --no-annotate \
+  --output-file requirements-mas.lock
+```
+
+Review every resolved version/hash and supported host wheel before using the
+updated lock. The launcher checks its supported CLI version and wheel hash.
+
+### MAS troubleshooting
+
+- **Occupied API port:** choose another app port in that instance's dotenv or
+  `--set`. The helper does not stop an existing app to take its port.
+- **Missing platform/network or CFN identity:** start the platform, verify its
+  public URL and onboarding metadata, and check `task status`. UUID placeholders
+  and mismatched project/service references must be corrected before launch.
+- **Provider failure:** verify the app's native model/base URL/key, access rights
+  and current endpoint availability. Restart the named instance after changing
+  its config; other instances keep their saved inputs.
+- **Docker address pools exhausted:** stop only unused, identified Compose
+  projects/networks. Do not remove the shared platform network or another MAS's
+  resources. If daemon address-pool settings need changing, plan that maintenance
+  separately using [Docker networking guidance](https://docs.docker.com/engine/network/).
+- **Guard/kernel/image architecture failure:** find that project's containers
+  with `docker ps -a --filter label=com.docker.compose.project=ioc-testbed-mas-NAME`,
+  then inspect the selected container with `docker logs CONTAINER_NAME`. Confirm native
+  amd64/arm64 images and BPF/NET_ADMIN support. Do not bypass the guard.
+- **Incomplete enrollment/startup:** use the named `mas:status` and `proxy:logs`,
+  then `mas:down` before retrying. A failed public retirement keeps app helpers
+  and Proxy state for retry; no automatic internal repair is attempted. Correct
+  the reported public input/endpoint/tool error and repeat the same instance's
+  command. Status/log commands can also fail when the CLI cannot inspect an
+  incomplete startup. The launcher retains captured CLI diagnostics under its
+  own `.local/mas/NAME/proxy-inputs/diagnostics/` directory; treat these files as
+  private because upstream output may contain application content. Do not edit
+  the Proxy state directory.
+
+  To deliberately release only app helpers while public retirement remains
+  unresolved, use the app's own recipe and saved environment. Replace the capital
+  placeholders below with its directory, instance, descriptor's `compose_file`
+  and only the service names listed in `prepare_services`:
+
+  ```sh
+  docker compose --project-directory APP_DIRECTORY \
+    --project-name ioc-testbed-mas-INSTANCE \
+    --env-file .local/mas/INSTANCE/installation.env \
+    -f APP_DIRECTORY/COMPOSE_FILE --profile envoy \
+    rm --stop --force HELPER_SERVICE
+  ```
+
+  Pass each selected helper as a separate argument. This neither retires the
+  Proxy nor removes its resources. Preserve saved inputs and retry public
+  retirement after resolving its reported error; do not edit Proxy state.
+
+
 ## Agent-guided MAS onboarding
 
 The included [MAS onboarding skill](skills/mas-onboard/SKILL.md) accepts an app
-repository/local source directory, pinned published image, documentation URLs or
-pasted documentation. It inspects the application's requirements, asks for missing
+repository/local source directory, pinned published or explicitly selected local
+image, documentation URLs or pasted documentation. It inspects the application's
+requirements, asks for missing
 evidence or required settings, checks existing CF registrations, and writes an
 independent app bundle under the Git-ignored `private/mas/<instance>/` directory.
 It uses the Management HTTP API; it requires no CF source or database access.
 
 First complete [platform setup](#setup) and the
-[MAS runner prerequisites](samples/mas/README.md), including Docker Engine 25+
+[MAS runner prerequisites](#independent-mas-runner), including Docker Engine 25+
 for the optional Proxy integration. Use a current
 [Codex CLI](https://developers.openai.com/codex/cli/) or
 [Claude Code](https://code.claude.com/docs/en/setup) with local file, shell and
@@ -459,6 +865,10 @@ Start the agent from `testbed/`. The tracked wrappers load the same common skill
 
 For example, ask it to onboard your MAS from a repository URL and published image,
 name the intended Management endpoint/workspace, and provide documentation links.
+For source without a published image, explicitly ask it to build a local image,
+or provide an already-built local image. It records build provenance and pins the
+daemon-reported image ID using the [local-image workflow](#local-app-images).
+Building is never an automatic fallback for a missing publication.
 If the wrapper is not discovered by the client, explicitly ask the agent to read
 the wrapper at its listed path. No root-repository or global agent configuration
 changes are needed. Other coding agents can read the common skill directly.
@@ -481,6 +891,96 @@ existing runner's public Proxy preflight. It manages only that instance; platfor
 tasks and other MAS instances remain independent. Enforcement, audit and telemetry
 verification require real interaction after startup.
 
+## MAS integration smoke test
+
+The [MAS smoke-test skill](skills/mas-e2e-test/SKILL.md) demonstrates cooperating
+components with one small interaction through any already running MAS. It follows
+one representative Proxy → CFN → enforcing-CE handoff and that interaction's
+telemetry in SCOPE. It does not sweep app features or component capabilities.
+
+Use the agent setup described under [onboarding](#agent-guided-mas-onboarding).
+Start the agent from `testbed/` and identify the running instance, app directory
+or canonical MAS/endpoints. Supply a minimal benign request/example if the app's
+documentation does not make one clear. External apps do not require a testbed
+runner bundle, Docker access or a per-app adapter.
+
+| Agent | Wrapper | Invocation |
+| --- | --- | --- |
+| Codex | `.agents/skills/mas-e2e-test/SKILL.md` | `$mas-e2e-test` followed by the target |
+| Claude Code | `.claude/skills/mas-e2e-test/SKILL.md` | `/mas-e2e-test` followed by the target |
+
+If discovery misses a wrapper, ask the agent to read the listed file. Other
+agents can read the common skill directly. A request to run the test sends one
+benign interaction using the app's existing configuration/provider access;
+authoring the skill sends no traffic. It uses available HTTP/file tools and
+public APIs/Proxy commands, without starting or reconfiguring services.
+
+The result is a small handoff table with PASS, SKIP, UNVERIFIED or FAIL and
+redacted evidence under `.local/e2e/<run-id>/`. Missing capabilities are skipped:
+without an eligible enforcing CE, enforcement is skipped; a fail-closed Proxy
+can also make the dependent action unavailable. The test never bypasses it.
+Overall PASS means the main path was demonstrated, PARTIAL means an action ran
+with gaps, FAIL means an observed integration failure, and NOT RUN means no safe
+real action was sent. Health flags and old traces cannot grant a pass. Policy
+denials and application answer quality are reported separately from handoff
+proof. Optional detective observations require no extra action or analytics wait.
+
+## Agent-guided MAS offboarding
+
+The [MAS offboarding skill](skills/mas-offboard/SKILL.md) retires the selected
+MAS runtime and soft-deletes its CF registration through public APIs. It keeps
+audits, telemetry, images, volumes and Proxy recovery state. After
+verified offboarding, its private app folder keeps only `offboarding.json` and
+the existing `.env`; all other app files and subdirectories are removed. Soft
+deletion retires active registration/configuration; the
+retained evidence is not a configuration backup or a restore workflow. Platform
+services and CE registrations remain.
+
+Use the [MAS runner prerequisites](#independent-mas-runner) and the agent setup
+described under [onboarding](#agent-guided-mas-onboarding). Start the agent from
+`testbed/` and supply the intended Management endpoint/workspace plus a MAS UUID,
+instance or bundle path. For example, ask it to offboard `private/mas/support-one`
+while retaining history. Ambiguous targets are resolved in plain chat before
+mutation; an unambiguous offboarding request authorizes its scoped stop/delete.
+
+| Agent | Wrapper | Invocation |
+| --- | --- | --- |
+| Codex | `.agents/skills/mas-offboard/SKILL.md` | `$mas-offboard` followed by the target |
+| Claude Code | `.claude/skills/mas-offboard/SKILL.md` | `/mas-offboard` followed by the target |
+
+If the wrapper is not discovered, explicitly ask the agent to read the listed
+file. Other coding agents can read the common skill directly. The skill identifies
+instances sharing the exact MAS, retires only the authorized runtime scope through
+`mas:down`, then uses Management's documented DELETE with `_purge=false` and
+verifies removal and applicable CFN synchronization. Failed/uncertain operations
+retain progress and stop; a DELETE response alone is not full verification.
+
+An owner-private `offboarding.json` records progress beside the bundle's receipt.
+The shared [record contract](skills/mas-offboard/references/offboarding-record.md)
+defines completion and resume behavior. All recovery inputs stay in place until
+offboarding is verified. Then the skill consolidates necessary nonsecret history
+into `offboarding.json` and removes the remaining private app files, including
+`receipt.json`, Compose/assets, declarations and `.env.example`. The existing
+`.env` stays unchanged; a missing one is not recreated. Shared directories,
+other apps, `.local/mas/`, images, volumes and Proxy-owned resources are outside
+this app-file cleanup. Partial cleanup is recorded and resumed without another
+Management DELETE. A reduced folder is no longer launchable; its receipt records
+the outcome. Old runner status/down commands require the deleted recipe;
+use the receipt and saved public Proxy CLI for any further scoped inspection.
+
+Onboard the same app again through `mas-onboard`: active duplicate checks remain.
+If Management absence is verified but an offboarding stage remains incomplete,
+the agent reports recovery separately and can prepare an isolated fresh onboarding;
+it does not mark the old operation complete. The new registration gets new
+MAS/MCP IDs and an unused bundle, runner instance/project and Proxy scope. Use a
+fresh display name when exact reuse was not requested; the API does not guarantee
+that soft-deleted names become available. An explicitly requested reserved name
+is reported as a conflict, never freed through a hard purge or hidden rename.
+
+Offboarding invocation changes the selected runtime/registration; creating or
+editing the skill does not perform those actions. Broader platform/Proxy storage
+cleanup requires a separate supported workflow.
+
 ## Live terminal status
 
 Run `task status:watch` in a terminal for the same platform selection in a
@@ -490,7 +990,7 @@ Section titles have full-width dashed dividers, with a space after the title
 (for example `CF ---` and `CEs ---`) and a blank line before each section.
 The header counts ready selected managed units; excluded/deferred and
 registered-only rows are informational. MAS and Proxy instances use their
-[separate status command](samples/mas/README.md).
+[separate status command](#independent-mas-runner).
 
 ```sh
 task status:watch
