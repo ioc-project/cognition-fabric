@@ -49,6 +49,7 @@ logLevel: INFO
 heartbeatIntervalSeconds: 10
 ceProbeTimeoutSeconds: 1
 # Timeout (seconds, max 600) of the enforcement call to a CASA CE.
+# If you raise it, also raise the Proxy's CF_ENFORCEMENT_TIMEOUT (default 2s), or it cancels the call first.
 ceEnforcementTimeoutSeconds: 30
 
 resources: {}

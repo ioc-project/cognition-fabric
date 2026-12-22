@@ -21,10 +21,12 @@ This discussion captures the initial agreement on the API shape between the two 
 
 **Behavior:**
 - Blocking — the Enforcement Proxy blocks until CF returns a disposition
-- Timeout — currently 30 seconds per Management HTTP attempt, CE connection and CE
-  `Evaluate`, bounded by any earlier caller deadline. Management HTTP retries can
-  extend the total elapsed time; these are not a single 30-second end-to-end limit.
-  The agreed contract timeout remains open.
+- Timeout — 30 seconds per Management HTTP attempt. CE connection and CE `Evaluate`
+  each have 30 seconds by default, configurable via `CE_ENFORCEMENT_TIMEOUT_SECONDS`
+  (max 600 s). All are bounded by any earlier caller deadline, such as the Proxy's
+  `CF_ENFORCEMENT_TIMEOUT` (default 2 s). Management HTTP retries can extend the total
+  elapsed time; these are not a single end-to-end limit. The agreed contract timeout
+  remains open.
 
 ### Request (`GetDispositionRequest`)
 
