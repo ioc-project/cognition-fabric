@@ -48,6 +48,8 @@ auth:
 logLevel: INFO
 heartbeatIntervalSeconds: 10
 ceProbeTimeoutSeconds: 1
+# Timeout (seconds, max 600) of the enforcement call to a CASA CE.
+ceEnforcementTimeoutSeconds: 30
 
 resources: {}
 

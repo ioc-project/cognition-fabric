@@ -148,6 +148,7 @@ service fallbacks; root tasks select the local-mode addresses and ports.
 | `GRPC_PORT` | gRPC server port (Enforcement API) | `9003` |
 | `HEARTBEAT_INTERVAL_SECONDS` | Interval of CFN's own heartbeat to the mgmt plane (not CE health) | `10` |
 | `CE_PROBE_TIMEOUT_SECONDS` | Timeout (seconds, max 10) for the health probe CFN performs against a CE `health_url`, read once at startup | `1` |
+| `CE_ENFORCEMENT_TIMEOUT_SECONDS` | Timeout (seconds, max 600) for the enforcement call CFN makes to a CASA CE; raise it for a CE that holds a call until its verdict is ready; read once at startup | `30` |
 
 ### Project Structure
 

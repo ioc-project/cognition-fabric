@@ -18,6 +18,7 @@ data:
   SERVICE_NAME: {{ .Values.cfn.serviceName | quote }}
   HEARTBEAT_INTERVAL_SECONDS: {{ .Values.heartbeatIntervalSeconds | quote }}
   CE_PROBE_TIMEOUT_SECONDS: {{ .Values.ceProbeTimeoutSeconds | quote }}
+  CE_ENFORCEMENT_TIMEOUT_SECONDS: {{ .Values.ceEnforcementTimeoutSeconds | quote }}
   POSTGRES_HOST: {{ required "postgres.host is required" .Values.postgres.host | quote }}
   POSTGRES_PORT: {{ .Values.postgres.port | quote }}
   POSTGRES_AUDIT_DB: {{ .Values.postgres.database | quote }}
