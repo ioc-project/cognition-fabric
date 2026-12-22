@@ -96,7 +96,7 @@ All host ports below bind to `127.0.0.1`.
 | --- | --- | --- |
 | `CF_ENFORCEMENT_ADDRESS` | `ioc-scale-cfn-svc:9003` | CFN decision/audit endpoint |
 | `CF_ENFORCEMENT_ALLOW_PLAINTEXT` | `true` | Explicit local plaintext transport |
-| `CF_ENFORCEMENT_TIMEOUT` | `2s` | CF call deadline |
+| `CF_ENFORCEMENT_TIMEOUT` | `2s` | CF call deadline. For a CE that holds a call, raise it above CFN's `CE_ENFORCEMENT_TIMEOUT_SECONDS`, or the proxy cancels the call first |
 | `ENFORCEMENT_FAILURE_POSTURE` | `fail_closed` | Behavior when CFN is unavailable |
 | `AUDIT_QUEUE_CAPACITY` | `256` | Bounded adapter audit delivery queue |
 | `AUDIT_RPC_TIMEOUT` | `2s` | Audit delivery RPC deadline |

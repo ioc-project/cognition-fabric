@@ -160,8 +160,12 @@ or CE RPC fails. The caller applies the returned disposition.
 
 The Management lookup has a 30-second timeout per attempt and up to three
 retries, with waits of one, two and four seconds. Its configured time budget is
-127 seconds. CE connection and evaluation each have a 30-second timeout. Callers
-should set an end-to-end deadline.
+127 seconds. CE connection and evaluation each have a timeout of 30 s by default,
+configurable via `CE_ENFORCEMENT_TIMEOUT_SECONDS` (max 600 s). An earlier caller
+deadline still applies: also raise the Proxy's `CF_ENFORCEMENT_TIMEOUT` (default
+2 s), or it cancels the call first. Callers should set an end-to-end deadline. The
+end-to-end timeout contract is still open (see the open questions in
+[the enforcement API contract](discussions/0001-enforcement-api-contract.md)).
 
 ### Audit ingestion API — Proxy to CFN
 

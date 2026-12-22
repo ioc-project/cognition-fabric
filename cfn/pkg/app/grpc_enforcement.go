@@ -7,6 +7,7 @@ package app
 import (
 	"context"
 	"errors"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -35,7 +36,8 @@ var systemActorID = uuid.MustParse("00000000-0000-0000-0000-000000000000")
 // enforcementServer implements the EnforcementServer interface.
 type enforcementServer struct {
 	enforcementv1.UnimplementedEnforcementServer
-	db database.Store
+	db        database.Store
+	ceTimeout time.Duration
 	// auditWG tracks in-flight fire-and-forget audit writes so Stop() can wait
 	// for them before closing the database connection out from under them.
 	auditWG sync.WaitGroup
@@ -43,7 +45,26 @@ type enforcementServer struct {
 
 // newEnforcementServer creates a new enforcement gRPC server.
 func newEnforcementServer(db database.Store) *enforcementServer {
-	return &enforcementServer{db: db}
+	return &enforcementServer{db: db, ceTimeout: ceEnforcementTimeoutFromEnv()}
+}
+
+const (
+	defaultCEEnforcementTimeout = 30 * time.Second
+	maxCEEnforcementTimeout     = 600 * time.Second
+)
+
+func ceEnforcementTimeoutFromEnv() time.Duration {
+	raw := getEnvOrDefault("CE_ENFORCEMENT_TIMEOUT_SECONDS", "")
+	if raw == "" {
+		return defaultCEEnforcementTimeout
+	}
+	secs, err := strconv.ParseFloat(raw, 64)
+	d := time.Duration(secs * float64(time.Second))
+	if err != nil || d <= 0 || d > maxCEEnforcementTimeout {
+		getLogger().Warnf("invalid CE_ENFORCEMENT_TIMEOUT_SECONDS, using %s: must be a number greater than 0 and at most %s, got %q", defaultCEEnforcementTimeout, maxCEEnforcementTimeout, raw)
+		return defaultCEEnforcementTimeout
+	}
+	return d
 }
 
 // WaitTimeout blocks until all in-flight audit writes have completed, or the
@@ -251,7 +272,7 @@ func (s *enforcementServer) GetDisposition(ctx context.Context, req *enforcement
 	// Create CASA CE gRPC client
 	// EnforcingURL is the gRPC address (e.g., "casa-ce:50051")
 	// EnforcingEndpoint is the gRPC service name (e.g., "ioc.ce.v1.CognitionEngine") - reserved for future use
-	casaClient := casa.New(casaCE.EnforcingURL, casaCE.EnforcingEndpoint, 30*time.Second)
+	casaClient := casa.New(casaCE.EnforcingURL, casaCE.EnforcingEndpoint, s.ceTimeout)
 
 	// Connect to CASA CE
 	if err := casaClient.Connect(ctx); err != nil {

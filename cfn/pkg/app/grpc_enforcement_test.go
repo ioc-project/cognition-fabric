@@ -1191,3 +1191,27 @@ func TestMapCEDecisionToAction(t *testing.T) {
 		})
 	}
 }
+
+func TestCEEnforcementTimeoutFromEnv(t *testing.T) {
+	t.Setenv("CE_ENFORCEMENT_TIMEOUT_SECONDS", "300")
+	if got := ceEnforcementTimeoutFromEnv(); got != 300*time.Second {
+		t.Errorf("expected 300s, got %v", got)
+	}
+
+	for _, bad := range []string{"0", "-1", "601", "abc"} {
+		t.Setenv("CE_ENFORCEMENT_TIMEOUT_SECONDS", bad)
+		if got := ceEnforcementTimeoutFromEnv(); got != defaultCEEnforcementTimeout {
+			t.Errorf("%q should fall back to the default, got %v", bad, got)
+		}
+	}
+
+	t.Setenv("CE_ENFORCEMENT_TIMEOUT_SECONDS", "")
+	if got := ceEnforcementTimeoutFromEnv(); got != defaultCEEnforcementTimeout {
+		t.Errorf("unset should use the default, got %v", got)
+	}
+
+	t.Setenv("CE_ENFORCEMENT_TIMEOUT_SECONDS", "300")
+	if got := newEnforcementServer(nil).ceTimeout; got != 300*time.Second {
+		t.Errorf("the server must use the configured timeout, got %v", got)
+	}
+}

@@ -185,6 +185,8 @@ services:
       - SERVICE_NAME=${SERVICE_NAME:-ioc-cfn-svc}
       # Timeout of the health probe CFN performs against each CE's health_url (the probe itself runs in CFN)
       - CE_PROBE_TIMEOUT_SECONDS=${CE_PROBE_TIMEOUT_SECONDS:-1}
+      # Timeout of the enforcement call CFN makes to a CASA CE (seconds, max 600)
+      - CE_ENFORCEMENT_TIMEOUT_SECONDS=${CE_ENFORCEMENT_TIMEOUT_SECONDS:-30}
       - POSTGRES_HOST=ioc-scale-db
       - POSTGRES_PORT=5432
       - POSTGRES_AUDIT_DB=cfn_audit
